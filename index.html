@@ -157,6 +157,11 @@
   </main>
 </div>
 <div id="loading" class="with-menu" data-scene="fantasy">
+  <picture id="fantasy-menu-art" aria-hidden="true">
+    <source media="(orientation: portrait) and (max-width: 700px)" type="image/webp" srcset="assets/fantasy/menu-concept-tall.webp">
+    <source type="image/webp" srcset="assets/fantasy/menu-concept-wide.webp">
+    <img src="assets/fantasy/menu-concept-fallback.jpg" alt="" fetchpriority="high">
+  </picture>
   <canvas id="fantasy-load-cv" aria-hidden="true"></canvas>
   <canvas id="fantasy-dance-cv" aria-hidden="true"></canvas>
   <div class="load-title"><h1>OldGold</h1><p class="fantasy-subtitle">У каждого очага начинается история</p></div>

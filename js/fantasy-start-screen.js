@@ -2,9 +2,25 @@
 // The title scene is independent of the simulation and its sprite bank.
 (() => {
   const screen = document.getElementById('loading');
+  const picture = document.getElementById('fantasy-menu-art');
   const backdrop = document.getElementById('fantasy-load-cv');
   const dancers = document.getElementById('fantasy-dance-cv');
-  if (!screen || screen.classList.contains('hidden') || !backdrop || !dancers) return;
+  if (!screen || screen.classList.contains('hidden')) return;
+  const poster = picture?.querySelector('img');
+  if (poster) {
+    const showPoster = () => { screen.dataset.conceptArt = 'true'; };
+    const retryPoster = () => {
+      const sources = picture.querySelectorAll('source');
+      for (const source of sources) source.remove();
+    };
+    poster.addEventListener('load', showPoster);
+    poster.addEventListener('error', retryPoster, { once: true });
+    if (poster.complete) {
+      if (poster.naturalWidth) showPoster();
+      else retryPoster();
+    }
+  }
+  if (!backdrop || !dancers) return;
   const output = backdrop.getContext('2d');
   const stage = dancers.getContext('2d');
   if (!output || !stage) return;
@@ -63,7 +79,6 @@
     const still = asset(layout, name, 'still', '');
     if (!still.naturalWidth) return;
 
-    screen.dataset.conceptArt = 'true';
     let plate = null;
     if (!reduced.matches) {
       asset(layout, name, 'strip', '-dance');
@@ -98,13 +113,22 @@
       stage.clearRect(x, y, w, h);
       stage.drawImage(layout.strip, phase % 11 * w, Math.floor(phase / 11) * h, w, h, x, y, w, h);
     }
+    screen.dataset.conceptArt = 'true';
+    screen.toggleAttribute('data-concept-motion', moving);
     state.people = 5;
     state.frames++;
     state.concept = { layout: name, moving, sway, frame: state.frames };
   }
 
   function queueFrame() {
-    if (running && !document.hidden && pending === null) pending = requestAnimationFrame(frame);
+    if (running && !document.hidden && pending === null) pending = requestAnimationFrame(now => {
+      try {
+        frame(now);
+      } catch (error) {
+        state.failures.push(error.name);
+        stop();
+      }
+    });
   }
 
   function cancelFrame() {
@@ -123,6 +147,7 @@
 
   function stop() {
     running = false;
+    screen.removeAttribute('data-concept-motion');
     cancelFrame();
     observer.disconnect();
     resize?.disconnect();
@@ -135,6 +160,8 @@
   }
 
   window.loadingStop = stop;
+  backdrop.addEventListener('contextlost', stop, { once: true });
+  dancers.addEventListener('contextlost', stop, { once: true });
   observer.observe(screen, { attributes: true, attributeFilter: ['class'] });
   if (resize) resize.observe(backdrop);
   else window.addEventListener('resize', queueFrame);
