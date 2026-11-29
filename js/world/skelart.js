@@ -346,7 +346,7 @@ function skelDraw(c, s) {
   if (s.scared > 0) c.translate(Math.round(Math.sin(Game.time * 50) * 0.8), 0);
   if (view === 'E' && f < 0) c.scale(-1, 1);
   c.imageSmoothingEnabled = false;
-  if (sheet) GraveUndeadArt.draw(c,sheet,frame,SKA.FR[pose],-SKA.AX,-SKA.AY,SKA.W,SKA.H);
+  if (sheet) GraveUndeadArt.draw(c,sheet,GraveUndeadArt.skeletonFrame(s,pose,frame),-SKA.AX,-SKA.AY,SKA.W,SKA.H);
   else blitFine(c, spr.cv, -SKA.AX, -SKA.AY, SKA.W, SKA.H);
   c.restore();
   if (gp && s.vsnap) skDrawVictim(c, s, px, py, f, gi, gp, k, gp.behind ? 'grip' : undefined);

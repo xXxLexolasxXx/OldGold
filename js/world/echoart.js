@@ -48,15 +48,17 @@ const EC_N = 12, EC_HN = 6;
 const ecA = (a, f, n, loop) => { const u = loop ? f / n * a.length : f / (n - 1) * (a.length - 1), i = Math.floor(u) % a.length, t = u - Math.floor(u); return a[i] + (a[(i + 1) % a.length] - a[i]) * t; };
 function ecFrame(N) {
   const t = Game.time;
-  if (N.st === 'die') return ['out', Math.min(EC_N - 1, Math.floor(N.dt / 0.1))];
-  if (N.st === 'vanish') return ['out', Math.min(EC_N - 1, Math.floor(N.vt / 0.11))];
+  const frames=globalThis.FantasyEchoPolish?.frames||EC_N,hurt=globalThis.FantasyEchoPolish?.frames||EC_HN;
+  const once=(progress,n=frames)=>Math.min(n-1,Math.max(0,Math.floor(progress*n)));
+  if (N.st === 'die') return ['out', once(N.dt / 1.2)];
+  if (N.st === 'vanish') return ['out', once(N.vt / 1.32)];
   if (N.st === 'emerge') return ['in', 0];
   if (!EC_UP.has(N.id)) { EC_UP.set(N.id, t); if (EC_UP.size > 64) EC_UP.delete(EC_UP.keys().next().value); }
   const up = t - EC_UP.get(N.id);
-  if (up >= 0 && up < 0.9) return ['in', Math.min(EC_N - 1, Math.floor(up / 0.075))];
-  if (t - (N.hurtT || -9) < 0.3) return ['hurt', Math.min(EC_HN - 1, Math.floor((t - N.hurtT) / 0.05))];
-  if (N.st === 'atk' && N.atkT < 0.56) return ['atk', Math.min(EC_N - 1, Math.floor(N.atkT / 0.56 * EC_N))];
-  return ['hov', Math.floor((t + (N.id % 9) * 0.11) / 0.09) % EC_N];
+  if (up >= 0 && up < 0.9) return ['in', once(up/.9)];
+  if (t - (N.hurtT || -9) < 0.3) return ['hurt', once((t - N.hurtT) / .3,hurt)];
+  if (N.st === 'atk' && N.atkT < 0.56) return ['atk', once(N.atkT / .56)];
+  return ['hov', Math.floor((t + (N.id % 9) * .11) / 1.08 * frames) % frames];
 }
 
 // ---------- рисование кадра в холст ----------

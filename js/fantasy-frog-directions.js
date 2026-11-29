@@ -22,6 +22,7 @@
  const cache=new Map(),publicFrames=new WeakMap(),lastWorldFrame=new WeakMap(),projectileStarts=new WeakMap();
  const errors=[];
  let redraw;
+ const redrawCount=20;
  const redrawFrames=new Map();
  const redrawStartup=window.FrogRedrawStart;
  let redrawBytes=0;
@@ -98,14 +99,17 @@
   if(!has(pose))return 'i0';
   return pose;
  }
- function redrawMotion(kind,phase,key){
-  const P=pose(kind,phase);
+ function redrawMotion(kind,phase,key,blend=0){
+  const marker=/^([a-z])(\d+)$/.exec(phase);
+  const P=blend&&marker?naMix(pose(kind,phase),pose(kind,marker[1]+(Number(marker[2])+1)),blend):pose(kind,phase);
   if(/^d\d+$/.test(phase))return key==='d11'?[0,0,0]:[P.x||0,P.y||0,P.rot||0];
   if(/^j\d+$/.test(phase)||/^v\d+$/.test(phase)){
    if(/^j/.test(phase)&&(P.air||0)<.15)return [0,P.crouch?1:0,0,'w6'];
    return [Math.round(P.x||0),Math.round(P.y||0),P.rot||0];
   }
-  if(/^z\d+$/.test(phase))return [0,Number(phase.slice(1))<6?0:-.5,0];
+  if(/^z\d+$/.test(phase))return [0,-(1-Math.cos((Number(phase.slice(1))+blend)/12*Math.PI*2))*.45,0];
+  if(/^w\d+$/.test(phase))return [0,P.y||0,(P.leg||0)*.024];
+  if(/^a\d+$/.test(phase)&&kind!=='ftR')return [(P.x||0)*.36,P.y||0,(P.rot||0)*.22];
   if(/^[ct]\d+$/.test(phase)&&['c4','t5'].includes(key))return [P.x||0,P.y||0,P.rot||0];
   if(/^i\d+$/.test(phase))return [0,Math.round((P.y||0)*2)/2,0];
   if(/^[hrp]\d+$/.test(phase)||['parry','hurt','stagger','roar'].includes(phase)){
@@ -113,12 +117,35 @@
   }
   return [0,0,0];
  }
- function redrawnFrame(kind,view,phase){
+ function visualSample(phase,actor){
+  const match=/^([a-z])(\d+)$/.exec(phase);
+  if(!match||!actor)return [phase,0];
+  const [,prefix,number]=match,index=Number(number);
+  const nativeCount=prefix==='h'||prefix==='p'?NA_HURT_N:NA_N;
+  let clock;
+  if(actor.ov?.[index]===phase)clock=actor.ovT/(actor.ovP||.14);
+  else if(prefix==='d'&&actor.st==='die')clock=actor.dt/.055;
+  else if(prefix==='a'&&actor.st==='atk')clock=actor.atkT/NA_ATK_T*NA_N;
+  else if(prefix==='w')clock=actor.ph*1.5;
+  else if(prefix==='i')clock=Game.time*10+actor.id;
+  else if(prefix==='v')clock=actor.winT*10;
+  else if(prefix==='z')clock=Game.time*4.8+actor.id;
+  if(!Number.isFinite(clock))return [phase,0];
+  const loop=/^[iwvz]$/.test(prefix)&&!actor.ov;
+  const native=loop?((clock%nativeCount)+nativeCount)%nativeCount:Math.min(nativeCount-.001,Math.max(0,clock));
+  if(Math.floor(native)!==index)return [phase,0];
+  const sample=Math.min(nativeCount-1,Math.floor(native/nativeCount*redrawCount)*nativeCount/redrawCount);
+  const floor=Math.floor(sample);
+  return [prefix+floor,sample-floor];
+ }
+ function redrawnFrame(kind,view,phase,actor){
   const keyKind=kind==='ftZF'?'ftZ':kind;
   const base=[keyKind,view,'i0'].join('/');
-  const motion=redraw?redrawMotion(kind,phase,redrawPose(keyKind,view,phase)):[0,0,0];
+  const [sample,blend]=visualSample(phase,actor);
+  const key=redraw?redrawPose(keyKind,view,phase):'i0';
+  const motion=redraw?redrawMotion(kind,sample,key,blend):[0,0,0];
   const [mx,my,rotation,override]=motion;
-  const id=[keyKind,view,redraw?(override||redrawPose(keyKind,view,phase)):'i0'].join('/');
+  const id=[keyKind,view,override||key].join('/');
   const cell=redraw?.cells[id]||redraw?.cells[base],starting=redrawStartup?.[base];
   const code=(redraw?'atlas:':'start:')+id+':'+mx+':'+my+':'+rotation;
   if(redrawFrames.has(code))return redrawFrames.get(code);
@@ -677,7 +704,7 @@
   const view=views[headings.indexOf(direction)]||'E';
   if(useRedraw){
    if(actor)lastWorldFrame.set(actor,{kind,view,fr});
-   return redrawnFrame(kind,view,fr);
+   return redrawnFrame(kind,view,fr,actor);
   }
   if(actor){
    const last=lastWorldFrame.get(actor);

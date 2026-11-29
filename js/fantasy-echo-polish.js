@@ -2,6 +2,7 @@
 'use strict';
 (() => {
  if(window.FantasyEchoPolish)return;
+ const frames=20;
  const cache = new Map();
  const poseBank = window.FantasyEchoPoseBank || {};
  const approvedPoses = new Map();
@@ -28,9 +29,9 @@
  }
 
  function paintApproved(c, art, an, f) {
-  const phase = f / EC_N * Math.PI * 2, progress = f / (EC_N - 1);
-  const swing = an === 'atk' ? ecA([0,-.4,-1,-1,.6,1,.8,.3,0], f, EC_N) : 0;
-  const recoil = an === 'hurt' ? [1,.9,.65,.4,.15,0][f] : 0;
+  const phase = f / frames * Math.PI * 2, progress = f / (frames - 1);
+  const swing = an === 'atk' ? ecA([0,-.4,-1,-1,.6,1,.8,.3,0], f, frames) : 0;
+  const recoil = an === 'hurt' ? ecA([1,.9,.65,.4,.15,0],f,frames) : 0;
   const hover = an === 'hov' ? Math.sin(phase) * 1.25 : 0;
   c.save();
   if (an === 'in') {
@@ -52,7 +53,7 @@
   if (!mask) {
    mask = dissolveMasks[f] = mkCanvas(EC_W,EC_H);
    const g = mask.getContext('2d'), pixels = g.createImageData(EC_W,EC_H);
-   const threshold = f / (EC_N - 1) * .9;
+   const threshold = f / (frames - 1) * .9;
    for (let y=0;y<EC_H;y++) for (let x=0;x<EC_W;x++)
     if (naHash(x,y) < threshold) pixels.data[(y*EC_W+x)*4+3] = 255;
    g.putImageData(pixels,0,0);
@@ -71,13 +72,13 @@
 
  function paintWisp(c, an, f) {
   const kit = materialKit(c);
-  const phase = f / EC_N * Math.PI * 2, progress = f / (EC_N - 1);
+  const phase = f / frames * Math.PI * 2, progress = f / (frames - 1);
   const pulse = an === 'atk' ? Math.sin(progress * Math.PI) * 2 : Math.sin(phase);
   c.save();
   if (an === 'in') {
    c.beginPath(); c.rect(-EC_OX, -EC_OY, EC_W, EC_OY + 1); c.clip();
   }
-  c.translate(Math.cos(phase) * .6, an === 'in' ? (1 - (f + 1) / EC_N) * 20 : an === 'out' ? -progress * 4 : 0);
+  c.translate(Math.cos(phase) * .6, an === 'in' ? (1 - (f + 1) / frames) * 20 : an === 'out' ? -progress * 4 : 0);
   kit.polygon([[-3,-9],[-5,-15],[-2,-21],[-1,-27-pulse],[2,-22],[5,-17],[3,-10],[0,-6]], '#7e748a');
   kit.polygon([[-2,-12],[-3,-17],[0,-25-pulse],[3,-18],[2,-12],[0,-9]], '#d9d5aa');
   kit.ell(-.8,-17,2.2,3.8,'#f0dfaf');
@@ -86,6 +87,7 @@
  }
 
  ecSprite=function(V,an,f){
+  f=Math.min(frames-1,Math.max(0,Math.floor(f)||0));
   const artKey = V.wisp ? null : approvedArtKey(V.key);
   const art = approvedPose(artKey);
   const key=[art?'pim:'+artKey:V.wisp?'wisp':'unavailable',an,f].join('|');if(cache.has(key))return cache.get(key);
@@ -93,10 +95,10 @@
   if(art){paintApproved(c,art,an,f);cv.approvedEcho=artKey;}else if(V.wisp)paintWisp(c,an,f);
   if(an==='out'&&art)dissolveApproved(c,f);
   else if(an==='out'&&V.wisp){
-   const image=c.getImageData(0,0,cv.width,cv.height),p=f/(EC_N-1);
+   const image=c.getImageData(0,0,cv.width,cv.height),p=f/(frames-1);
    for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){const i=(y*cv.width+x)*4;if(image.data[i+3]&&naHash(x>>1,y>>1)<p*.9)image.data[i+3]=0;}c.putImageData(image,0,0);
   }
-  if(an==='hurt'){c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-atop';c.fillStyle='rgba(248,239,210,'+[.5,.4,.3,.2,.12,.04][f]+')';c.fillRect(0,0,cv.width,cv.height);c.restore();}
+  if(an==='hurt'){c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-atop';c.fillStyle='rgba(248,239,210,'+ecA([.5,.4,.3,.2,.12,.04],f,frames)+')';c.fillRect(0,0,cv.width,cv.height);c.restore();}
   cv.fine=2;cache.set(key,cv);if(cache.size>EC_CACHE_MAX)cache.delete(cache.keys().next().value);return cv;
  };
  function residentArtKey(profession) {
@@ -106,5 +108,5 @@
   const key=residentArtKey(profession);
   return key?ecSprite({key},an,f):null;
  }
- window.FantasyEchoPolish={ratio:2,cache,approvedReady,residentArtKey,residentSprite};
+ window.FantasyEchoPolish={ratio:2,frames,cache,approvedReady,residentArtKey,residentSprite};
 })();

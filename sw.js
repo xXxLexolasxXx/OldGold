@@ -39,7 +39,7 @@ self.addEventListener('install', e => {
     try {
       const response=await fetch(graveManifest, {cache:'reload'});
       if(response.ok)for(const key of await response.json()){
-        if(/^(skel[0-3]-[SEN]-[a-z]+|reaper-R2-h[0-2]-T[12]-[a-z]+)$/.test(key))urls.add('assets/fantasy/grave-undead/'+key+'.png');
+        if(/^(skel[0-3]-[SEN]-[a-z]+|reaper-R2-h[0-3]-T[12]-[a-z]+)$/.test(key))urls.add('assets/fantasy/grave-undead/'+key+'.png');
       }
     } catch {}
     for (const m of html.matchAll(/(?:src|href)="((?:js|css)\/[^"?#]+)"/g)) urls.add(m[1]);
