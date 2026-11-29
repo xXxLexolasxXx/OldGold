@@ -204,85 +204,122 @@ function faTimber(c,x,y,w,h,style=0) {
 
 drawGothicLamp = function (c, x, y, v, lit, ph, glowStep) {
   c.save(); c.imageSmoothingEnabled = false;
-  shadowAt(c, x+2, y, 5); faStoneFoot(c, x, y);
+  shadowAt(c, x+2, y, 6.5);
+  faStoneFoot(c,x,y,12);faStoneFoot(c,x,y-2.5,7.5);
   const side = v % 2 ? -1 : 1, lx = x+side*7, ly = y-28;
-  faPropRect(c,x-2,y-31,4,28,'#32261e'); faPropRect(c,x-1.5,y-30,2.5,25.5,'#79573a');
-  faPropRect(c,x-1.5,y-30,.5,25.5,'#bd8c56'); faPropRect(c,x+.5,y-28,.5,22,'#543926');
-  for(const height of [8,24]){
-    faPropRect(c,x-2.5,y-height,5,2.5,'#333a36');
-    faPropRect(c,x-2,y-height,4,.5,'#929379'); faPropRect(c,x-1.5,y-height+.5,.5,.5,'#d1b278');
-  }
-  poly(c, [[x-4,y-31],[x-2.5,y-32.5],[x,y-36],[x+2.5,y-33],[x+4,y-31],[x+3.5,y-30.5],[x-3.5,y-30.5]], '#253733');
-  poly(c, [[x-3,y-31.5],[x,y-35.5],[x+3.5,y-31.5]], '#4c766b');
-  poly(c, [[x-3,y-31.5],[x,y-35.5],[x-.5,y-32]], '#8d9d7e');
-  poly(c,[[x,y-30],[x+side*3,y-31.5],[lx,y-33.5],[lx+side*.5,y-31],[x+side*4,y-30],[x,y-28.5]],'#3a3027');
-  pline(c,x+side,y-30,lx,y-33,'#a48253',.5);
+  // A carved and tapered pillar with an iron scroll rising from the upper collar.
+  poly(c,[[x-3.5,y-3],[x-3.5,y-7],[x-2.5,y-11],[x-2,y-25],[x-3.5,y-28],
+    [x-3.5,y-31],[x+3.5,y-31],[x+3.5,y-28],[x+2,y-25],[x+2.5,y-11],[x+3.5,y-7],[x+3.5,y-3]],'#35271f');
+  poly(c,[[x-3,y-5],[x-2,y-10],[x-1.5,y-25],[x-3,y-29],[x-1,y-29],
+    [x,y-25],[x,y-10],[x-1,y-5]],'#997249');
+  faPropRect(c,x-1.5,y-22,1,10,'#62472e');faPropRect(c,x-1,y-21.5,.5,9,'#bd9057');
+  faTimber(c,x-4,y-9,8,3);
+  faTimber(c,x-4,y-30,8,2.5);
+  const hook=[[0,-27],[2,-29],[2,-33],[4,-36],[7,-37],[10,-36],[11,-34],
+    [10,-32],[8.5,-31.5],[7,-32.5],[7,-34.5],[8.5,-34.5],[8.5,-33.5],[9.5,-34.5],
+    [9,-35.5],[7,-35.5],[4.5,-34.5],[3.5,-29.5],[.5,-26.5]];
+  poly(c,hook.map(([dx,dy])=>[x+dx*side,y+dy]),'#252a25');
+  faPropRect(c,x+side*4,y-35,2,.5,'#9b8b67');faPropRect(c,x-.5,y-29,1,1,'#bd995d');
   if (lit) glow(c, lx, ly+3, 15, '255,191,92', 0.16+(glowStep??Math.sin(Game.time*5+ph)*5)*0.005);
-  poly(c,[[lx-4.5,ly],[lx-2,ly-2],[lx,ly-5],[lx+2,ly-3],[lx+5,ly],[lx+4,ly+1],[lx-4,ly+1]],'#263631');
-  poly(c,[[lx-4,ly],[lx,ly-4.5],[lx+4,ly]],'#52796e');
-  pline(c,lx-3.5,ly-.5,lx,ly-4,'#b2b697',.5);
-  poly(c,[[lx-4,ly+1],[lx+4,ly+1],[lx+3.5,ly+8.5],[lx+2,ly+10],[lx-2,ly+10],[lx-3.5,ly+8.5]],'#3a3028');
-  faPropRect(c,lx-3,ly+2,6,6,lit?'#a45a2f':'#515d58');
-  faPropRect(c,lx-2.5,ly+2.5,2,5,lit?'#efb053':'#7b8f80');
-  faPropRect(c,lx+.5,ly+2.5,2,5,lit?'#cc813b':'#5f736d');
-  if(lit) faPropRect(c,lx-1.5,ly+3.5,1,3,Math.sin(Game.time*6+ph)>0?'#ffecab':'#f3cb76');
-  faPropRect(c,lx-.5,ly+1.5,1,7,'#6e5335'); faPropRect(c,lx-3.5,ly+8.5,7,.5,'#b4834d');
+  // A full copper lantern with two faces and a hanging lower finial.
+  poly(c,[[lx-6,ly+.5],[lx-3,ly-2],[lx,ly-6],[lx+2,ly-3],[lx+6,ly-.5],
+    [lx+5.5,ly+1],[lx+5.5,ly+8],[lx+3.5,ly+10],[lx+1,ly+10.5],[lx,ly+12],
+    [lx-1.5,ly+10.5],[lx-4.5,ly+10],[lx-5.5,ly+8],[lx-5.5,ly+1.5]],'#392821');
+  poly(c,[[lx-5,ly],[lx,ly-5.5],[lx+5,ly-.5],[lx+2,ly],[lx-.5,ly-1]],'#ab6e45');
+  poly(c,[[lx-5,ly],[lx,ly-5.5],[lx-1,ly-1]],'#d79a5d');
+  faPropRect(c,lx-5,ly+.5,10.5,1,'#c0874f');
+  poly(c,[[lx-4.5,ly+2],[lx-.5,ly+1.5],[lx-.5,ly+9],[lx-3.5,ly+8.5]],lit?'#edaf51':'#8fa49d');
+  poly(c,[[lx+.5,ly+1.5],[lx+4.5,ly+2],[lx+4,ly+8],[lx+.5,ly+9]],lit?'#b76b39':'#516d69');
+  faPropRect(c,lx-.5,ly+1,1,8.5,'#654128');faPropRect(c,lx-4,ly+9,8,.5,'#b7804d');
+  if(lit) faPropRect(c,lx-2.5,ly+3,1.5,4,Math.sin(Game.time*6+ph)>0?'#ffedb6':'#f3c978');
+  else faPropRect(c,lx-3.5,ly+2.5,1,4.5,'#bbc6b0');
   c.restore();
 };
 
 drawBench = function(c, px, py, o) {
   const seats=benchSeats(o),w=[12,20,29][seats-1],x=px+16-w/2,y=py+24,style=(o.v||0)%5;
   c.save(); shadowAt(c, px+17, y, w/2);
-  for(const dx of [2,w-4]){
-    const leg=x+dx;
-    faStoneFoot(c,leg+1,y,4);
-    poly(c,[[leg-1,y-1],[leg,y-6],[leg-.5,y-13],[leg+2,y-13],[leg+2,y-7],[leg+2.5,y-1]],'#3d4039');
-    pline(c,leg+.5,y-12,leg+.5,y-2,'#92907a',.5);
+  // The gap in the carved back is transparent, like the openings in the arms.
+  const mid=x+w*.5, arch=w*.28;
+  const crest=[[x-.5,y-10.5],[x-.5,y-15.5],[x+2,y-18],[mid-arch,y-17.5],
+    [mid-1.5,y-15.5],[mid+1.5,y-15.5],[mid+arch,y-17.5],[x+w-2,y-18],
+    [x+w+.5,y-15.5],[x+w+.5,y-10.5],[x+w-1,y-8.5],[x+1,y-8.5]];
+  const opening=[[mid-arch,y-12],[mid-arch+1.5,y-13.5],[mid+arch-1.5,y-13.5],
+    [mid+arch,y-12],[mid+arch-1,y-10.5],[mid-arch+1,y-10.5]];
+  c.beginPath();
+  for(const outline of [crest,opening]){
+    c.moveTo(...outline[0]);
+    for(const point of outline.slice(1))c.lineTo(...point);
+    c.closePath();
   }
-  faTimber(c,x-1,y-13,w+2,4.5,style);
-  poly(c,[[x-.5,y-6.5],[x+w-.5,y-6.5],[x+w+1,y-4.5],[x+w+1,y-3],[x-1,y-3],[x-1,y-5]],'#453125');
-  faPropRect(c,x,y-6,w,1,'#c79960');faPropRect(c,x-.5,y-5,w+1,1,'#956540');
-  faPropRect(c,x,y-3.5,w,.5,'#694b37');
+  c.fillStyle=['#936643','#896044','#a7754a','#825940','#956044'][style];
+  c.fill('evenodd');
+  for(let i=0;i<crest.length;i++){
+    const a=crest[i],b=crest[(i+1)%crest.length];
+    pline(c,...a,...b,i>1&&i<8?'#d6ad70':'#4f372a',.75);
+  }
+  faPropRect(c,mid-arch+1,y-10,arch*2-2,.5,'#bf9159');
+  poly(c,[[x-.5,y-6.5],[x+w-.5,y-6.5],[x+w+1.5,y-4.5],[x+w+1.5,y-2.5],
+    [x+w,y-2],[x-1.5,y-2],[x-1.5,y-5]],'#483023');
+  faPropRect(c,x-1,y-5.5,w+1.5,1,'#d4a265');
+  faPropRect(c,x-1,y-4.5,w+2,1.5,'#a37143');
+  faPropRect(c,x,y-3,w,.5,'#714a32');
+  for(const side of [-1,1]){
+    const end=side<0?x:x+w;
+    const curl=[[-1,0],[-1.5,-1],[-.5,-2.5],[1,-3.5],[2,-5.5],[1.5,-6.5],[-.5,-7],
+      [-1.5,-8.5],[-1,-10.5],[.5,-11.5],[3,-11.5],[4,-10],[4,-8],[2.5,-8],
+      [2.5,-10],[.5,-10],[0,-8.5],[2.5,-7.5],[3.5,-6],[2.5,-3],[.5,-1.5],[1,0]];
+    poly(c,curl.map(([dx,dy])=>[end+dx*side,y+dy]),'#374846');
+    const light=[[.5,-10.5],[2.5,-10.5],[3.25,-9.5],[3.25,-8.5],[2,-6.5],[2.5,-5.5],[1.5,-3.5],[0,-2]];
+    for(let i=1;i<light.length;i++){
+      const a=light[i-1],b=light[i];
+      pline(c,end+a[0]*side,y+a[1],end+b[0]*side,y+b[1],'#afad8b',.75);
+    }
+    faPropRect(c,end-1,y-.5,2,.5,'#777961');
+  }
   for(let k=0;k<seats;k++){
     const xx=x+(k+.5)*w/seats;
-    poly(c,[[xx,y-12],[xx+1,y-11],[xx,y-10],[xx-1,y-11]],'#503d2f');
-    faPropRect(c,xx-.5,y-11.5,1,.5,'#c7a56b');
+    faPropRect(c,xx-.5,y-4,1,.5,'#715338');
   }
   c.restore();
 };
 
 drawBin = function(c, px, py, o) {
   const x=px+16,y=py+24;
-  shadowAt(c,x+1,y,6); faStoneFoot(c,x,y,12);
-  poly(c,[[x-5,y-12],[x+5,y-12],[x+6,y-4],[x+4,y],[x-4,y],[x-6,y-4]],'#3c2d23');
-  poly(c,[[x-4.5,y-11],[x+4.5,y-11],[x+5,y-4],[x+3.5,y-1],[x-3.5,y-1],[x-5,y-4]],'#8b6643');
-  for(const dx of [-3.5,-1,1.5,3.5]){
-    const wood=dx<0?'#bd8e58':'#69492f';
-    pline(c,x+dx,y-11,x+dx*.8,y-1.5,wood,.5);
+  shadowAt(c,x+1,y,8);faStoneFoot(c,x,y,10);
+  poly(c,[[x-6,y-13],[x+6,y-13],[x+8,y-10],[x+8.5,y-6],[x+7,y-3.5],
+    [x+4,y-1],[x-4,y-1],[x-7.5,y-4],[x-8.5,y-7],[x-8,y-11]],'#493125');
+  poly(c,[[x-6,y-12],[x+4.5,y-12],[x+6.5,y-9],[x+6.5,y-5.5],
+    [x+4,y-2],[x-4,y-2],[x-7,y-5],[x-7,y-9]],'#98613f');
+  poly(c,[[x-5,y-11],[x-1,y-12],[x,y-8],[x-1.5,y-2.5],[x-5,y-4],[x-6.5,y-7]],'#c58c59');
+  poly(c,[[x-8,y-9],[x-4,y-8],[x+4,y-8],[x+8,y-9],[x+8,y-7.5],
+    [x+4,y-6.5],[x-4,y-6.5],[x-8,y-7.5]],'#48524a');
+  faPropRect(c,x-4,y-8,7,.5,'#9c9f7a');
+  ellipse(c,x,y-13,8.5,3.5,'#4a5248');
+  ellipse(c,x-.5,y-13.5,7.5,2.5,'#899483');
+  ellipse(c,x,y-13.5,5.5,1.5,'#2d2b25');
+  faPropRect(c,x-5,y-12,9,.5,'#c0a578');
+  if(o.g>.65){
+    poly(c,[[x-4,y-13],[x-3,y-16],[x-1,y-15],[x+1,y-16.5],[x+2.5,y-14.5],[x+4,y-13]],'#ac9269');
+    faPropRect(c,x+1,y-15,2,1,'#7c8a54');
   }
-  for(const h of [9,3]){
-    faPropRect(c,x-5,y-h,10,1.5,'#384440');
-    faPropRect(c,x-4.5,y-h,9,.5,'#829181');
-    faPropRect(c,x-4,y-h+.5,.5,.5,'#c2b183');
-  }
-  poly(c,[[x-7,y-12],[x-4,y-15],[x+3.5,y-15],[x+7,y-12],[x+5.5,y-11],[x-5.5,y-11]],'#384943');
-  poly(c,[[x-6,y-12],[x-4,y-14.5],[x+3,y-14.5],[x+5.5,y-12]],'#7d9681');
-  faPropRect(c,x-4,y-13.5,8,1.5,'#302f25');
-  if(o.g>.65) { faPropRect(c,x-2,y-14,3,2,'#b5a67d'); faPropRect(c,x+2,y-14,2,1,'#6a8c55'); }
 };
 
 drawBed = function(c, px, py, o) {
   const x=px+16,y=py+23;
-  shadowAt(c,x+1,y,10,3);
-  poly(c,[[x-11,y-1],[x-9,y-4],[x-5,y-6],[x+5,y-6],[x+9,y-4],[x+11,y-1],[x+8,y+2],[x+3,y+3],[x-6,y+3]],'#4e5145');
-  poly(c,[[x-10,y-2],[x-8,y-4],[x+5,y-5.5],[x+9,y-3.5],[x+10,y-1],[x+5,y+1],[x-5,y+1]],'#a19b7d');
-  poly(c,[[x-8,y-2],[x-5,y-4],[x+4,y-4],[x+8,y-2],[x+4,y-.5],[x-5,y-.5]],'#5c4b36');
-  for(const [dx,dy] of [[-7,0],[-1,1.5],[5,1],[8,-.5]]){
-    faPropRect(c,x+dx,y+dy,1.5,.5,'#d1bea0');faPropRect(c,x+dx+1,y+dy+.5,1,.5,'#748251');
+  shadowAt(c,x+1,y,13,3.5);
+  for(const dx of [-9,8])faStoneFoot(c,x+dx,y,5);
+  poly(c,[[x-13,y-3],[x-9,y-8],[x+9,y-8],[x+13,y-5],[x+12,y+1],
+    [x+8,y+3],[x-10,y+3],[x-13,y]],'#48463e');
+  poly(c,[[x-13,y-3],[x-9,y-8],[x+9,y-8],[x+13,y-5],[x+9,y-2],[x-10,y-1]],'#b3a88a');
+  poly(c,[[x-10,y-3.5],[x-8,y-6.5],[x+8,y-6.5],[x+10,y-5],[x+7,y-3],[x-8,y-2.5]],'#4f4630');
+  poly(c,[[x-10,y-.5],[x+9,y-1.5],[x+12,y-3.5],[x+11,y+.5],[x+8,y+2],[x-10,y+2]],'#837a67');
+  for(const [dx,dy] of [[-9,0],[-5,1],[1,0],[5,1],[8,-1]]){
+    faPropRect(c,x+dx,y+dy,2,.5,'#c5b79c');faPropRect(c,x+dx+1,y+dy+.5,1,.5,'#666a4a');
   }
   for(let k=0;k<7;k++) {
-    const xx=x-7+k*2, yy=y-4-(k*7+(o.v||0))%5;
-    faPropRect(c,xx,yy,1,y-yy-2,'#567747'); faPropRect(c,xx-1,yy+2,3,1,'#7c9754');
+    const xx=x-9+k*3, yy=y-7-(k*7+(o.v||0))%5;
+    faPropRect(c,xx,yy,1,y-yy-4,'#567747'); faPropRect(c,xx-1,yy+2,3,1,'#7c9754');
     const col=['#d4b36f','#bb839d','#9da9c3'][((o.v||0)+k)%3];
     poly(c,[[xx-1.5,yy],[xx-1,yy-1.5],[xx,yy-2],[xx+1,yy-1.5],[xx+1.5,yy],[xx,yy+1]],col);
     faPropRect(c,xx-.5,yy-1,1,.5,'#f0dca3');
@@ -299,9 +336,12 @@ drawCrateObj = function(c,px,py,o) {
     pline(c,x+8,y+8+h,x+17,y+5.5+h,'#72513a',.5);
     pline(c,x+1,y+5+h,x+6,y+7.5+h,'#593d2b',.5);
   }
-  pline(c,x+8,y+13,x+17,y+6,'#bf985b',1.25);
-  pline(c,x+2.5,y+4.5,x+2.5,y+12,'#53625a',1.25);
-  pline(c,x+14,y+5.5,x+14,y+12.5,'#53625a',1.25);
+  poly(c,[[x+7.5,y+12],[x+16.5,y+5],[x+17.5,y+6],[x+8.5,y+13.5]],'#513a2e');
+  poly(c,[[x+7.5,y+7.5],[x+8.5,y+6.5],[x+17.5,y+10],[x+16.5,y+11.5]],'#c09b60');
+  pline(c,x+2,y+5,x+6,y+12,'#ad8454',1);
+  faPropRect(c,x+6.5,y+6,1.5,8.5,'#514b39');
+  faPropRect(c,x+16.5,y+5,1,7,'#514b39');
+  for(const dx of [8,16])faPropRect(c,x+dx,y+8,.5,.5,'#c9b37e');
 };
 
 const faOldMagicObj = drawMagicObj;
@@ -314,15 +354,18 @@ drawFenceObj = function(c,px,py,o) {
   const y=py+23;
   for(const x of [px+4,px+27]) {
     faStoneFoot(c,x,y,6);
-    faPropRect(c,x-2,y-13,4,12,'#453325');faPropRect(c,x-1.5,y-12.5,3,11.5,'#876042');
-    faPropRect(c,x-1.5,y-12.5,.5,10,'#c7985c');
-    poly(c,[[x-3.5,y-13],[x,y-17],[x+3.5,y-13],[x+2.5,y-12.5],[x-2.5,y-12.5]],'#3c5146');
-    poly(c,[[x-2.5,y-13.5],[x,y-16.5],[x+.5,y-13.5]],'#819772');
+    faPropRect(c,x-2.5,y-14,5,13,'#49362a');faPropRect(c,x-2,y-13.5,3.5,12,'#876042');
+    faPropRect(c,x-2,y-13.5,1,11,'#c7985c');
+    poly(c,[[x-4,y-13],[x,y-18],[x+4,y-13],[x+3,y-12],[x-3,y-12]],'#3c5146');
+    poly(c,[[x-3,y-13],[x,y-17],[x+.5,y-13]],'#819772');
+    faPropRect(c,x-2,y-4,4,.5,'#a58757');
   }
-  faTimber(c,px+4,y-11.5,23,2.5);
-  faTimber(c,px+4,y-5.5,23,2.5);
-  pline(c,px+8,y-10,px+23,y-4,'#583e2c',1.5);
-  pline(c,px+8,y-10.5,px+23,y-4.5,'#ad8350',.5);
+  faTimber(c,px+5,y-12,21,2.5);
+  faTimber(c,px+5,y-5.5,21,2.5);
+  for(const [from,to] of [[6,25],[25,6]]){
+    poly(c,[[px+from,y-10],[px+from,y-11.5],[px+to,y-5],[px+to,y-3.5]],'#795538');
+    pline(c,px+from,y-11,px+to,y-4.5,'#ba8f58',.75);
+  }
 };
 
 // Match the approved building layers: author in world coordinates, rasterize at
@@ -334,7 +377,6 @@ drawFenceObj = function(c,px,py,o) {
   // Bounds relative to the requested anchor. Keep a transparent gutter so
   // filtering and growth clips behave exactly as in the larger surface.
   const PROP=[-4,4,41,28], LAMP=[-2,-18,48,50], MAGIC=[-16,-40,64,80];
-  const fine=faPropRect;
   let baking, scratch;
   function present(c,cv,x,y,bounds) {
     const [left,top,w,h]=bounds, smoothing=c.imageSmoothingEnabled;
@@ -377,31 +419,11 @@ drawFenceObj = function(c,px,py,o) {
     present(c,cv,x,y,PROP);
   }
   const bench=drawBench,bin=drawBin,bed=drawBed,cratePaint=drawCrateObj,fence=drawFenceObj,lamp=drawGothicLamp,magic=drawMagicObj;
-  function paintBench(g,x,y,o) {
-    bench(g,x,y,o);const w=[12,20,29][benchSeats(o)-1],xx=x+16-w/2,yy=y+24;
-    for(const dx of [2,w-3]){fine(g,xx+dx,yy-11.5,.5,.5,'#dbc38c');fine(g,xx+dx,yy-4.5,.5,.5,'#d4b47a');}
-    fine(g,xx+3,yy-12,w-6,.5,'#b18b55');fine(g,xx+4,yy-4.5,Math.max(2,w-9),.5,'#755238');
-  }
-  function paintBin(g,x,y,o) {
-    bin(g,x,y,o);for(const yy of [y+15,y+21]){fine(g,x+12,yy,.5,1,'#b8b99a');fine(g,x+19,yy,.5,1,'#b8b99a');}
-    fine(g,x+13.5,y+14,.5,6,'#c4a26b');
-  }
-  function paintBed(g,x,y,o) {
-    bed(g,x,y,o);for(const dx of [-7,-2,4,8])fine(g,x+16+dx,y+23,1,.5,'#66775b');
-  }
-  function paintCrate(g,x,y,o) {
-    cratePaint(g,x,y,o);for(const dx of [12,22])for(const yy of [y+18,y+24])fine(g,x+dx,yy,.5,.5,'#d1c29b');
-    fine(g,x+18.5,y+20,.5,5,'#6b5238');
-  }
-  function paintFence(g,x,y,o) {
-    fence(g,x,y,o);for(const dx of [4,27]){fine(g,x+dx,y+13,.5,1,'#d7bd83');fine(g,x+dx,y+19,.5,1,'#ccb17a');}
-    fine(g,x+6,y+12.5,19,.5,'#c5a86f');
-  }
-  drawBench=(c,x,y,o)=>drawProp(c,x,y,'bench:'+((o.v||0)%15),paintBench,o);
-  drawBin=(c,x,y,o)=>drawProp(c,x,y,(o.g||0)>.65?'bin:full':'bin:empty',paintBin,o);
-  drawBed=(c,x,y,o)=>drawProp(c,x,y,'bed:'+((o.v||0)%15),paintBed,o);
-  drawCrateObj=(c,x,y,o)=>drawProp(c,x,y,'crate',paintCrate,o);
-  drawFenceObj=(c,x,y,o)=>drawProp(c,x,y,'fence',paintFence,o);
+  drawBench=(c,x,y,o)=>drawProp(c,x,y,'bench:'+((o.v||0)%15),bench,o);
+  drawBin=(c,x,y,o)=>drawProp(c,x,y,(o.g||0)>.65?'bin:full':'bin:empty',bin,o);
+  drawBed=(c,x,y,o)=>drawProp(c,x,y,'bed:'+((o.v||0)%15),bed,o);
+  drawCrateObj=(c,x,y,o)=>drawProp(c,x,y,'crate',cratePaint,o);
+  drawFenceObj=(c,x,y,o)=>drawProp(c,x,y,'fence',fence,o);
   drawGothicLamp=function(c,bx,by,v,lit,ph){
     const side=v%2?1:0,glowStep=lit?Math.round(Math.sin(Game.time*5+ph)*5):0;
     const glint=lit&&Math.sin(Game.time*6+ph)>0?1:0;
@@ -412,10 +434,6 @@ drawFenceObj = function(c,px,py,o) {
     if(!cv){
       const g=bakeAt(bx-22,by-24);
       lamp(g,bx,by,side,lit,ph,glowStep);
-      for(const dy of [-24.5,-6.5]){fine(g,bx-2,by+dy,.5,.5,'#c3bf9a');fine(g,bx+2,by+dy,.5,.5,'#c3bf9a');}
-      fine(g,bx-.5,by-22,.5,10,'#886b46');
-      const lx=bx+(side?-7:7),ly=by-28;
-      fine(g,lx-2.5,ly+2,.5,4,lit?'#f7df9d':'#a2afa0');
       cv=cropped(LAMP);
       cache.set(key,cv);
     }

@@ -695,11 +695,19 @@ function onScreen(px, py, m = 64) {
 // (замер 27.10, сейв 261023-2109-e00a). Копия считается тем же фильтром один раз — на экране то же самое.
 // Спрайты зданий после сборки не меняются (как и для COLD_FX_CACHE), поэтому ключ — сам холст.
 const HQ_CACHE = new WeakMap(), HQ_HALF_CACHE = new WeakMap();
+const HQ_PENDING = new Map();
+let hqIdlePending = false;
 // Повторно используем копии при небольших изменениях масштаба камеры.
 function farRasterScale(k) { return Math.max(0.25, Math.round(k * 4) / 4); }
+function buildingRasterCache(k) { return k <= .5 ? HQ_HALF_CACHE : HQ_CACHE; }
+function preparedBuildingRaster(src, w, h, k) {
+  const cv = buildingRasterCache(k).get(src)?.cv;
+  return cv && cv.width === Math.max(1, Math.round(w * k)) &&
+    cv.height === Math.max(1, Math.round(h * k)) ? cv : null;
+}
 function buildingRaster(src, w, h, k) {
   const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
-  const cache = k <= .5 ? HQ_HALF_CACHE : HQ_CACHE;
+  const cache = buildingRasterCache(k);
   let e = cache.get(src);
   if (!e || e.cv.width !== W || e.cv.height !== H) {
     const cv = e ? e.cv : mkCanvas(W, H);
@@ -710,6 +718,23 @@ function buildingRaster(src, w, h, k) {
     cache.set(src, e = { cv });
   }
   return e.cv;
+}
+function queueBuildingRaster(src, w, h, k) {
+  if (!HQ_PENDING.has(src) && HQ_PENDING.size >= 24) HQ_PENDING.delete(HQ_PENDING.keys().next().value);
+  HQ_PENDING.set(src, {w, h, k, world: World.terrain});
+  if (hqIdlePending) return;
+  hqIdlePending = true;
+  requestIdleCallback(deadline => {
+    hqIdlePending = false;
+    if (deadline.timeRemaining() < 4 || document.hidden) return;
+    // One high-quality resize per idle callback. A cold frame can expose
+    // dozens of building canvases, including both art and shadow surfaces.
+    const next = HQ_PENDING.entries().next();
+    if (next.done) return;
+    const [source, job] = next.value;
+    HQ_PENDING.delete(source);
+    if (job.world === World.terrain && source.width) buildingRaster(source, job.w, job.h, job.k);
+  });
 }
 // All ordinary scene draws share the world transform, rounded to the nearest
 // device pixel. Keep two world pixels on each edge for filtering and rounding.
@@ -722,10 +747,17 @@ function blitHQ(c, src, x, y, w, h) {
   const scale = devScale();
   if (scale > 1 || !src || !src.width) { if (src) c.drawImage(src, x, y, w, h); return; }
   const k = farRasterScale(scale);
-  const raster = buildingRaster(src,w,h,k);
+  const defer = c === R.ctx && R.inFrame && typeof Fps !== 'undefined' && Fps.eco &&
+    typeof requestIdleCallback === 'function';
+  let raster = defer ? preparedBuildingRaster(src, w, h, k) : buildingRaster(src, w, h, k);
+  const pending = defer && !raster;
+  if (pending) {
+    queueBuildingRaster(src, w, h, k);
+    raster = k < 1 ? preparedBuildingRaster(src, w, h, 1) || src : src;
+  }
   const sm = c.imageSmoothingEnabled;
   const quality = c.imageSmoothingQuality;
-  c.imageSmoothingEnabled = k !== scale;
+  c.imageSmoothingEnabled = pending || k !== scale;
   c.imageSmoothingQuality = 'low';
   c.drawImage(raster, x, y, w, h);
   c.imageSmoothingEnabled = sm;
