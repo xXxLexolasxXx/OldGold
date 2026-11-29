@@ -330,57 +330,105 @@ drawFenceObj = function(c,px,py,o) {
 // Wrap only paint functions. Growth clipping and night morphs stay with the
 // native drawStreetObj/drawDecorObj, outside this graphics-only layer.
 (() => {
-  const cache = new Map(), W = 64, H = 80, OX = 16, OY = 40;
-  let scratch;
+  const cache = new Map();
+  // Bounds relative to the requested anchor. Keep a transparent gutter so
+  // filtering and growth clips behave exactly as in the larger surface.
+  const PROP=[-4,4,41,28], LAMP=[-2,-18,48,50], MAGIC=[-16,-40,64,80];
   const fine=faPropRect;
-  function output(c,x,y,key,paint) {
-    let cv=key&&cache.get(key);
-    if(!cv) {
-      cv=key?mkCanvas(W*2,H*2):(scratch||(scratch=mkCanvas(W*2,H*2)));
-      const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);
-      g.setTransform(2,0,0,2,(OX-x)*2,(OY-y)*2);g.imageSmoothingEnabled=false;
-      paint(g);
-      if(key)cache.set(key,cv);
+  let baking, scratch;
+  function present(c,cv,x,y,bounds) {
+    const [left,top,w,h]=bounds, smoothing=c.imageSmoothingEnabled;
+    if(smoothing!==R.smooth)c.imageSmoothingEnabled=R.smooth;
+    c.drawImage(cv,x+left,y+top,w,h);
+    if(smoothing!==R.smooth)c.imageSmoothingEnabled=smoothing;
+  }
+  function surface(bounds) {
+    return mkCanvas(bounds[2]*2,bounds[3]*2);
+  }
+  function painter(cv,x,y,bounds) {
+    const g=cv.getContext('2d');
+    g.setTransform(2,0,0,2,(-x-bounds[0])*2,(-y-bounds[1])*2);
+    g.imageSmoothingEnabled=false;
+    return g;
+  }
+  function clearFull(g,x,y) {
+    const [left,top,w,h]=MAGIC;
+    g.clearRect(x+left,y+top,w,h);
+  }
+  function bakeAt(x,y) {
+    if(!baking)baking=surface(MAGIC);
+    const g=painter(baking,x,y,MAGIC);
+    clearFull(g,x,y);
+    return g;
+  }
+  function cropped(bounds) {
+    const cv=surface(bounds), g=cv.getContext('2d');
+    g.imageSmoothingEnabled=false;
+    g.drawImage(baking,(bounds[0]-MAGIC[0])*2,(bounds[1]-MAGIC[1])*2,cv.width,cv.height,0,0,cv.width,cv.height);
+    return cv;
+  }
+  function drawProp(c,x,y,key,paint,o) {
+    let cv=cache.get(key);
+    if(!cv){
+      paint(bakeAt(x,y),x,y,o);
+      cv=cropped(PROP);
+      cache.set(key,cv);
     }
-    c.save();c.imageSmoothingEnabled=R.smooth;c.drawImage(cv,x-OX,y-OY,W,H);c.restore();
+    present(c,cv,x,y,PROP);
   }
   const bench=drawBench,bin=drawBin,bed=drawBed,cratePaint=drawCrateObj,fence=drawFenceObj,lamp=drawGothicLamp,magic=drawMagicObj;
-  drawBench=function(c,x,y,o){output(c,x,y,'bench:'+((o.v||0)%15),g=>{
+  function paintBench(g,x,y,o) {
     bench(g,x,y,o);const w=[12,20,29][benchSeats(o)-1],xx=x+16-w/2,yy=y+24;
     for(const dx of [2,w-3]){fine(g,xx+dx,yy-11.5,.5,.5,'#dbc38c');fine(g,xx+dx,yy-4.5,.5,.5,'#d4b47a');}
     fine(g,xx+3,yy-12,w-6,.5,'#b18b55');fine(g,xx+4,yy-4.5,Math.max(2,w-9),.5,'#755238');
-  });};
-  drawBin=function(c,x,y,o){output(c,x,y,'bin:'+((o.g||0)>.65),g=>{
+  }
+  function paintBin(g,x,y,o) {
     bin(g,x,y,o);for(const yy of [y+15,y+21]){fine(g,x+12,yy,.5,1,'#b8b99a');fine(g,x+19,yy,.5,1,'#b8b99a');}
     fine(g,x+13.5,y+14,.5,6,'#c4a26b');
-  });};
-  drawBed=function(c,x,y,o){output(c,x,y,'bed:'+((o.v||0)%15),g=>{
+  }
+  function paintBed(g,x,y,o) {
     bed(g,x,y,o);for(const dx of [-7,-2,4,8])fine(g,x+16+dx,y+23,1,.5,'#66775b');
-  });};
-  drawCrateObj=function(c,x,y,o){output(c,x,y,'crate',g=>{
+  }
+  function paintCrate(g,x,y,o) {
     cratePaint(g,x,y,o);for(const dx of [12,22])for(const yy of [y+18,y+24])fine(g,x+dx,yy,.5,.5,'#d1c29b');
     fine(g,x+18.5,y+20,.5,5,'#6b5238');
-  });};
-  drawFenceObj=function(c,x,y,o){output(c,x,y,'fence',g=>{
+  }
+  function paintFence(g,x,y,o) {
     fence(g,x,y,o);for(const dx of [4,27]){fine(g,x+dx,y+13,.5,1,'#d7bd83');fine(g,x+dx,y+19,.5,1,'#ccb17a');}
     fine(g,x+6,y+12.5,19,.5,'#c5a86f');
-  });};
+  }
+  drawBench=(c,x,y,o)=>drawProp(c,x,y,'bench:'+((o.v||0)%15),paintBench,o);
+  drawBin=(c,x,y,o)=>drawProp(c,x,y,(o.g||0)>.65?'bin:full':'bin:empty',paintBin,o);
+  drawBed=(c,x,y,o)=>drawProp(c,x,y,'bed:'+((o.v||0)%15),paintBed,o);
+  drawCrateObj=(c,x,y,o)=>drawProp(c,x,y,'crate',paintCrate,o);
+  drawFenceObj=(c,x,y,o)=>drawProp(c,x,y,'fence',paintFence,o);
   drawGothicLamp=function(c,bx,by,v,lit,ph){
     const side=v%2?1:0,glowStep=lit?Math.round(Math.sin(Game.time*5+ph)*5):0;
     const glint=lit&&Math.sin(Game.time*6+ph)>0?1:0;
     // Share the two unlit sprites and the bounded set of lit phases across
     // all lamps. Repainting a shared scratch canvas forced a flush per lamp.
     const key=lit?`lamp:${side}:${glowStep}:${glint}`:`lamp:${side}:off`;
-    output(c,bx-22,by-24,key,g=>{
+    let cv=cache.get(key);
+    if(!cv){
+      const g=bakeAt(bx-22,by-24);
       lamp(g,bx,by,side,lit,ph,glowStep);
       for(const dy of [-24.5,-6.5]){fine(g,bx-2,by+dy,.5,.5,'#c3bf9a');fine(g,bx+2,by+dy,.5,.5,'#c3bf9a');}
       fine(g,bx-.5,by-22,.5,10,'#886b46');
       const lx=bx+(side?-7:7),ly=by-28;
       fine(g,lx-2.5,ly+2,.5,4,lit?'#f7df9d':'#a2afa0');
-    });
+      cv=cropped(LAMP);
+      cache.set(key,cv);
+    }
+    present(c,cv,bx-22,by-24,LAMP);
   };
-  drawMagicObj=function(c,x,y,o){output(c,x,y,null,g=>magic(g,x,y,o));};
-  window.FantasyStreetArt={rasterScale:2,worldBounds:[-OX,-OY,W,H],cache,clear:()=>cache.clear()};
+  drawMagicObj=function(c,x,y,o){
+    const cv=scratch||(scratch=surface(MAGIC));
+    const g=painter(cv,x,y,MAGIC);
+    clearFull(g,x,y);
+    magic(g,x,y,o);
+    present(c,cv,x,y,MAGIC);
+  };
+  window.FantasyStreetArt={rasterScale:2,worldBounds:MAGIC,cache,clear:()=>cache.clear()};
 })();
 
 
