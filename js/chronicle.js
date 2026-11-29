@@ -253,10 +253,16 @@ function chronShare() {
   const _rgs = resetGameState;
   resetGameState = function () { _rgs(); Game.chron = null; Game.chronPend = null; Game.chronNew = 0; chronCause = null; };
   const _sg = serializeGame;
-  serializeGame = function () { const s = _sg(); if (Game.chron && Game.chron.e.length) s.chron = Game.chron; return s; };
+  serializeGame = function () {
+    const s = _sg();
+    if (Game.chron && Game.chron.e.length) s.chron = Game.chron;
+    if (Game.chronPend?.length) s.chronPend = Game.chronPend.map(entry => ({ ...entry }));
+    return s;
+  };
   const _as = applySave;
   applySave = function (s) {
     _as(s);
+    Game.chronPend = s.chronPend?.length ? s.chronPend.map(entry => ({ ...entry })) : null;
     Game.chron = s.chron && Array.isArray(s.chron.e) ? Object.assign({ e: [], seen: {}, name: '', dayN: -1, dayC: 0, lost: 0 }, s.chron) : null;
     if (Game.chron && Game.chron.seen && !Game.chron.seen.intro) Game.chron.seen.intro = 1;
   };

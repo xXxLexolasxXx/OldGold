@@ -1,11 +1,11 @@
 'use strict';
 // Офлайн-кэш OldGold. Сеть в приоритете (чтобы не залипали старые js после обновления), при обрыве — кэш.
 // Предзагрузка: index.html + все его скрипты/стили + шрифты + иконки. Кооп (/coop, /e, ws) и чужие домены не кэшируются.
-const CACHE = 'oldgold-title-poster-01226';
+const CACHE = 'oldgold-frogfolk-echo-01227';
 const EXTRA = ['favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kurale-Regular.ttf', 'fonts/RuslanDisplay-Regular.ttf',
   ...['newt','snail','moth'].flatMap(kind=>['webp','json'].map(ext=>'assets/approved-marsh/'+kind+'-directions.'+ext)),
   'icons/icon-192.png', 'icons/icon-512.png', 'assets/fantasy/frog-village-v2.png',
-  'js/fantasy-frog-frequent-frames.bin.gz', 'js/fantasy-frog-rare-frames.bin.gz', 'assets/fantasy/goblin-family-frame-bank.json',
+  'assets/fantasy/goblin-family-frame-bank.json',
   'assets/fantasy/goblin-family-goblin.png', 'assets/fantasy/goblin-family-goblinB.png', 'assets/fantasy/goblin-family-goblinKing.png',
   'assets/fantasy/school-inn-bank.json', 'assets/fantasy/school-inn-bank.png', 'assets/fantasy/fairy-ring.png', 'assets/fantasy/leshy-stump.png',
   'assets/fantasy/leshy-elf-review/art-runtime.js', 'assets/fantasy/leshy-elf-review/gargoyle-atlas.png',
@@ -15,6 +15,8 @@ const EXTRA = ['favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kur
   'assets/fantasy/menu-concept-tall.webp', 'assets/fantasy/menu-concept-tall-dance.webp',
   'assets/fantasy/menu-concept-tall-plate.webp',
   'assets/fantasy/menu-concept-fallback.jpg',
+  'assets/fantasy/frogfolk-redraw/atlas.png', 'assets/fantasy/frogfolk-redraw/frames.json',
+  ...['gbuilder','gfarmer','gsmelter','gstonemason','gwoodcutter'].map(role=>'assets/fantasy/fallen-echoes/'+role+'.png'),
   'js/gnomtaurs/camp-atlas.png', 'js/gnomtaurs/spear-atlas.png', 'js/gnomtaurs/archer-atlas.png',
   'assets/fantasy/forest-troll-combat/forest-troll.png', 'assets/fantasy/forest-troll-combat/frames.json',
   'assets/fantasy/magicbeasts/salamander-frames.png',
@@ -32,6 +34,14 @@ self.addEventListener('install', e => {
     const c = await caches.open(CACHE);
     const html = await (await fetch('index.html', { cache: 'reload' })).text();
     const urls = new Set(['./', 'index.html', ...EXTRA]);
+    const graveManifest='assets/fantasy/grave-undead/rows.json';
+    urls.add(graveManifest);
+    try {
+      const response=await fetch(graveManifest, {cache:'reload'});
+      if(response.ok)for(const key of await response.json()){
+        if(/^(skel[0-3]-[SEN]-[a-z]+|reaper-R2-h[0-2]-T[12]-[a-z]+)$/.test(key))urls.add('assets/fantasy/grave-undead/'+key+'.png');
+      }
+    } catch {}
     for (const m of html.matchAll(/(?:src|href)="((?:js|css)\/[^"?#]+)"/g)) urls.add(m[1]);
     // отдельные файлы не должны ломать установку целиком
     await Promise.all([...urls].map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})));

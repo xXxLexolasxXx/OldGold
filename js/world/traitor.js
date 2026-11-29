@@ -174,7 +174,7 @@ function spyBetray(P) {
   else if (k === 'rec') {
     if (T.fallen.length < 16) { T.fallen.push({ n: V.rec.name, k: 'rec', c: V.rec.cls }); T.clean = 0; }
     floater(V.x, V.y - 2.4, 'За что?..', '#ffc0a0');
-    V._ecDn = true; removeUnit(V);
+    V._ecDn = true; fallenDwarfDeath(V);
   } else neuHurtUnit(V, 9999);
   toast(k === 'hero' ? 'Пим Чернилкин ударил героя в спину! Прощёный шпион бежит к хозяину.' : `Пим Чернилкин ударил в спину: погиб ${S.vn}. Прощёный шпион бежит к хозяину.`);
   logEvent('night', `Пим Чернилкин предал отряд: от удара в спину пал ${S.vn}`, V.x, V.y);

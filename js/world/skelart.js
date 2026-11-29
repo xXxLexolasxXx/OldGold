@@ -330,8 +330,9 @@ function skelFrameOf(s, view) {
 function skelDraw(c, s) {
   const view0 = skelView(s);
   const [pose, frame, view] = skelFrameOf(s, view0);
-  const spr = skelSprite(s, view, pose, frame);
-  if (!spr) return;
+  const sheet = typeof GraveUndeadArt !== 'undefined' && GraveUndeadArt.skeleton(skelLook(s),view,pose);
+  const spr = sheet ? null : skelSprite(s, view, pose, frame);
+  if (!sheet && !spr) return;
   const f = s.face < 0 ? -1 : 1, dead = s.state === 'dead';
   const px = Math.round(s.x * TILE), py = Math.round(s.y * TILE + 6);
   const k = dead ? 1 : s.k;
@@ -345,7 +346,8 @@ function skelDraw(c, s) {
   if (s.scared > 0) c.translate(Math.round(Math.sin(Game.time * 50) * 0.8), 0);
   if (view === 'E' && f < 0) c.scale(-1, 1);
   c.imageSmoothingEnabled = false;
-  blitFine(c, spr.cv, -SKA.AX, -SKA.AY, SKA.W, SKA.H);
+  if (sheet) GraveUndeadArt.draw(c,sheet,frame,SKA.FR[pose],-SKA.AX,-SKA.AY,SKA.W,SKA.H);
+  else blitFine(c, spr.cv, -SKA.AX, -SKA.AY, SKA.W, SKA.H);
   c.restore();
   if (gp && s.vsnap) skDrawVictim(c, s, px, py, f, gi, gp, k, gp.behind ? 'grip' : undefined);
 }

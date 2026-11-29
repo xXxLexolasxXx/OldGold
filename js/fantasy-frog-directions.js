@@ -21,10 +21,16 @@
  }
  const cache=new Map(),publicFrames=new WeakMap(),lastWorldFrame=new WeakMap(),projectileStarts=new WeakMap();
  const errors=[];
+ let redraw;
+ const redrawFrames=new Map();
+ const redrawStartup=window.FrogRedrawStart;
+ let redrawBytes=0;
  const startup=window.FrogStartFrames;
  let frequent,rare,activeActor=null,proceduralBuilds=0,pendingHolds=0,fullMaterializations=0;
  const script=document.currentScript;
- const frequentFile=script?.dataset.frequentFrames,rareFile=script?.dataset.rareFrames;
+ const redrawReady=loadRedraw();
+ const useRedraw=!!script?.dataset.redraw;
+ const frequentFile=useRedraw?null:script?.dataset.frequentFrames,rareFile=useRedraw?null:script?.dataset.rareFrames;
  const gzipAvailable=typeof DecompressionStream==='function';
  let frequentPending=!!(frequentFile&&gzipAvailable&&startup),rarePending=!!(rareFile&&gzipAvailable&&startup);
  if((frequentFile||rareFile)&&!startup)errors.push('Frog startup poses missing');
@@ -34,7 +40,7 @@
  const rareReady=loadBank(rareFile,readRareFrames).then(bank=>{
   rare=bank;rarePending=false;return !!bank;
  });
- const bakedReady=Promise.all([frequentReady,rareReady]).then(results=>results.every(Boolean));
+ const bakedReady=useRedraw?redrawReady:Promise.all([frequentReady,rareReady]).then(results=>results.every(Boolean));
  async function loadBank(file,read){
   if(!file)return;
   if(!gzipAvailable){errors.push('Frog frame bank: gzip unavailable');return;}
@@ -45,6 +51,111 @@
    const {frames,unique}=read(bytes,new DataView(bytes.buffer));
    return {frames,unique,bytes:bytes.byteLength};
   }catch(e){errors.push('Frog frame bank '+file+': '+e.message);}
+ }
+ async function loadRedraw(){
+  if(!script?.dataset.redraw)return false;
+  try{
+   const base=new URL(script.dataset.redraw,script.src);
+   const atlas=new Image();
+   atlas.src=new URL('atlas.png',base);
+   const [index]=await Promise.all([fetch(new URL('frames.json',base)).then(response=>{
+    if(!response.ok)throw Error('HTTP '+response.status);
+    return response.json();
+   }),atlas.decode()]);
+   if(index.size[0]!==atlas.naturalWidth||index.size[1]!==atlas.naturalHeight)throw Error('atlas geometry');
+   redraw={cells:index.cells,atlas,ember:index.ember};
+   return true;
+  }catch(error){errors.push('Frog redraw: '+error.message);return false;}
+ }
+ function redrawPose(kind,view,phase){
+  const has=frame=>Object.hasOwn(redraw.cells,[kind,view,frame].join('/'));
+  let pose=phase;
+  if(/^i\d+$/.test(phase)||phase==='ready')pose='i0';
+  if(/^w\d+$/.test(phase)||phase==='step'){
+   const tick=phase==='step'?3:Number(phase.slice(1));
+   pose='w'+[0,0,3,3,3,6,6,6,9,9,9,0][tick];
+   if(!has(pose))pose=tick<6?'w0':'w6';
+  }
+  if(/^c\d+$/.test(phase)&&has('c4')){
+   const tick=Number(phase.slice(1));
+   if(tick>=2&&tick<=6)return 'c4';
+  }
+  if(/^[ac]\d+$/.test(phase)||['windup','strike','recover'].includes(phase)){
+   const tick=Number(phase.slice(1));
+   if(!has('a5'))return null;
+   if(phase==='windup')pose=has('a3')?'a3':'i0';
+   else if(phase==='strike')pose='a5';
+   else if(phase==='recover')pose=has('a9')?'a9':'i0';
+   else{
+    pose=['i0','i0','a3','a3','a3','a5','a6','a7','a7','a9','a9','i0'][tick];
+    if(!has(pose))pose=tick<4||tick>8?'i0':'a5';
+   }
+  }
+  if(/^d\d+$/.test(phase))return Number(phase.slice(1))>=6&&has('d11')?'d11':'i0';
+  if(/^z\d+$/.test(phase))return has('z0')?'z0':'i0';
+  if(/^j\d+$/.test(phase)||/^v\d+$/.test(phase))return has('j6')?'j6':'w6';
+  if(/^t\d+$/.test(phase))return Number(phase.slice(1))>=3&&Number(phase.slice(1))<=8?(has('t5')?'t5':'a5'):'i0';
+  if(!has(pose))return 'i0';
+  return pose;
+ }
+ function redrawMotion(kind,phase,key){
+  const P=pose(kind,phase);
+  if(/^d\d+$/.test(phase))return key==='d11'?[0,0,0]:[P.x||0,P.y||0,P.rot||0];
+  if(/^j\d+$/.test(phase)||/^v\d+$/.test(phase)){
+   if(/^j/.test(phase)&&(P.air||0)<.15)return [0,P.crouch?1:0,0,'w6'];
+   return [Math.round(P.x||0),Math.round(P.y||0),P.rot||0];
+  }
+  if(/^z\d+$/.test(phase))return [0,Number(phase.slice(1))<6?0:-.5,0];
+  if(/^[ct]\d+$/.test(phase)&&['c4','t5'].includes(key))return [P.x||0,P.y||0,P.rot||0];
+  if(/^i\d+$/.test(phase))return [0,Math.round((P.y||0)*2)/2,0];
+  if(/^[hrp]\d+$/.test(phase)||['parry','hurt','stagger','roar'].includes(phase)){
+   return [P.x||0,P.y||0,P.rot||0];
+  }
+  return [0,0,0];
+ }
+ function redrawnFrame(kind,view,phase){
+  const keyKind=kind==='ftZF'?'ftZ':kind;
+  const base=[keyKind,view,'i0'].join('/');
+  const motion=redraw?redrawMotion(kind,phase,redrawPose(keyKind,view,phase)):[0,0,0];
+  const [mx,my,rotation,override]=motion;
+  const id=[keyKind,view,redraw?(override||redrawPose(keyKind,view,phase)):'i0'].join('/');
+  const cell=redraw?.cells[id]||redraw?.cells[base],starting=redrawStartup?.[base];
+  const code=(redraw?'atlas:':'start:')+id+':'+mx+':'+my+':'+rotation;
+  if(redrawFrames.has(code))return redrawFrames.get(code);
+  const spec=NA_SPEC[kind],ax=spec.ax*2,ay=spec.ay*2;
+  const [x,y,width,height,dx,dy]=cell||[0,0,starting?.[2]||1,starting?.[3]||1,starting?.[0]||0,starting?.[1]||0];
+  const cs=Math.cos(rotation),sn=Math.sin(rotation);
+  const pivotY=/^d/.test(phase)?ay-height*.31:ay;
+  const tx=Math.round(mx*2),ty=Math.round(my*2);
+  const corners=[[dx,dy],[dx+width,dy],[dx,dy+height],[dx+width,dy+height]].map(([px,py])=>[
+   ax+tx+(px-ax)*cs-(py-pivotY)*sn,
+   pivotY+ty+(px-ax)*sn+(py-pivotY)*cs,
+  ]);
+  const left=Math.min(0,Math.floor(Math.min(...corners.map(p=>p[0]))));
+  const top=Math.min(0,Math.floor(Math.min(...corners.map(p=>p[1]))));
+  const right=Math.max(spec.w*2,Math.ceil(Math.max(...corners.map(p=>p[0]))));
+  const bottom=Math.max(spec.h*2,Math.ceil(Math.max(...corners.map(p=>p[1]))));
+  const cv=mkCanvas(right-left,bottom-top),context=cv.getContext('2d');
+  context.imageSmoothingEnabled=false;
+  if(cell){
+   context.translate(ax+tx-left,pivotY+ty-top);
+   context.rotate(rotation);
+   context.drawImage(redraw.atlas,x,y,width,height,dx-ax,dy-pivotY,width,height);
+  }else if(starting){
+   const {img}=decodeBaked(starting);
+   context.putImageData(img,dx-left,dy-top);
+  }
+  cv.fine=2;cv.creatureDirections=true;cv.frogRedraw=true;
+  cv.frogRedrawSource=cell?'atlas':starting?'startup':'missing';
+  cv.frogRedrawPose=cell?cell===redraw.cells[id]?id.split('/').at(-1):'i0':'i0';
+  const frame={cv,w:cv.width/2,h:cv.height/2,ax:(ax-left)/2,ay:(ay-top)/2,view};
+  const size=cv.width*cv.height*4;
+  redrawFrames.set(code,frame);redrawBytes+=size;
+  while(redrawBytes>18*1024*1024&&redrawFrames.size>1){
+   const first=redrawFrames.keys().next().value,old=redrawFrames.get(first).cv;
+   redrawBytes-=old.width*old.height*4;redrawFrames.delete(first);
+  }
+  return frame;
  }
  function readPayload(bytes,view,p){
   const x=view.getUint16(p,true),y=view.getUint16(p+2,true),w=view.getUint16(p+4,true),h=view.getUint16(p+6,true);
@@ -564,6 +675,10 @@
   if(!statesByKind.has(kind)||window.FantasyPublishedFrogs?.enabled===false)return oldFrame(kind,fr);
   if(!statesByKind.get(kind).has(fr))fr='i0';
   const view=views[headings.indexOf(direction)]||'E';
+  if(useRedraw){
+   if(actor)lastWorldFrame.set(actor,{kind,view,fr});
+   return redrawnFrame(kind,view,fr);
+  }
   if(actor){
    const last=lastWorldFrame.get(actor);
    if((isFrequent(fr)?frequentPending:rarePending)&&!available(frameKey(kind,view,fr))){
@@ -607,13 +722,23 @@
   // original aim; avoid guessing a side inside its coordinate rounding.
   const aimX=event.x-actor.x;
   const mirror=birthFrame!==undefined?(actor.face<0?-1:1):Math.abs(aimX)>.01?(aimX<0?-1:1):(actor.face<0?-1:1);
-  const x=Math.round(actor.x*TILE)+dx*size*mirror;
-  const y=Math.round((actor.y-(actor.pch ? .62 : 0))*TILE+6)+dy*size;
+  const aimY=event.y-actor.y,view=views[(Math.round(Math.atan2(aimX,aimY)/(Math.PI/4))+8)%8];
+  const frameKey=redraw?redrawPose(actor.k,view,fr):null;
+  const ember=redraw?.ember?.[view]?.[frameKey];
+  const rank=typeof n2Sz==='function'?n2Sz(actor):1;
+  let spotX=dx*size,spotY=dy*size;
+  if(ember){
+   const [mx,my,rot]=redrawMotion(actor.k,fr,frameKey),cx=ember[0]/2-S.ax,cy=ember[1]/2-S.ay;
+   spotX=(Math.round(mx*2)/2+cx*Math.cos(rot)-cy*Math.sin(rot))*rank;
+   spotY=(Math.round(my*2)/2+cx*Math.sin(rot)+cy*Math.cos(rot))*rank;
+  }
+  const x=Math.round(actor.x*TILE)+spotX*mirror;
+  const y=Math.round((actor.y-(actor.pch ? .62 : 0))*TILE+6)+spotY;
   const point=[Math.round(x*2)/2,Math.round(y*2)/2];
   projectileStarts.set(actor,{key,point});return point;
  }
  naFrame=function(kind,fr){return kinds.includes(kind)?resolvedFrame(kind,fr,active,activeActor):oldFrame(kind,fr)};
- blitFine=function(c,cv,x,y,w,h){if(!cv.creatureDirections)return oldBlit(c,cv,x,y,w,h);const smooth=c.imageSmoothingEnabled;c.imageSmoothingEnabled=R.smooth;c.drawImage(cv,x,y,w??cv.width/2,h??cv.height/2);c.imageSmoothingEnabled=smooth};
+ blitFine=function(c,cv,x,y,w,h){if(!cv.creatureDirections)return oldBlit(c,cv,x,y,w,h);const smooth=c.imageSmoothingEnabled;c.imageSmoothingEnabled=cv.frogRedraw?false:R.smooth;c.drawImage(cv,x,y,w??cv.width/2,h??cv.height/2);c.imageSmoothingEnabled=smooth};
  neuDraw=function(c,N){
   const prev=active,prevActor=activeActor;
   activeActor=kinds.includes(N.k)?N:null;
@@ -622,5 +747,5 @@
  };
 
  const stats=bank=>bank?{frames:bank.frames.size,unique:bank.unique,bytes:bank.bytes}:null;
- window.FrogDirections={ready:true,frequentReady,rareReady,bakedReady,errors,kinds,headings,frame,headingOf,projectileOrigin,observeProjectileLaunch:(n,event,fr)=>{projectileOrigin(n,event,fr||n.fr||'i0')},rig:(kind,fr)=>frogRig(kind,pose(kind,fr),kind==='ftZF'&&/^[iw]/.test(fr)),portrait:(kind,fr='i0')=>frame(kind,fr,'S'),setHeading:(n,d)=>headings.includes(d)?forced.set(n,d):forced.delete(n),cacheStats:()=>({entries:cache.size,rgbaBytes:bytes,maxEntries,maxRgbaBytes:maxBytes,hits}),bankStats:()=>({frequent:stats(frequent),rare:stats(rare),frequentPending,rarePending,proceduralBuilds,pendingHolds,fullMaterializations}),states:kind=>[...(statesByKind.get(kind)||stateSet(kind))]};
+ window.FrogDirections={ready:true,frequentReady,rareReady,bakedReady,redrawReady,errors,kinds,headings,frame,headingOf,projectileOrigin,observeProjectileLaunch:(n,event,fr)=>{projectileOrigin(n,event,fr||n.fr||'i0')},rig:(kind,fr)=>frogRig(kind,pose(kind,fr),kind==='ftZF'&&/^[iw]/.test(fr)),portrait:(kind,fr='i0')=>frame(kind,fr,'S'),setHeading:(n,d)=>headings.includes(d)?forced.set(n,d):forced.delete(n),cacheStats:()=>({entries:cache.size,rgbaBytes:bytes,maxEntries,maxRgbaBytes:maxBytes,hits}),bankStats:()=>({frequent:stats(frequent),rare:stats(rare),frequentPending,rarePending,proceduralBuilds,pendingHolds,fullMaterializations}),states:kind=>[...(statesByKind.get(kind)||stateSet(kind))]};
 })();

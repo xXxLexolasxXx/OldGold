@@ -8,6 +8,7 @@ function resetGameState() {
   Game.saveLoadFailed = false;
   Game.buildings = [];
   Game.units = [];
+  Game.fallenPending = [];
   Game.unitMap.clear();
   Game.smokers.clear();
   Game.piles.clear();
@@ -40,7 +41,21 @@ function serializeNight() {
   const ents = (Game.ents || []).filter(e => e.state !== 'done' && e.state !== 'gone' && !e.dead && !e.burnT)
     .map(e => [e.water ? 'w' : e.rock ? 'r' : 't', e.i, e.hx, e.hy, e.wx ?? 0, e.wy ?? 0]);
   const skels = (Game.skels || []).filter(k => k.state !== 'dead' && k.state !== 'sink').map(k => [+k.hx.toFixed(1), +k.hy.toFixed(1)]);
-  return { ni: Game.entNight, wn: !!Game.wasNight, ents, skels };
+  const fallen = (Game.ghosts || []).filter(g => g.fallen).map(g => {
+    // Unit objects and renderer caches cannot cross a save. Restore an unfinished
+    // strike against the same resident using the normal saved unit order.
+    const data = {};
+    for (const [key, value] of Object.entries(g)) {
+      if (!key.startsWith('_') && key !== 'tg' && ['string', 'number', 'boolean'].includes(typeof value)) data[key] = value;
+    }
+    if (g.vsnap) data.vsnap = { ...g.vsnap };
+    if (g.atkU) data.strikeUnit = Game.units.indexOf(g.atkU);
+    if (g.tg) data.targetUnit = Game.units.findIndex(u => u.id === g.tg);
+    return data;
+  });
+  return { ni: Game.entNight, wn: !!Game.wasNight, ents, skels,
+    pendingFallen: Game.fallenPending?.length ? Game.fallenPending.map(entry => ({ ...entry })) : undefined,
+    fallen: fallen.length ? fallen : undefined };
 }
 
 function applyNight(n) {
@@ -57,8 +72,15 @@ function applyNight(n) {
     Game.ents.push(newEnt(k === 'r' ? { rock: true, i, o, hx, hy, x: hx + 0.5, y: hy + 0.5 } : { i, o, hx, hy, x: hx + 0.5, y: hy + 0.5 }));
   }
   Game.nightEntTotal = Game.ents.length;
-  // призраки не сохраняются: ночью они проступают заново сами (старые сейвы с полем ghosts его игнорируют)
-  Game.ghosts = [];
+  // Ambient ghosts reappear as before. Individual residents resume their own state.
+  Game.fallenPending = (n.pendingFallen || []).map(entry => ({ ...entry }));
+  Game.ghosts = (n.fallen || []).map(({ strikeUnit, targetUnit, vsnap, ...saved }) => {
+    const ghost = { ...saved, fallen: true };
+    if (vsnap) ghost.vsnap = { ...vsnap };
+    if (strikeUnit != null) ghost.atkU = Game.units[strikeUnit] || null;
+    if (targetUnit != null) ghost.tg = Game.units[targetUnit]?.id;
+    return ghost;
+  });
   if (Game.entNight != null && Game.entNight === nightIndex() && isNightNow() && !isDawnNow()) ghostsSpawn(ghostsWant());
   for (const [x, y] of n.skels || []) skelRise(x, y, Math.random() * 2);
 }
@@ -84,6 +106,7 @@ function serializeGame() {
     roadSites: [...Game.roadSites.values()].map(s => ({ x: s.x, y: s.y, stone: s.stock.stone, dug: s.dug })),
     piles: savePiles(),   // кучи на земле и груз в руках — раньше пропадали при сохранении
     units: Game.units.map(u => ({
+      dead: u.dead || undefined,   // между гибелью и обычной уборкой сохраняем также исходный индекс жителя
       type: u.type, x: u.x, y: u.y, food: u.food, look: u.look, home: u.home ? u.home.id : 0,
       homePen: u.homePen || 0, homeStable: u.homeStable || 0, smoker: u.smoker, xp: u.xp || undefined,
       h: u.hero || undefined, tm: u.teamOf && Game.units.some(x => x.id === u.teamOf) ? Game.units.findIndex(x => x.id === u.teamOf) : undefined,   // герой и его напарник; напарник того, кого уже нет в списке, не пишется как -1 (иначе сейв после загрузки отличался)
@@ -192,6 +215,7 @@ function applySave(s) {
     let ty = legacyType(d.type);
     if (ty !== d.type && home0 && home0.def.worker) ty = home0.def.worker;
     const u = new Unit(ty, 0, 0);
+    if (d.dead) u.dead = true;     // следующий обычный такт уберёт погибшего без повторного вызова removeUnit
     u.x = d.x; u.y = d.y; u.food = d.food; u.look = d.look;
     u.homePen = d.homePen || 0; u.homeStable = d.homeStable || 0; u.xp = d.xp || 0;   // старые сохранения: выслуги нет
     if (d.smoker !== undefined) u.smoker = d.smoker;
@@ -297,6 +321,14 @@ function saveSanitize(s) {
   }
   s.units = units;
   if (s.pets) s.pets = s.pets.filter(p => Array.isArray(p) && fin(p[1]) && fin(p[2]) && remap[p[3]] >= 0).map(p => [p[0], p[1], p[2], remap[p[3]]]);
+  if (s.night?.fallen) {
+    s.night.fallen = Array.isArray(s.night.fallen) ? s.night.fallen.filter(g => g && fin(g.x) && fin(g.y)) : [];
+    for (const g of s.night.fallen) for (const field of ['strikeUnit', 'targetUnit']) {
+      if (g[field] !== undefined) g[field] = Number.isInteger(g[field]) && remap[g[field]] >= 0 ? remap[g[field]] : undefined;
+    }
+  }
+  if (s.night?.pendingFallen) s.night.pendingFallen = Array.isArray(s.night.pendingFallen)
+    ? s.night.pendingFallen.filter(e => e && Number.isInteger(e.night) && fin(e.x) && fin(e.y) && typeof e.name === 'string' && typeof e.role === 'string') : [];
   return notes;
 }
 

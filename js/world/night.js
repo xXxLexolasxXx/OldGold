@@ -403,7 +403,7 @@ function entTakes(e, u) {
   sfxAt('roar', e.x * TILE, e.y * TILE);
   toast(`${entName(e)} утащил${e.rock || e.water ? '' : 'о'} в туман: ${UNIT_TYPES[u.type].name}`);
   logEvent('tree', `${entName(e)} утащил${e.rock || e.water ? '' : 'о'} в туман: ${UNIT_TYPES[u.type].name}`, e.x, e.y);
-  removeUnit(u);
+  fallenDwarfDeath(u);
 }
 
 // стал бревном: на месте дерева — пень (отрастёт), бревно лежит, где упало
@@ -593,7 +593,7 @@ function entReact(u) {
 
 function removeGroundVictim(u) {
   if (u.dead) return;
-  removeUnit(u);
+  fallenDwarfDeath(u);
   if (u.dead && typeof queueFallenGnome === 'function') queueFallenGnome(u);
 }
 
@@ -630,6 +630,7 @@ function nightTick(dt) {
   if (!Game.ents) Game.ents = [];
   updateEnts(dt);
   batsTick(dt);
+  fallenNightTick();
   ghostsTick(dt);
   skeletonsTick(dt);
   graveyardTick(dt);

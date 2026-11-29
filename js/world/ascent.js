@@ -168,7 +168,7 @@ function asLampDown(u) {
   toast(`Фонарщик ${AS_LAMP.name} пал. Лампа предков погасла — затмение над шпилем стало гуще. В последнем бою Малгор поднимет его призраком.`);
   logEvent('night', `Пал фонарщик ${AS_LAMP.name}, Лампа предков погасла`, u.x, u.y);
   u._ecDn = true;
-  removeUnit(u);
+  fallenDwarfDeath(u);
 }
 
 // ---------- Клетки с пленными ----------
@@ -213,7 +213,7 @@ function asFreedFall(u) {
   floater(u.x, u.y - 2.4, 'Вернётся призраком…', '#c8a8ff');
   u._ecDn = true;
   logEvent('night', `Пал освобождённый пленник ${u.rec.name}`, u.x, u.y);
-  removeUnit(u);
+  fallenDwarfDeath(u);
 }
 
 // ---------- Сделки с Малгором ----------
@@ -276,7 +276,7 @@ function asDealApply(fx, chips) {
   }
   if (fx.pris) {
     const list = asFreed();
-    for (const u of list) { if (T.fallen.length < 16) T.fallen.push({ n: u.rec.name, k: 'rec', c: u.rec.cls }); u._ecDn = true; removeUnit(u); }
+    for (const u of list) { if (T.fallen.length < 16) T.fallen.push({ n: u.rec.name, k: 'rec', c: u.rec.cls }); u._ecDn = true; fallenDwarfDeath(u); }
     if (list.length) { T.clean = 0; chips.push({ k: 'dn', t: 'Отдано пленных: ' + list.length }); }
   }
   if (fx.malgor === 'weak') {

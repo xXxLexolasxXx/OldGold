@@ -1,0 +1,91 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {newSim} = require('./lib/sim');
+const game = newSim(41).h;
+const run = code => game.run(code);
+function expect(code, expected) { assert.deepEqual(JSON.parse(run('JSON.stringify('+code+')')), expected, code); }
+run(`const remember = () => JSON.parse(JSON.stringify(serializeGame()));
+ const spirits = () => Game.ghosts.filter(g=>g.fallen);
+ const entries = () => Game.fallenPending || [];
+ const resident = (role, name, x=12) => {const u=spawnUnit(role,x,14);u.fam=null;u.cname=name;return u;};
+ Game.time=30;
+ {const lost=resident('woodcutter','А'), mate=resident('mage','Б',15);
+ removeGroundVictim(lost); removeGroundVictim(lost); fallenDwarfDeath(lost);
+ ghTakes({x:15,y:14},mate);
+ const cart=resident('carter','В'); fallenDwarfDeath(cart);
+ const goat=resident('goat','Тестовая коза'); fallenDwarfDeath(goat);
+ const leaving=resident('serf','Ушёл'); removeUnit(leaving);
+ const old=resident('farmer','Г');old.fam={a:84,old:false,n:'Г',r:'Старший',kn:[]};famPassAway(old);
+ const hero=Game.hero; hlDown(hero,'test');hlRespawn(hero,'test');
+ fallenNightTick();}`);
+expect('entries().map(e=>[e.name,e.role,e.night])', [['А','woodcutter',0],['Б','mage',0],['В','carter',0],['Г Старший','farmer',0]]);
+expect('spirits().length', 0);
+run(`const roster=Game.units.slice(), chronBefore=JSON.stringify(Game.chronPend);
+ const beforeNight=remember();`);
+expect('Game.units.length===roster.length && roster.every((u,i)=>Game.units[i]===u && Game.unitMap.get(u.id)===u)',true);
+expect('JSON.stringify(Game.chronPend)===chronBefore',true);
+run('applySave(beforeNight)');
+expect('JSON.stringify(Game.chronPend)===chronBefore',true);
+run('chronFlushDeaths();const chronCount=Game.chron.lost;chronFlushDeaths()');
+expect('chronCount>0&&Game.chron.lost===chronCount',true);
+expect('entries().length',4);
+expect('beforeNight.units.filter(u=>u.y===14 && (u.type==="woodcutter" && u.x===12 || u.type==="mage" && u.x===15)).every(u=>u.dead)',true);
+expect('Game.units.some(u=>!u.dead && u.y===14 && (u.type==="woodcutter" && u.x===12 || u.type==="mage" && u.x===15))',false);
+run('Game.time=NIGHT_START+2; nightTick(.05); nightTick(.05);');
+expect('spirits().map(g=>[g.ename,g.profession])',[['А','woodcutter'],['Б','mage'],['В','carter'],['Г Старший','farmer']]);
+expect('entries().length',0);
+run(`const a=spirits()[0];a.alpha=1;
+ ghHurt(a,Game.hero,3,'physical','test'); ghostStrike(a,Game.hero);
+ const hurt=a.hp; const saveActive=remember(); applySave(saveActive);`);
+expect('spirits().length',4);
+expect('spirits()[0].hp===hurt && spirits()[0].atkU===Game.hero && spirits()[0].tg===Game.hero.id',true);
+run(`const damaged=remember(), aimed=damaged.night.fallen[0], other=damaged.night.fallen[1];
+ damaged.units.unshift({type:'unknown-profession',x:12,y:12});
+ aimed.targetUnit++;aimed.strikeUnit++;other.targetUnit=0;other.strikeUnit=0;
+ saveSanitize(damaged);applySave(damaged);`);
+expect('spirits()[0].atkU===Game.hero && spirits()[0].tg===Game.hero.id && !spirits()[1].atkU && !spirits()[1].tg',true);
+run(`const current=spirits()[0];ghHoly(current,Game.hero);ghHoly(current,Game.hero);
+ const died=Game.ghostSlain; const repeat=resident('builder','Д');
+ fallenDwarfDeath(repeat);fallenNightTick();`);
+expect('spirits()[0].slain',true);
+expect('entries().map(e=>[e.name,e.night])',[['Д',1]]);
+run('applySave(remember());fallenNightTick()');
+expect('spirits().filter(g=>!g.slain).length',3);
+run('Game.time=NIGHT_START+cycleAt(Game.time).nl+1;for(let i=0;i<100;i++)ghostsTick(.2);fallenNightTick();');
+expect('spirits().length',0);
+run('const dawn=resident("smelter","Е");fallenDwarfDeath(dawn);fallenNightTick();');
+expect('entries().map(e=>e.night)',[1,1]);
+run(`Game.time=CYCLE+NIGHT_START+1;
+ const yard=placeBuilding('graveyard',6,4,true);for(let i=0;i<3;i++)fallenNightTick();`);
+expect('spirits().map(g=>g.ename)',['Д','Е']);
+expect('spirits().every(g=>g.fromGy&&g.x>=yard.x&&g.x<yard.x+yard.w)',true);
+run('const legacy=remember();delete legacy.night.fallen;delete legacy.night.pendingFallen;applySave(legacy);fallenNightTick();');
+expect('entries().length+spirits().length',0);
+async function checkArtworkReadiness() {
+ const readFile = require('node:fs').readFileSync;
+ const vm = require('node:vm');
+ const canvas = (width, height) => {
+  const context = {
+   drawImage(){}, translate(){}, rotate(){}, scale(){}, save(){}, restore(){},
+   putImageData(pixels) { assert.equal(pixels.data.length, width * height * 4); },
+   createImageData(w,h) { return {data:new Uint8ClampedArray(w * h * 4)}; },
+  };
+  return {width,height,getContext:()=>context};
+ };
+ const host = vm.createContext({window:{},atob,ecSprite(){},mkCanvas:canvas,EC_W:40,EC_H:54,EC_OX:20,EC_OY:48,EC_N:12,EC_CACHE_MAX:700});
+ for (const file of ['fantasy-echo-pose-bank','fantasy-echo-polish']) {
+  vm.runInContext(readFile(require.resolve('../js/'+file+'.js'),'utf8'),host);
+ }
+ const art=host.window.FantasyEchoPolish;
+ const roles=['builder','woodcutter','stonemason','smelter','farmer'];
+ for(const role of roles) assert.equal(art.residentSprite(role,'hov',0).approvedEcho,'g'+role);
+ const builder=art.residentSprite('builder','hov',0);
+ assert.equal(art.residentSprite('mage','hov',0),builder);
+ for(const key of ['gminer','hmage','rarcher']) assert.equal(host.ecSprite({key},'hov',0),builder);
+ assert.deepEqual(Array.from(await art.approvedReady).sort(),roles.map(role=>'g'+role).sort());
+}
+// The normal game UI leaves recurring timers live in a simulation host.
+checkArtworkReadiness().then(()=>{
+ console.log('OK: next night, real losses, dawn, departures, hero, cart, age, animals, graves, combat, saves, no duplicates, legacy saves and immediate approved artwork.');
+ process.exit(0);
+},error=>{console.error(error);process.exit(1);});

@@ -111,7 +111,7 @@ function skTakes(s, u) {
   sfxAt('rattle', s.x * TILE, s.y * TILE, 1);
   toast(`Скелет утащил в могилу: ${UNIT_TYPES[u.type].name}`);
   logEvent('tree', `Скелет утащил в могилу: ${UNIT_TYPES[u.type].name}`, u.x, u.y);
-  removeUnit(u);
+  fallenDwarfDeath(u);
 }
 
 function skGrabTick(s, dt) {
@@ -221,7 +221,7 @@ function ghTakes(g, u) {
   sfxAt('wail', g.x * TILE, g.y * TILE, 1.2);
   toast(`Призрак унёс в туман: ${UNIT_TYPES[u.type].name}`);
   logEvent('tree', `Призрак унёс в туман: ${UNIT_TYPES[u.type].name}`, u.x, u.y);
-  removeUnit(u);
+  fallenDwarfDeath(u);
 }
 
 function ghGrabTick(g, dt) {
@@ -302,7 +302,7 @@ function batTakes(b, u) {
   sfxAt('squeak', b.x * TILE, b.y * TILE, 1.3);
   toast(`Летучая мышь унесла в туман: ${UNIT_TYPES[u.type].name}`);
   logEvent('tree', `Летучая мышь унесла в туман: ${UNIT_TYPES[u.type].name}`, u.x, u.y);
-  removeUnit(u);
+  fallenDwarfDeath(u);
 }
 
 // возвращает true, когда мышь пора убрать
@@ -437,7 +437,7 @@ function owlTakes(o, p) {
     toast(`Сова унесла в лес: ${UNIT_TYPES[u.type].name}`);
     logEvent('owl', `Сова унесла в лес: ${UNIT_TYPES[u.type].name}`, u.x, u.y);
     floater(u.x, u.y - 1.2, '!', '#ff6040');
-    removeUnit(u);
+    fallenDwarfDeath(u);
   } else {
     const a = p.a, nm = ANIMALS[a.kind] ? ANIMALS[a.kind].name.toLowerCase() : a.kind;
     o.pkind = a.kind; o.pface = a.face; o.vx0 = a.x; o.vy0 = a.y;

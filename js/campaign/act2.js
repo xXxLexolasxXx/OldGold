@@ -110,7 +110,7 @@ function camp2WaveTick(C, dt) {
     if (u.dead || !isPerson(u) || u.y > y - 0.4) continue;
     if (u.type === 'hero') { u.x = Math.min(MAP_W - 2, Math.max(1, u.x)); u.y = y + 2; u.proc = null; u.action = null; floater(u.x, u.y - 2, 'Еле успел!', '#ffd070'); continue; }
     floater(u.x, u.y - 1.5, 'Засыпало!', '#c8b898');
-    removeUnit(u);
+    fallenDwarfDeath(u);
     C.flags.buried = (C.flags.buried || 0) + 1;
   }
   for (const N of Game.raiders) if (N.st !== 'die' && N.y < y - 0.4) { N.st = 'vanish'; N.vt = 0; }

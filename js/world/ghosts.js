@@ -37,16 +37,50 @@ function ghostsWant() {
 }
 const ghostsCap = () => Math.min(GH.CAP_MAX, GH.CAP + Math.floor((Game.lostGnomes || 0) / 4));
 
+// Called only by actual losses. Departures and nonfatal knockdowns also pass through
+// the unit systems but never schedule a spirit.
+function fallenDwarfDeath(u) {
+  if (u.dead) return;
+  removeUnit(u);
+  if (!u.dead || !isPerson(u)) return;
+  const cycle = cycleAt(Game.time);
+  const night = cycle.k + (isNightNow() || isDawnNow() ? 1 : 0);
+  const name = u.hero?.name || u.rec?.name || (u.fam && famName(u)) || chronName(u);
+  (Game.fallenPending || (Game.fallenPending = [])).push({
+    name, role: unitCls(u) || u.type, night, x: u.x, y: u.y,
+  });
+}
+
+function villageGhost(sp) {
+  return ghInit({ x: sp.x, y: sp.y, hx: sp.x, hy: sp.y, alpha: 0, ph: Math.random() * 9, face: 1, rev: false, fromGy: sp.gy,
+    mode: 'drift', modeT: 0, tx: sp.x, ty: sp.y, retarget: 0, scan: Math.random() });
+}
+
+function fallenNightTick() {
+  const pending = Game.fallenPending;
+  if (!pending?.length || !isNightNow() || isDawnNow()) return;
+  const night = nightIndex(), grave = graveyardOf();
+  for (let i = 0; i < pending.length;) {
+    const entry = pending[i];
+    if (entry.night > night) { i++; continue; }
+    const ghost = villageGhost(grave ? ghostSpot(grave, []) : { x: entry.x, y: entry.y, gy: false });
+    ghost.fallen = true; ghost.ename = entry.name; ghost.profession = entry.role;
+    ghost.risenAt = Game.time; ghost.rev = true;
+    (Game.ghosts || (Game.ghosts = [])).push(ghost);
+    pending.splice(i, 1);
+    logEvent('night', 'Восстал призрак: ' + entry.name, ghost.x, ghost.y);
+  }
+}
+
 // Призраки заводятся с началом вечера, но остаются невидимыми (rev: false) до GHOST_APPEAR — см. ghostsTick
 function ghostsSpawn(n) {
   const gs = Game.ghosts || (Game.ghosts = []);
   const live = Game.units.filter(u => !u.dead);
   const gy = graveyardOf(), cap = ghostsCap();
   let made = 0;
-  for (let i = 0; i < n && gs.filter(g => g.kind !== 'reaper' && g.kind !== 'banshee' && !g.slain).length < cap; i++, made++) {
+  for (let i = 0; i < n && gs.filter(g => !g.fallen && g.kind !== 'reaper' && g.kind !== 'banshee' && !g.slain).length < cap; i++, made++) {
     const sp = ghostSpot(gy, live);
-    gs.push(ghInit({ x: sp.x, y: sp.y, hx: sp.x, hy: sp.y, alpha: 0, ph: Math.random() * 9, face: 1, rev: false, fromGy: sp.gy,
-      mode: 'drift', modeT: 0, tx: sp.x, ty: sp.y, retarget: 0, scan: Math.random() }));
+    gs.push(villageGhost(sp));
   }
   if (made > 0) logEvent('night', 'Над деревней поплыли призраки');
   if (gy && !gs.some(g => g.kind === 'banshee' && !g.slain) && Math.random() < BAN.P) {
@@ -254,8 +288,10 @@ function ghostStrikeTick(g, dt) {
 }
 
 function ghostLights(L, x0, y0, x1, y1) {
-  for (const g of Game.ghosts || []) if (g.x > x0 - 4 && g.x < x1 + 4 && g.y > y0 - 4 && g.y < y1 + 4)
+  for (const g of Game.ghosts || []) if (g.x > x0 - 4 && g.x < x1 + 4 && g.y > y0 - 4 && g.y < y1 + 4) {
+    if (g.fallen && !globalThis.FantasyEchoPolish?.residentArtKey(g.profession)) continue;
     L.push([g.x * TILE, g.y * TILE - 12, 46, 0.5 * g.alpha, 'ent']);
+  }
 }
 
 // ---------- Спрайты ----------
@@ -430,6 +466,31 @@ function paintGhost(c, p, mood, k) {
   c.restore();
 }
 
+function fallenNightSprite(g, t, atk, grab) {
+  const age = Math.max(0, t - g.risenAt);
+  let an = 'hov', f = Math.floor(t * 10 + g.ph) % EC_N;
+  if (g.slain || g.mode === 'leave' || isDawnNow()) { an = 'out'; f = Math.min(EC_N - 1, Math.floor((1 - g.alpha) * EC_N)); }
+  else if (age < .9) { an = 'in'; f = Math.floor(age / .9 * EC_N); }
+  else if (g.hurtT != null && t - g.hurtT < .3) { an = 'hurt'; f = Math.min(EC_HN - 1, Math.floor((t - g.hurtT) / .05)); }
+  else if (atk || grab) { an = 'atk'; f = Math.min(EC_N - 1, Math.floor((grab ? Math.min(1, g.gt / GH_T[8]) : g.atkT / GHOST_ATK_DUR) * EC_N)); }
+  return globalThis.FantasyEchoPolish?.residentSprite(g.profession, an, f);
+}
+
+// The common halo is independent of animation and stays cached across zoom levels.
+let fallenGhostHalo;
+function fallenNightHalo() {
+  if (fallenGhostHalo) return fallenGhostHalo;
+  const canvas = mkCanvas(144, 144);
+  const context = canvas.getContext('2d');
+  const gradient = context.createRadialGradient(72, 72, 0, 72, 72, 72);
+  gradient.addColorStop(0, EC_GNOME.replace('rgb', 'rgba').replace(')', ',0.3)'));
+  gradient.addColorStop(1, EC_GNOME.replace('rgb', 'rgba').replace(')', ',0)'));
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  fallenGhostHalo = canvas;
+  return canvas;
+}
+
 function drawGhosts(c) {
   const t = Game.time;
   if (typeof ghostPxWarm === 'function' && typeof GHOST_PX !== 'undefined') ghostPxWarm();   // кадры к ночи (ghostpx.js)
@@ -440,6 +501,8 @@ function drawGhosts(c) {
     const atk = (g.atkT || 0) > 0;
     const rp = g.kind === 'reaper';
     const grab = !rp && g.mode === 'grab' && (g.vsnap || g._gi !== undefined), gi = grab ? ghGrabIndex(g) : -1;
+    const residentBody = g.fallen && fallenNightSprite(g, t, atk, grab);
+    if (g.fallen && !residentBody) continue;
     const mood = grab ? (gi < 9 ? 'grab' : 'carry') : atk ? 'atk' : g.mode === 'boo' ? 'boo' : g.mode === 'calm' ? 'calm' : 'idle';
     const frame = grab ? (gi < 9 ? gi : gi - 9) : atk ? Math.min(GHOST_ATK_FRAMES - 1, Math.floor(g.atkT / GHOST_ATK_DUR * GHOST_ATK_FRAMES)) : Math.floor(t * 9 + g.ph * 1.43) % GHOST_FRAMES;
     const flick = 0.82 + Math.sin(t * 13 + g.ph * 3) * 0.08 + (Math.sin(t * 31 + g.ph) > 0.93 ? -0.25 : 0);   // мерцает, как гаснущая свеча
@@ -447,9 +510,12 @@ function drawGhosts(c) {
     c.save();
     // холодное свечение вокруг (поверх тумана — призрак виден издалека), у атаки красноватое
     c.globalAlpha = A * (atk ? 0.6 : 0.45); c.globalCompositeOperation = 'lighter';
-    const gl = c.createRadialGradient(px, py, 2, px, py, 30);
-    gl.addColorStop(0, atk ? 'rgba(255,110,80,0.5)' : rp ? 'rgba(110,170,255,0.4)' : 'rgba(120,255,190,0.5)'); gl.addColorStop(1, 'rgba(120,255,190,0)');
-    c.fillStyle = gl; c.beginPath(); c.arc(px, py, 30, 0, 7); c.fill();
+    if (g.fallen) c.drawImage(fallenNightHalo(), px - 24, py - 24, 48, 48);
+    else {
+      const gl = c.createRadialGradient(px, py, 2, px, py, 30);
+      gl.addColorStop(0, atk ? 'rgba(255,110,80,0.5)' : rp ? 'rgba(110,170,255,0.4)' : 'rgba(120,255,190,0.5)'); gl.addColorStop(1, 'rgba(120,255,190,0)');
+      c.fillStyle = gl; c.beginPath(); c.arc(px, py, 30, 0, 7); c.fill();
+    }
     c.globalCompositeOperation = 'source-over';
     // тень на земле: чёрная, дрожащая
     c.globalAlpha = g.alpha * 0.4; c.fillStyle = 'rgba(0,10,10,0.7)'; c.beginPath(); c.ellipse(px, g.y * TILE + 2, 8 + Math.sin(g.ph * 2) * 1.2, 2.2, 0, 0, 7); c.fill();
@@ -457,7 +523,14 @@ function drawGhosts(c) {
     c.translate(px, py); c.scale(g.face, 1);
     c.globalAlpha = A;
     c.imageSmoothingEnabled = true;
-    if (g.kind === 'banshee' && typeof fzBansheeSprite === 'function') {
+    if (g.fallen) {
+      const fading = g.slain || g.mode === 'leave' || isDawnNow();
+      blitFine(c, residentBody, -EC_OX, 17 - EC_OY, EC_W, EC_H);
+      if (g.ename && !fading) {
+        c.save(); c.scale(g.face, 1); c.fillStyle = '#dcc8ff'; c.textAlign = 'center'; c.font = '8px sans-serif';
+        c.fillText(g.ename, 0, -21); c.restore();
+      }
+    } else if (g.kind === 'banshee' && typeof fzBansheeSprite === 'function') {
       const k = atk ? g.atkT / GHOST_ATK_DUR : 0;
       // 12 кадров (КАДРЫ.md): гибель — FZ_N, руки при ударе поднимаются 6 ступенями и опускаются в конце удара
       const up = k < 0.2 ? Math.ceil(k / 0.2 * 6) / 6 : k > 0.85 ? Math.max(1 / 6, Math.ceil((1 - k) / 0.15 * 6) / 6) : 2;
@@ -475,7 +548,10 @@ function drawGhosts(c) {
       const rf = rm === 'die' ? Math.floor((1 - g.alpha / (g.da || 1)) * RPX_N.die) : rm === 'hurt' ? Math.floor((Game.time - g.hurtT) / 0.05) : atk ? Math.floor(g.atkT / GHOST_ATK_DUR * RPX_N.atk) : Math.floor(t * 10 + g.ph * 1.27) % RPX_N[rm];
       if (g.slain) c.globalAlpha = Math.min(1, flick);
       c.imageSmoothingEnabled = false;
-      c.drawImage(reaperPxFrame(g, 'R2', rm, rf, (g.var || 0) % 3, g.rag === 'T1' || g.rag === 'T2' ? g.rag : (g.var || 0) % 2 ? 'T2' : 'T1'), -40, -43, 81, 103);
+      const horns=(g.var||0)%3, rag=g.rag==='T1'||g.rag==='T2'?g.rag:(g.var||0)%2?'T2':'T1';
+      const sheet=typeof GraveUndeadArt!=='undefined' && GraveUndeadArt.reaper(horns,rag,rm);
+      if (sheet) GraveUndeadArt.draw(c,sheet,rf,RPX_N[rm],-40,-43,81,103);
+      else c.drawImage(reaperPxFrame(g,'R2',rm,rf,horns,rag),-40,-43,81,103);
     }
     else if (rp) blitFine(c, reaperSprite(mood === 'atk' ? 'atk' : mood === 'boo' ? 'boo' : 'idle', atk ? Math.min(REAPER_ATK_FRAMES - 1, Math.floor(g.atkT / GHOST_ATK_DUR * REAPER_ATK_FRAMES)) : Math.floor(t * 8 + g.ph * 1.27) % REAPER_FRAMES, g.var || 0), -GHOST_OX * REAPER_SC, -GHOST_OY * REAPER_SC, GHOST_W * REAPER_SC, GHOST_H * REAPER_SC);
     else if (typeof GHOST_PX !== 'undefined' && GHOST_PX.length) {

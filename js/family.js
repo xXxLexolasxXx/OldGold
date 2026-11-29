@@ -145,8 +145,8 @@ function famPassAway(u) {
   const f = u.fam, name = famName(u);
   const lost = Game.lostGnomes || 0;
   u.fam.old = true;
-  removeUnit(u);
-  Game.lostGnomes = lost;                               // ушёл к предкам — не «погиб»: призраков не прибавится
+  fallenDwarfDeath(u);
+  Game.lostGnomes = lost;                               // ушёл к предкам — старость не увеличивает общий уровень угрозы
   famG().st.died++;
   famNote(`${name} ушёл к предкам на ${Math.floor(f.a)}-м году. ${f.kn && f.kn.length ? 'Остались дети: ' + f.kn.join(', ') + '.' : 'Помянули кружкой.'}`);
   famSay(`${name} тихо ушёл к предкам. Деревня поднимает кружки`);
