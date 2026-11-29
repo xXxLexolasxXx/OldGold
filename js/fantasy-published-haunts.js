@@ -405,7 +405,8 @@
 
  function limbs(c,kind,args,layer='all'){
   if(kind==='vod')return waterLimbs(c,args,layer);
-  const sp=specs[kind],lv=Number(args[0])||0,paths=viewPose(kind,args);
+  const sp=specs[kind],lv=Number(args[0])||0,p=Number(args[1])||0,paths=viewPose(kind,args);
+  const ph=p/(kind==='ban'?12:kind==='noon'||kind==='les'?6:4)*TAU;
   paths.forEach((q,idx)=>{if(layer==='far'&&idx!==0||layer==='near'&&idx!==1)return;
    const side=idx===0?-1:1,a=q.a,b=q.b,h=q.h,r=sp.arm*(activeView==='E'?.82:1),skin=layer==='far'?[sp.skin[0],sp.skin[0],sp.skin[1],sp.skin[2],sp.skin[3]]:sp.skin,cloth=layer==='far'?[sp.cloth[0],sp.cloth[0],sp.cloth[1],sp.cloth[2],sp.cloth[3]]:sp.cloth;
    if(kind==='ban'){
