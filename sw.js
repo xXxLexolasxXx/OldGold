@@ -1,7 +1,7 @@
 'use strict';
 // Офлайн-кэш OldGold. Сеть в приоритете (чтобы не залипали старые js после обновления), при обрыве — кэш.
 // Предзагрузка: index.html + все его скрипты/стили + шрифты + иконки. Кооп (/coop, /e, ws) и чужие домены не кэшируются.
-const CACHE = 'oldgold-frogfolk-echo-01227';
+const CACHE = 'oldgold-field-birds-01228';
 const EXTRA = ['favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kurale-Regular.ttf', 'fonts/RuslanDisplay-Regular.ttf',
   ...['newt','snail','moth'].flatMap(kind=>['webp','json'].map(ext=>'assets/approved-marsh/'+kind+'-directions.'+ext)),
   'icons/icon-192.png', 'icons/icon-512.png', 'assets/fantasy/frog-village-v2.png',
@@ -21,6 +21,8 @@ const EXTRA = ['favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kur
   'assets/fantasy/forest-troll-combat/forest-troll.png', 'assets/fantasy/forest-troll-combat/frames.json',
   'assets/fantasy/magicbeasts/salamander-frames.png',
   'assets/fantasy-birds/gold-goose-runtime-v1.png',
+  ...['heron-fly','heron-idle','heron-strike','stork-basket','stork-chick','stork-fly','stork-idle','stork-nest'].map(name=>'assets/fantasy-birds/'+name+'.png'),
+  ...['field-birds.json','gull-field.png','corm-field.png','raven-field.png'].map(name=>'assets/fantasy-birds/'+name),
   'assets/fantasy/bog-troll-combat/atlas.png', 'assets/fantasy/bog-troll-combat/frames.json',
   'js/elemental-land-art/land-parts.json', 'js/elemental-land-art/land-parts.png',
   'js/elemental-rock-art/rock-parts.json', 'js/elemental-rock-art/rock-parts.png',

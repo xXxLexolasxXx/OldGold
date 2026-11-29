@@ -76,7 +76,7 @@
     if(cv){
      const level=o.state==='grab'?fzLv(Math.min(1,o.t/1.8),.17,.8):0,args=normalize('vod',[level,(Math.floor(o.ph*6)%FZ_N)/3,-1]);
      const hand=waterArms(args)[1].h;
-     waterShown.set(o,{direction,face,args,dying:!!o.dying,hand:[hand[0]*(activeCorrection?-1:1)*face,hand[1]]});
+     waterShown.set(o,{direction,face,args,grabbing:o.state==='grab'&&!o.dying,hand:[hand[0]*(activeCorrection?-1:1)*face,hand[1]]});
     }
     return cv;
    });
@@ -110,6 +110,8 @@
   const hoard=pond.hoard||[],last=hoard[hoard.length-1];
   if(hoard.length<=load.hoardLength||last?.[0]!==load.good)return;
   if(!load.captured){load.from=[(load.target.x+(load.pile?.5:0))*TILE,(load.target.y+(load.pile?.5:0))*TILE-(load.pile?0:15)];load.target=null;load.captured=true;}
+  // A deferred idle frame has no receiving hand for this load.
+  if(!shown.grabbing)return;
   const progress=clamp((v.t-.9)/.15),sink=clamp((v.t-1.13)/.36);
   const hand=[Math.round(x*TILE)+shown.hand[0],Math.round(y*TILE+dy)+shown.hand[1]];
   const at=[snap(load.from[0]+(hand[0]-load.from[0])*progress),snap(load.from[1]+(hand[1]-load.from[1])*progress+sink*9)];
@@ -380,22 +382,58 @@
   c.restore();if(hasJaw)waterJaw(c,args);
  }
 
+ const bansheeShoulders={S:[-7.5,7.5],SE:[-3.5,3.5],E:[-1.5,2.8],NE:[-3.5,4.5],N:[-7,7]};
+ function bansheeSleeve(c,a,b,h,r,cloth,covered){
+  const normal=(u,v)=>{const dx=v[0]-u[0],dy=v[1]-u[1],length=Math.hypot(dx,dy)||1;return[-dy/length,dx/length];};
+  const upper=normal(a,b),lower=normal(b,h),sum=[upper[0]+lower[0],upper[1]+lower[1]],length=Math.hypot(...sum);
+  const joint=length>.65?sum.map(v=>v/length):lower;
+  const between=(u,v,t)=>u.map((value,i)=>value+(v[i]-value)*t);
+  const sections=[[a,upper,r],[between(a,b,.27),upper,r*1.26],[between(a,b,.64),upper,r*1.24],
+   [b,joint,r*.91],[between(b,h,.43),lower,r*.8],[between(b,h,.78),lower,r*.66],[h,lower,r*.43]];
+  const point=(i,side)=>sections[i][0].map((value,j)=>snap(value+sections[i][1][j]*sections[i][2]*side));
+  const band=(start,left,right)=>{
+   const indices=sections.slice(start).map((_,i)=>start+i);
+   return [...indices.map(i=>point(i,left)),...indices.reverse().map(i=>point(i,right))];
+  };
+  poly(c,band(covered?0:1,-1,1),cloth[0]);
+  poly(c,band(0,-.82,.81),cloth[1]);
+  poly(c,[[0,-.24],[1,-.74],[2,-.52],[3,-.18],[4,-.43],[5,-.33],[6,-.12],[5,.10],[4,.04],[3,.22],[2,-.12],[1,-.22]].map(([i,n])=>point(i,n)),cloth[3]);
+  line(c,[point(1,.51),point(2,.30),point(3,.11),point(4,.43),point(5,.29)],cloth[0],.50);
+  line(c,[point(2,-.36),point(3,-.13),point(4,-.27),point(5,-.28)],cloth[4],.47);
+  poly(c,[point(5,-.82),point(6,-.74),point(6,.69),point(5,.65)],cloth[4]);
+ }
+
  function limbs(c,kind,args,layer='all'){
   if(kind==='vod')return waterLimbs(c,args,layer);
-  const sp=specs[kind],lv=Number(args[0])||0,p=Number(args[1])||0,paths=viewPose(kind,args),ph=p/(kind==='ban'?12:kind==='noon'||kind==='les'?6:4)*TAU;
+  const sp=specs[kind],lv=Number(args[0])||0,paths=viewPose(kind,args);
   paths.forEach((q,idx)=>{if(layer==='far'&&idx!==0||layer==='near'&&idx!==1)return;
-   const side=idx===0?-1:1,a=q.a,b=q.b,h=q.h,r=sp.arm*(activeView==='E'?.82:1),skin=layer==='far'?[sp.skin[0],sp.skin[0],sp.skin[1],sp.skin[2],sp.skin[3]]:sp.skin,cloth=layer==='far'?[sp.cloth[0],sp.cloth[0],sp.cloth[1],sp.cloth[2],sp.cloth[3]]:sp.cloth,angle=Math.atan2(h[1]-b[1],h[0]-b[0]);
-   // Sleeves end above the elbow; no sockets or old silhouette are left exposed.
-   const sleeved=kind==='noon'||kind==='ban'||kind==='rus'||kind==='kik';
-   segment(c,a,b,r*1.15,r*.78,sleeved?cloth:skin,kind==='les');
-   if(sleeved){
-    const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
-    for(let j=0;j<3;j++){const u=.22+j*.21,x=a[0]+dx*u,y=a[1]+dy*u;line(c,[[x+nx*r*.65,y+ny*r*.65],[x-nx*r*.15-dx*.08,y-ny*r*.15-dy*.08]],cloth[j%2?1:4],.4);}
-    if(kind==='ban')for(let j=0;j<3;j++){const u=.4+j*.15,x=a[0]+dx*u+nx*r*.7,y=a[1]+dy*u+ny*r*.7;poly(c,[[x,y],[x+nx*r*.9+Math.sin(ph+j)*.3,y+ny*r*.9+2],[x+dx*.13,y+dy*.13]],cloth[1+j%3]);}
+   const side=idx===0?-1:1,a=q.a,b=q.b,h=q.h,r=sp.arm*(activeView==='E'?.82:1),skin=layer==='far'?[sp.skin[0],sp.skin[0],sp.skin[1],sp.skin[2],sp.skin[3]]:sp.skin,cloth=layer==='far'?[sp.cloth[0],sp.cloth[0],sp.cloth[1],sp.cloth[2],sp.cloth[3]]:sp.cloth;
+   if(kind==='ban'){
+    a[0]=bansheeShoulders[activeView][idx];
+    a[1]-=activeView==='E'&&idx===1?1.5:.65;
+    if(activeView==='E'&&idx===1){
+     b[0]=a[0]+(h[0]-a[0])*.57;
+     b[1]=(a[1]+h[1])*.5+2;
+    }
+    bansheeSleeve(c,a,b,h,r,cloth,layer==='far'||activeView==='N');
+   }else{
+    if(kind==='les'&&activeView==='E'&&idx===1){
+     // Keep the wrist in place and turn the elbow under the existing shoulder.
+     b[0]=a[0]+(h[0]-a[0])*.48+1;
+     b[1]=(a[1]+h[1])*.5+1.1;
+    }
+    // Sleeves end above the elbow; no sockets or old silhouette are left exposed.
+    const sleeved=kind==='noon'||kind==='rus'||kind==='kik';
+    segment(c,a,b,r*1.15,r*.78,sleeved?cloth:skin,kind==='les');
+    if(sleeved){
+     const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+     for(let j=0;j<3;j++){const u=.22+j*.21,x=a[0]+dx*u,y=a[1]+dy*u;line(c,[[x+nx*r*.65,y+ny*r*.65],[x-nx*r*.15-dx*.08,y-ny*r*.15-dy*.08]],cloth[j%2?1:4],.4);}
+    }
+    oval(c,b[0],b[1],r*.85,r*.8,skin[1]);oval(c,b[0]-.22,b[1]-.25,r*.55,r*.5,skin[3]);
+    segment(c,b,h,r*.75,r*.48,skin,kind==='les');
+    if(sleeved){const u=.72,ex=a[0]+(b[0]-a[0])*u,ey=a[1]+(b[1]-a[1])*u;line(c,[[ex-r*.7,ey-.2],[ex+r*.7,ey+.4]],kind==='noon'?'#b45a3c':cloth[4],.6);}
    }
-   oval(c,b[0],b[1],r*.85,r*.8,skin[1]);oval(c,b[0]-.22,b[1]-.25,r*.55,r*.5,skin[3]);
-   segment(c,b,h,r*.75,r*.48,skin,kind==='les');
-   if(sleeved){const u=.72,ex=a[0]+(b[0]-a[0])*u,ey=a[1]+(b[1]-a[1])*u;line(c,[[ex-r*.7,ey-.2],[ex+r*.7,ey+.4]],kind==='noon'?'#b45a3c':cloth[4],.6);}
+   const angle=Math.atan2(h[1]-b[1],h[0]-b[0]);
    // The weapon hand has a closed grip around the existing wrist/contact point.
    if(kind==='noon'&&idx===1){
     line(c,[[b[0]-.3,b[1]-.2],[h[0]-.3,h[1]-.2]],skin[1],.35);

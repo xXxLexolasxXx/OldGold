@@ -91,12 +91,32 @@
   if(kind==='fBone'){const ux=Q.lean*.6,uy=Q.bob*.6+Q.br*.5,ang=s<0?Q.fa:Q.ha,a=[s*5+ux,-42+uy],b=[a[0]+Math.cos(ang)*9+(s<0?-2:-1),a[1]+Math.sin(ang)*9+(s<0?0:1.5)],h=[b[0]+Math.cos(ang-(s<0?.2:.15))*9,b[1]+Math.sin(ang-(s<0?.2:.15))*9];return{a:a.map(v=>v*z),b:b.map(v=>v*z),h:h.map(v=>v*z),w:1.5,angle:Q.wa};}
   const bk=FPX_WAR[kind]?.bulk||1,ang=s<0?Q.fa:Q.ha,a=[s*15*bk+Q.lean,-83+Q.bob+Q.br*.8],len=(s<0?30:29)*bk,h=[a[0]+Math.cos(ang)*len,a[1]+Math.sin(ang)*len];let nx=-(h[1]-a[1]),ny=h[0]-a[0],l=Math.hypot(nx,ny)||1;nx/=l;ny/=l;if(ny<0||Math.abs(ny)<.2&&nx>0){nx=-nx;ny=-ny;}const b=[(a[0]+h[0])/2+nx*5,(a[1]+h[1])/2+ny*5];return{a:a.map(v=>v*z),b:b.map(v=>v*z),h:h.map(v=>v*z),w:4.3*bk*(kind==='fG_bone'?1.4:1),angle:Q.wa};
  }
- function arm(c,kind,Q,s,capOnly=false){const R=rig(kind,Q,s),A=partsFor(kind),S=specFor(kind),t=kind==='fMalgor3'?.42:kind==='fMalgor1'?.30:kind==='fBone'?.25:kind==='fG_golem'?.31:.35;
+ function hand(c,kind,R,side,gripping=false){
+  c.save();c.translate(...R.h);c.rotate(Math.atan2(R.h[1]-R.b[1],R.h[0]-R.b[0])-Math.PI/2);
+  if(side<0)c.scale(-1,1);
+  const y=gripping?-.38:-.12;
+  c.drawImage(partsFor(kind).hand,-R.w*.52,R.w*y,R.w*1.05,R.w*(kind==='fG_golem'?.9:1.1));
+  if(kind==='fBone'&&gripping){
+   // The tiny wrist texture alone loses the closed fingers at world scale.
+   c.fillStyle='#523722';c.fillRect(-.75,-.5,1.5,1.5);
+   c.fillStyle='#bc9468';c.fillRect(-.75,-.5,1,1);
+   c.fillStyle='#ebc998';c.fillRect(-.75,-.5,.5,1);
+  }
+  c.restore();
+ }
+ function arm(c,kind,Q,s,capOnly=false,deferHand=false){const R=rig(kind,Q,s),A=partsFor(kind),S=specFor(kind),t=kind==='fMalgor3'?.42:kind==='fMalgor1'?.30:kind==='fBone'?.25:kind==='fG_golem'?.31:.35;
   // Texture sockets belong to the new silhouette. Retarget the upper arm to
   // those sockets while preserving the native animated hand coordinates.
   const sy=S.hip?-S.h+(S.h+S.cut)*t/S.hip:-S.h*(1-t),a=[(activeView==='E'?-S.w*.12+(s<0?.6:0):s*S.w*.30)+Q.lean*(FPX_BOX[kind][4]||1)/3,sy+(Q.bob+Q.br*.8)*(FPX_BOX[kind][4]||1)/3],b=[R.b[0]+(a[0]-R.a[0])*.5,R.b[1]+(a[1]-R.a[1])*.5];R.a=a;R.b=b;R.w*=S.scale;if(activeView==='E')R.w*=.83;else if(activeView==='S'||activeView==='N'){const sign=activeView==='S'?1:-1,dx=R.h[0]-R.a[0];R.b=[(R.a[0]+R.h[0])*.5,(R.a[1]+R.h[1])*.5+1];R.angle=sign*Math.PI/2+R.angle*.22;}else if(activeView==='NE'){R.b[1]-=.7;}
   if(capOnly){c.save();c.translate(...a);if(s<0)c.scale(-1,1);c.drawImage(A.upper,0,0,A.upper.width,A.upper.height*.22,-R.w*.45,-R.w*.32,R.w*.9,R.w*.8);c.restore();return R;}
-  segment(c,A.upper,R.a,R.b,R.w,s<0);segment(c,A.lower,R.b,R.h,R.w*.9,s<0);c.save();c.translate(...R.h);c.rotate(Math.atan2(R.h[1]-R.b[1],R.h[0]-R.b[0])-Math.PI/2);if(s<0)c.scale(-1,1);c.drawImage(A.hand,-R.w*.52,-R.w*.12,R.w*1.05,R.w*(kind==='fG_golem'?.9:1.1));c.restore();return R;}
+  if(kind==='fBone'&&s<0&&activeView==='NE'){
+   // Preserve a narrow bone bridge under the highlights when the far arm turns.
+   c.save();c.strokeStyle='#79553b';c.lineWidth=1;c.lineCap='round';c.lineJoin='round';
+   c.beginPath();c.moveTo(...R.a);c.lineTo(...R.b);c.lineTo(...R.h);c.stroke();c.restore();
+  }
+  segment(c,A.upper,R.a,R.b,R.w,s<0);segment(c,A.lower,R.b,R.h,R.w*.9,s<0);
+  if(!deferHand)hand(c,kind,R,s);
+  return R;}
  function weapon(c,kind,Q,R){const P=(p,col)=>{c.fillStyle=col;c.beginPath();p.forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](x,y));c.closePath();c.fill();},L=(x,y,xx,yy,w,col)=>{c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(xx,yy);c.stroke();};
   if(kind.startsWith('fMalgor')){const cast=Q.st==='cast',top=-68+(cast?-4:0)+Q.br*.33,at=y=>R.h[0]-(y-R.h[1])*.08,x=at(top);
    L(at(-2),-2,at(top+3),top+3,2.7,'#382b2b');L(at(-2)-.25,-2,at(top+3)-.25,top+3,1.7,'#8f593d');L(at(-4)-.65,-4,at(top+4)-.65,top+4,.45,'#cc9c65');for(let i=0;i<7;i++){const y=-15-i*9;L(at(y)-.9,y,at(y)+.8,y-1.5,.65,'#d4bb86');}
@@ -113,7 +133,14 @@
  }
  function paint(cv,kind,fr){const B=FPX_BOX[kind],Q=pose(fr),c=cv.getContext('2d');c.imageSmoothingEnabled=false;
   c.save();c.scale(2,2);c.translate(B[2],B[3]);legs(c,kind,Q);if(activeView==='E'||activeView==='NE'||activeView==='N')arm(c,kind,Q,-1);if(activeView==='N'){const backHand=rig(kind,Q,1);backHand.angle=-Math.PI/2+backHand.angle*.22;weapon(c,kind,Q,backHand);}c.restore();body(c,kind,Q);
-  c.save();c.scale(2,2);c.translate(B[2],B[3]);if(activeView==='S'||activeView==='SE')arm(c,kind,Q,-1);const R=arm(c,kind,Q,1);if(activeView!=='N')weapon(c,kind,Q,R);
+  c.save();c.scale(2,2);c.translate(B[2],B[3]);if(activeView==='S'||activeView==='SE')arm(c,kind,Q,-1);
+  const armed=kind!=='fG_golem'&&kind!=='fRock';
+  const R=arm(c,kind,Q,1,false,armed);
+  if(armed){
+   if(activeView!=='N')weapon(c,kind,Q,R);
+   // Keep the handle behind the fingers at the native hand anchor, including the back view.
+   hand(c,kind,R,1,true);
+  }
   if(Q.cast){const h=rig(kind,Q,-1).h;for(let i=0;i<6;i++){const a=Q.t*Math.PI*2+i*Math.PI/3,r=2+Q.cast*3;c.fillStyle=kind==='fG_fire'?'#efc17a':kind==='fG_ice'?'#c9e8dd':kind==='fG_golem'?'#d6b5df':'#b9d790';c.fillRect(Math.round((h[0]+Math.cos(a)*r)*2)/2,Math.round((h[1]+Math.sin(a)*r)*2)/2,.5,.5);}}
   c.restore();quantize(cv);if(Q.hurt){const d=c.getImageData(0,0,cv.width,cv.height);for(let i=0;i<d.data.length;i+=4)if(d.data[i+3])for(let k=0;k<3;k++)d.data[i+k]=Math.round(d.data[i+k]+(240-d.data[i+k])*Q.hurt*.35);c.putImageData(d,0,0);}cv.fine=2;
  }

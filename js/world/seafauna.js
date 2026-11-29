@@ -532,6 +532,13 @@ function slDraw(c, o) {
     case 'gull': {
       const ground = o.st === 'stand' || (o.z < 2 && o.st !== 'dive');
       if (o.z > 2) { c.fillStyle = 'rgba(10,20,30,0.18)'; c.beginPath(); c.ellipse(px, py + 2, 4, 1.4, 0, 0, 7); c.fill(); }
+      const art=typeof FieldBirdArt!=='undefined' && FieldBirdArt;
+      if(art){
+        const state=o.st==='die'?'die':o.st==='dive'?'dive':ground?'idle':'fly';
+        const phase=state==='die'?o.ph:state==='dive'?1-o.z/40:art.cycle(o.ph,8/9);
+        const food=state==='fly'?(o.bread?'bread':o.fish?'fish':null):null;
+        if(art.draw(c,'gull',state,o,px,state==='idle'?py+2:py-o.z,phase,food))return;
+      }
       if (o.st === 'die') return seaBlit(c, 'gull', 'die', o.ph * 6, px, py - o.z, o.face);
       if (o.st === 'dive') return seaBlit(c, 'gull', 'atk', 2, px, py - o.z, o.face);
       if (ground) return seaBlit(c, 'gull', 'idle', o.ph * 3, px, py + 2, o.face);
@@ -542,8 +549,26 @@ function slDraw(c, o) {
     }
     case 'corm': {
       if (o.st === 'under') return;
-      if (o.st === 'dive') return seaBlit(c, 'corm', 'dive', o.ph * 11, px, py, o.face);
-      if (o.st === 'fly' || o.st === 'home') { c.fillStyle = 'rgba(10,20,30,0.18)'; c.fillRect(Math.round(px) - 4, Math.round(py) + 1, 8, 1); return seaBlit(c, 'corm', 'fly', o.ph * 9, px, py - o.z, o.face); }
+      const art=typeof FieldBirdArt!=='undefined' && FieldBirdArt;
+      if (o.st === 'dive') {
+        const progress=1-o.t/.8;
+        if(art && art.draw(c,'corm','dive',o,px,py,progress)){
+          if(progress>.65){
+            const spread=1+Math.round((progress-.65)*8);
+            c.fillStyle='#a7d3cc';
+            c.fillRect(Math.round(px)-spread,Math.round(py)+1,1,1);
+            c.fillRect(Math.round(px)+spread,Math.round(py),1,1);
+          }
+          return;
+        }
+        return seaBlit(c, 'corm', 'dive', o.ph * 11, px, py, o.face);
+      }
+      if (o.st === 'fly' || o.st === 'home') {
+        c.fillStyle = 'rgba(10,20,30,0.18)'; c.fillRect(Math.round(px) - 4, Math.round(py) + 1, 8, 1);
+        if(art && art.draw(c,'corm','fly',o,px,py-o.z,art.cycle(o.ph,8/9),o.st==='home'&&o.fish?'fish':null))return;
+        return seaBlit(c, 'corm', 'fly', o.ph * 9, px, py - o.z, o.face);
+      }
+      if(art && art.draw(c,'corm','idle',o,px,py-6,0))return;
       return seaBlit(c, 'corm', 'idle', o.ph * 3, px, py - 6, o.face);
     }
     case 'dolphin': return o.st === 'jump' ? seaBlit(c, 'dolphin', 'jump', (1.1 - o.t) / 1.1 * 9, px, py, o.face) : seaBlit(c, 'dolphin', 'swim', o.ph * 5, px, py, o.face);

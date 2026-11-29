@@ -327,6 +327,8 @@ foeDrawThrall = function (c, N, big) { foeBlit(c, 'fThrall', foeFrameOf(N), big 
 foeDrawKnight = function (c, N) { foeBlit(c, 'fKnight', foeFrameOf(N)); };
 foeDrawRaven = function (c, N) {
   const y = -18 + Math.sin((N.ph || 0) * 0.5) * 1.5;
+  const art=typeof FieldBirdArt!=='undefined' && FieldBirdArt;
+  if(art && art.draw(c,'raven','fly',N,0,y,art.cycle(N.ph||0,2),null,true))return;
   c.save(); c.translate(0, y); foeBlit(c, 'fRaven', 'i' + (Math.floor((N.ph || 0) * 6) % NA_N)); c.restore();
 };
 foeDrawMalgor = function (c, N) {

@@ -8,7 +8,7 @@
   const errors = [];
   const limit = 64;
   const before = { prince: kpSprite, draw: kpDraw, mound: raidDrawMound };
-  let active, ready = false;
+  let active;
   function surface(w, h) {
     const cv = document.createElement('canvas');
     cv.width = w; cv.height = h; cv.fine = 2;
@@ -44,7 +44,8 @@
   }
   const pad = { left: 54, top: 48, right: 54, bottom: 40 };
   function prince(frame = 'i0', phase = 1, direction = 'S', face = 1, target) {
-    if (!ready) return null;
+    const atlas = images.get('prince-atlas.png');
+    if (!atlas) return null;
     const view = mirrors[direction] || direction;
     const index = views.indexOf(view);
     if (index < 0) return null;
@@ -65,7 +66,6 @@
       const c = surface((KP.W + framePad.left + framePad.right) * 2, (KP.H + framePad.top + framePad.bottom) * 2);
       const P = kpParams(frame === 'a5' ? 'strike' : frame), rear = view === 'N' || view === 'NE';
       const span = { S:1, SE:.86, E:.58, NE:.82, N:1 }[view];
-      const atlas = images.get('prince-atlas.png');
       const axis = flip ? -1 : 1;
       // Sample the same painted row for the cloak and its attached details.
       function rowOffset(y) {
@@ -185,12 +185,13 @@
     });
   }
   function stone(style='A',direction='S',phase=0,eye=0) {
-    if (!ready || !['A','B','C'].includes(style)) return null;
+    const atlas=images.get('gargoyle-atlas.png');
+    if (!atlas || !['A','B','C'].includes(style)) return null;
     const view=mirrors[direction]||direction, col=views.indexOf(view);
     if(col<0)return null;
     phase=Math.max(0,Math.min(7,Math.round(phase))); eye=Math.max(0,Math.min(3,Math.round(eye)));
     return bounded(['stone',style,direction,phase,eye].join('|'),()=>{
-      const c=surface(200,200),row=['A','B','C'].indexOf(style),atlas=images.get('gargoyle-atlas.png');
+      const c=surface(200,200),row=['A','B','C'].indexOf(style);
       if(mirrors[direction]){c.translate(200,0);c.scale(-1,1);}
       const root=style==='B'?114:100, sole=style==='A'?136:style==='B'?144:90;
       const splitY=sole-(style==='B'?20:style==='C'?35:38);
@@ -214,16 +215,29 @@
     });
   }
   function mound(state='day') {
-    if(!ready)return null;
+    const image=images.get('mound-atlas.png');
+    if(!image)return null;
     const lit=['omen','fight'].includes(state),cleared=state==='rest';
     return bounded('mound|'+state,()=>{
-      const c=surface(264,200),image=images.get('mound-atlas.png');
+      const c=surface(264,200);
       c.drawImage(image,cleared?528:lit?264:0,0,264,200,0,0,264,200);
+      if(state==='shut'){
+        // Fit a slab inside the arch, using the same rock pixels as the jamb.
+        c.save();
+        c.beginPath();
+        [[114,153],[114,131],[118,125],[142,125],[146,131],[146,153]].forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](x,y));
+        c.closePath(); c.clip();
+        c.fillStyle='#25201a'; c.fillRect(114,125,32,29);
+        c.drawImage(image,174,122,28,27,117,127,26,24);
+        c.fillStyle='#61523b'; c.fillRect(119,128,22,1);
+        c.fillStyle='#443a2b'; c.fillRect(117,150,26,2);
+        c.restore();
+      }
       return {cv:c.canvas,w:132,h:100,ax:66,ay:62};
     });
   }
   kpDraw=function(c,actor){
-    if(!ready)return before.draw(c,actor);
+    if(!images.has('prince-atlas.png'))return before.draw(c,actor);
     const previous=positions.get(actor),dx=previous?actor.x-previous.x:0,dy=previous?actor.y-previous.y:0;
     const target=actor.tg&&typeof neuUnit==='function'?neuUnit(actor.tg):null;
     const vx=target?target.x-actor.x:dx,vy=target?target.y-actor.y:dy;
@@ -261,7 +275,7 @@
   const promise=Promise.all(['prince-atlas.png','gargoyle-atlas.png','mound-atlas.png'].map(async name=>{
     try{const im=new Image();im.src=new URL(name,root).href;await im.decode();images.set(name,im);}
     catch(error){errors.push(name+': '+error.message);}
-  })).then(()=>ready=errors.length===0);
+  })).then(()=>errors.length===0);
   globalThis.ForestGargoyleStone={frame:stone};
   globalThis.LeshyElfArt={ready:promise,errors,prince,stone,mound,pad,cacheSize:()=>cache.size,limit};
 })();

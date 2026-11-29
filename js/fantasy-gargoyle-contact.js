@@ -171,14 +171,14 @@
   }
   globalThis.ForestGargoyleStone = { frame, livePose, lamp, readyPromise };
   const base={A:garA,B:garB,C:garC};
-  function replace(style){return (c,x,y,lit,ph)=>ready && globalThis.FantasyForestRosterV4?.ready
+  function replace(style){return (c,x,y,lit,ph)=>ready
     ?lamp(c,style,x,y,lit,ph):base[style](c,x,y,lit,ph);}
   garA=replace('A');garB=replace('B');garC=replace('C');
 
   // Variant 6 was reserved for a gargoyle in the original street renderer.
   // Choose its profile by tile, independently of time, growth, and lamp state.
   function streetStyle(tile, variant = hash(tile) % 7) {
-    if (variant !== 6 || !ready || !globalThis.FantasyForestRosterV4?.ready) return null;
+    if (variant !== 6 || !ready) return null;
     return 'ABC'[hash(tile ^ 0x2d0b) % 3];
   }
 

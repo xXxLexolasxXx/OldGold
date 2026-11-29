@@ -813,33 +813,65 @@ function beStorkTick(dt) {
     s.z = Math.min(s.nz, s.z + 30 * dt);
   }
 }
+function beBirdAtlas(c, key, bird, x, y, frame, carry) {
+  return typeof WadingBirdArt !== 'undefined' && WadingBirdArt.draw(c, key, bird, x, y, frame, carry);
+}
+// Owls and storks both land on the roof visible in the building's current art.
+// Retain the simulated nest position and height for navigation and save compatibility.
+function beStorkRoof(b) {
+  const perch = typeof roofPerches === 'function' && roofPerches(b)[0];
+  if (perch) return [perch[0], perch[1]];
+  const n = beStorkNestPos(b);
+  return [n.x * TILE, n.y * TILE - n.z + 2];
+}
 function beDrawStorkNest(c, s) {
-  const n = beStorkNestPos(s.b), px = n.x * TILE, py = n.y * TILE - n.z + 2;
-  c.fillStyle = '#4a3418'; c.fillRect(Math.round(px) - 9, Math.round(py) - 3, 18, 4);
-  c.fillStyle = '#6a4c26'; c.fillRect(Math.round(px) - 7, Math.round(py) - 5, 14, 3);
-  c.fillStyle = '#8a6a38'; for (let k = 0; k < 5; k++) c.fillRect(Math.round(px) - 8 + k * 4, Math.round(py) - 5 - (k % 2), 3, 1);
-  c.fillStyle = '#2e2010'; c.fillRect(Math.round(px) - 9, Math.round(py) + 1, 18, 1);
+  const [px, py] = beStorkRoof(s.b);
+  if (!beBirdAtlas(c, 'stork-basket', s, px, py + 2)) {
+    c.fillStyle = '#4a3418'; c.fillRect(Math.round(px) - 9, Math.round(py) - 3, 18, 4);
+    c.fillStyle = '#6a4c26'; c.fillRect(Math.round(px) - 7, Math.round(py) - 5, 14, 3);
+    c.fillStyle = '#8a6a38'; for (let k = 0; k < 5; k++) c.fillRect(Math.round(px) - 8 + k * 4, Math.round(py) - 5 - (k % 2), 3, 1);
+    c.fillStyle = '#2e2010'; c.fillRect(Math.round(px) - 9, Math.round(py) + 1, 18, 1);
+  }
+  if (s.state !== 'nest') beDrawStorkChicks(c, s, px, py);
+}
+function beDrawStorkChicks(c, s, px, py) {
   if (s.chicks) {
     for (let k = 0; k < s.chicks; k++) {
       const bob = (Math.floor(Game.time * 3 + k) & 1);
+      const x = px + (k - (s.chicks - 1) / 2) * 5;
+      if (beBirdAtlas(c, 'stork-chick', s, x + 1.5, py - 2 - bob)) continue;
       c.fillStyle = '#f0ece0'; c.fillRect(Math.round(px) - 6 + k * 4, Math.round(py) - 8 - bob, 3, 3);
       c.fillStyle = '#e07050'; c.fillRect(Math.round(px) - 4 + k * 4, Math.round(py) - 7 - bob, 2, 1);
     }
   }
 }
 function beDrawStork(c, s) {
-  const px = s.x * TILE;
-  if (s.state === 'nest') { const n = beStorkNestPos(s.b); beDraw(c, 'storkN', STORK_S.slice(0, 13), n.x * TILE - 2, n.y * TILE - n.z + 4, s.face, 0, false); return; }
+  let px = s.x * TILE;
+  if (s.state === 'nest') {
+    const [rx,ry] = beStorkRoof(s.b), nx = rx - 2, ny = ry + 2;
+    if (!beBirdAtlas(c, 'stork-nest', s, nx, ny)) beDraw(c, 'storkN', STORK_S.slice(0, 13), nx, ny, s.face, 0, false);
+    beDrawStorkChicks(c, s, rx, ry);
+    return;
+  }
   const air = s.state === 'out' || s.state === 'back';
-  const py = s.y * TILE + 4;
+  let py = s.y * TILE + 4;
   c.fillStyle = 'rgba(10,8,4,' + (air ? 0.16 : 0.28) + ')'; c.beginPath(); c.ellipse(px, py, 6, 2, 0, 0, 7); c.fill();
   if (air && s.z > 1.5) {
-    const spr = beFlySprite('storkF', BE_STORK_FLY, Math.floor(s.ph * 15) % 12);
+    const n = beStorkNestPos(s.b);
+    const near = Math.max(0, 1 - Math.hypot(s.x - n.x, s.y - n.y) / 1.5);
+    if (near) {
+      const [rx,ry] = beStorkRoof(s.b);
+      px += (rx - n.x * TILE - 2) * near;
+      py += (ry - (n.y * TILE - n.z + 2)) * near;
+    }
+    const frame = Math.floor(s.ph * 15) % 12;
+    if (typeof WadingBirdArt !== 'undefined' && WadingBirdArt.draw(c, 'stork-fly', s, px, py - s.z, WadingBirdArt.flightFrame(s.ph), s.fish)) return;
+    const spr = beFlySprite('storkF', BE_STORK_FLY, frame);
     c.imageSmoothingEnabled = false;
     c.save(); c.translate(Math.round(px), Math.round(py - s.z - 10)); if (s.face < 0) c.scale(-1, 1); afBlit(c, spr, -15, 0); c.restore();
     c.imageSmoothingEnabled = R.smooth;
     if (s.fish) { c.fillStyle = '#c8dce8'; c.fillRect(Math.round(px) + s.face * 12 - 2, Math.round(py - s.z - 4), 5, 2); }
-  } else beDraw(c, 'storkS', STORK_S, px, py, s.face, 0, false);
+  } else if (!beBirdAtlas(c, 'stork-idle', s, px, py)) beDraw(c, 'storkS', STORK_S, px, py, s.face, 0, false);
 }
 
 // ---------- Цапля ----------
@@ -945,7 +977,9 @@ function beDrawHeron(c, h) {
   const px = h.x * TILE, py = h.y * TILE + 4;
   if (h.state === 'fly' || h.state === 'leave') {
     c.fillStyle = 'rgba(10,8,4,0.16)'; c.beginPath(); c.ellipse(px, py, 6, 2, 0, 0, 7); c.fill();
-    const spr = beFlySprite('heronF', BE_HERON_FLY, Math.floor(h.ph * 15) % 12);
+    const frame = Math.floor(h.ph * 15) % 12;
+    if (typeof WadingBirdArt !== 'undefined' && WadingBirdArt.draw(c, 'heron-fly', h, px, py - h.z, WadingBirdArt.flightFrame(h.ph))) return;
+    const spr = beFlySprite('heronF', BE_HERON_FLY, frame);
     c.imageSmoothingEnabled = false;
     c.save(); c.translate(Math.round(px), Math.round(py - h.z - 10)); if (h.face < 0) c.scale(-1, 1); afBlit(c, spr, -15, 0); c.restore();
     c.imageSmoothingEnabled = R.smooth;
@@ -959,7 +993,10 @@ function beDrawHeron(c, h) {
     c.fillStyle = '#5a3a1c'; c.fillRect(rx + sw, ry - 14 - (k % 3) * 2, 2, 4);
   }
   const strike = h.state === 'strike';
-  beDraw(c, strike ? 'heronK' : 'heronS', strike ? HERON_STRIKE : HERON_S, px, py, h.face, 0, true);
+  // Both ground poses keep the native 12-pixel footprint and its shadow.
+  c.fillStyle = 'rgba(10,8,4,0.28)'; c.beginPath(); c.ellipse(px, py, 4.8, 1.6, 0, 0, 7); c.fill();
+  if (beBirdAtlas(c, strike ? 'heron-strike' : 'heron-idle', h, px, py, 0, h.hold)) return;
+  beDraw(c, strike ? 'heronK' : 'heronS', strike ? HERON_STRIKE : HERON_S, px, py, h.face, 0, false);
   if (h.hold) { c.fillStyle = '#cfe0ea'; c.fillRect(Math.round(px) + h.face * 7 - 2, Math.round(py) - 22, 5, 2); }
 }
 

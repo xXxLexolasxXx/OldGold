@@ -176,69 +176,132 @@
 
 })();
 
+function faPropRect(c,x,y,w,h,color) {
+  c.fillStyle=color;
+  c.fillRect(Math.round(x*2)/2,Math.round(y*2)/2,Math.round(w*2)/2,Math.round(h*2)/2);
+}
+
 function faStoneFoot(c, x, y, w = 8) {
-  poly(c, [[x-w/2,y-3],[x+w/2-1,y-4],[x+w/2+1,y],[x-1,y+2],[x-w/2-1,y]], '#676d61');
-  pline(c, x-w/2+1, y-3, x+w/2-2, y-3, '#b0b19a', 1);
-  faRect(c, x-w/2, y, 3, 1, '#718651');
+  const l=x-w/2,r=x+w/2;
+  poly(c, [[l-1,y-1],[l,y-3],[r-1,y-4],[r+1,y],[r-1,y+1],[x-1,y+2],[l-1,y+1]], '#3d4239');
+  poly(c, [[l,y-2],[l+1,y-3],[r-1,y-4],[r-.5,y-2],[x,y-.5],[l,y]], '#6e7060');
+  faPropRect(c,l+1,y-2.5,Math.max(1,w-3),.5,'#a09d82');
+  faPropRect(c,l+.5,y,Math.min(3,w/2),.5,'#7f8b53');
+  faPropRect(c,x+.5,y+.5,Math.max(1,w/2-1.5),.5,'#55564a');
+}
+
+function faTimber(c,x,y,w,h,style=0) {
+  const warm=['#90613e','#816046','#a57546','#755741','#875638'][style];
+  poly(c,[[x,y+.5],[x+.5,y],[x+w-.5,y],[x+w,y+.5],[x+w,y+h-.5],[x+w-.5,y+h],[x+.5,y+h],[x,y+h-.5]],'#3c2b20');
+  faPropRect(c,x+.5,y+.5,w-1,h-1,warm);
+  faPropRect(c,x+1,y+.5,w-2,.5,'#cc9b61');
+  faPropRect(c,x+1,y+h-1,w-2,.5,'#694632');
+  for(let i=2;i<w-2;i+=5){
+    faPropRect(c,x+i,y+1.5,Math.min(2,w-i-1),.5,'#a97c52');
+    if(h>3)faPropRect(c,x+i+.5,y+2.5,.5,.5,'#5e3d2b');
+  }
 }
 
 drawGothicLamp = function (c, x, y, v, lit, ph, glowStep) {
   c.save(); c.imageSmoothingEnabled = false;
   shadowAt(c, x+2, y, 5); faStoneFoot(c, x, y);
   const side = v % 2 ? -1 : 1, lx = x+side*7, ly = y-28;
-  faRect(c, x-2, y-31, 4, 28, '#493c2b'); faRect(c, x-1, y-30, 1, 26, '#a27d4b');
-  faRect(c, x-3, y-25, 6, 2, '#6e775e'); faRect(c, x-3, y-7, 6, 2, '#6e775e');
-  poly(c, [[x-4,y-31],[x,y-36],[x+4,y-31]], '#567867');
-  pline(c, x, y-30, lx, y-33, '#473d2e', 2); pline(c, lx, y-33, lx, ly-3, '#bf9c58', 1);
-  // Copper roof, amber glass, visible metal frame; extinguishing remains native.
+  faPropRect(c,x-2,y-31,4,28,'#32261e'); faPropRect(c,x-1.5,y-30,2.5,25.5,'#79573a');
+  faPropRect(c,x-1.5,y-30,.5,25.5,'#bd8c56'); faPropRect(c,x+.5,y-28,.5,22,'#543926');
+  for(const height of [8,24]){
+    faPropRect(c,x-2.5,y-height,5,2.5,'#333a36');
+    faPropRect(c,x-2,y-height,4,.5,'#929379'); faPropRect(c,x-1.5,y-height+.5,.5,.5,'#d1b278');
+  }
+  poly(c, [[x-4,y-31],[x-2.5,y-32.5],[x,y-36],[x+2.5,y-33],[x+4,y-31],[x+3.5,y-30.5],[x-3.5,y-30.5]], '#253733');
+  poly(c, [[x-3,y-31.5],[x,y-35.5],[x+3.5,y-31.5]], '#4c766b');
+  poly(c, [[x-3,y-31.5],[x,y-35.5],[x-.5,y-32]], '#8d9d7e');
+  poly(c,[[x,y-30],[x+side*3,y-31.5],[lx,y-33.5],[lx+side*.5,y-31],[x+side*4,y-30],[x,y-28.5]],'#3a3027');
+  pline(c,x+side,y-30,lx,y-33,'#a48253',.5);
   if (lit) glow(c, lx, ly+3, 15, '255,191,92', 0.16+(glowStep??Math.sin(Game.time*5+ph)*5)*0.005);
-  poly(c, [[lx-5,ly],[lx,ly-5],[lx+5,ly],[lx+4,ly+1],[lx-4,ly+1]], '#52796e');
-  pline(c, lx-4, ly, lx, ly-4, '#a8b39b', 1);
-  faRect(c,lx-4,ly+1,8,9,'#493d2c'); faRect(c,lx-3,ly+2,6,6,lit?'#dba34d':'#68766c');
-  if(lit) faRect(c,lx-2,ly+3,2,4,Math.sin(Game.time*6+ph)>0?'#ffe8a0':'#f3ce78');
-  faRect(c,lx,ly+1,1,8,'#8e7043'); faRect(c,lx-4,ly+9,8,1,'#b18d50');
+  poly(c,[[lx-4.5,ly],[lx-2,ly-2],[lx,ly-5],[lx+2,ly-3],[lx+5,ly],[lx+4,ly+1],[lx-4,ly+1]],'#263631');
+  poly(c,[[lx-4,ly],[lx,ly-4.5],[lx+4,ly]],'#52796e');
+  pline(c,lx-3.5,ly-.5,lx,ly-4,'#b2b697',.5);
+  poly(c,[[lx-4,ly+1],[lx+4,ly+1],[lx+3.5,ly+8.5],[lx+2,ly+10],[lx-2,ly+10],[lx-3.5,ly+8.5]],'#3a3028');
+  faPropRect(c,lx-3,ly+2,6,6,lit?'#a45a2f':'#515d58');
+  faPropRect(c,lx-2.5,ly+2.5,2,5,lit?'#efb053':'#7b8f80');
+  faPropRect(c,lx+.5,ly+2.5,2,5,lit?'#cc813b':'#5f736d');
+  if(lit) faPropRect(c,lx-1.5,ly+3.5,1,3,Math.sin(Game.time*6+ph)>0?'#ffecab':'#f3cb76');
+  faPropRect(c,lx-.5,ly+1.5,1,7,'#6e5335'); faPropRect(c,lx-3.5,ly+8.5,7,.5,'#b4834d');
   c.restore();
 };
 
 drawBench = function(c, px, py, o) {
-  const w=[12,20,29][benchSeats(o)-1], x=px+16-w/2, y=py+24;
+  const seats=benchSeats(o),w=[12,20,29][seats-1],x=px+16-w/2,y=py+24,style=(o.v||0)%5;
   c.save(); shadowAt(c, px+17, y, w/2);
-  for(const dx of [2,w-4]) { faStoneFoot(c,x+dx+1,y,5); faRect(c,x+dx,y-12,2,11,'#554432'); }
-  faRect(c,x-1,y-13,w+2,5,'#654b32'); faRect(c,x,y-13,w,1,'#c09a60');
-  faRect(c,x,y-11,w,1,'#967347'); faRect(c,x-1,y-6,w+2,3,'#956f44'); faRect(c,x,y-6,w,1,'#c4a16a');
-  for(let k=0;k<benchSeats(o);k++) { const xx=x+(k+.5)*w/benchSeats(o); poly(c,[[xx,y-12],[xx+1,y-10],[xx,y-9],[xx-1,y-10]],'#aaa171'); }
+  for(const dx of [2,w-4]){
+    const leg=x+dx;
+    faStoneFoot(c,leg+1,y,4);
+    poly(c,[[leg-1,y-1],[leg,y-6],[leg-.5,y-13],[leg+2,y-13],[leg+2,y-7],[leg+2.5,y-1]],'#3d4039');
+    pline(c,leg+.5,y-12,leg+.5,y-2,'#92907a',.5);
+  }
+  faTimber(c,x-1,y-13,w+2,4.5,style);
+  poly(c,[[x-.5,y-6.5],[x+w-.5,y-6.5],[x+w+1,y-4.5],[x+w+1,y-3],[x-1,y-3],[x-1,y-5]],'#453125');
+  faPropRect(c,x,y-6,w,1,'#c79960');faPropRect(c,x-.5,y-5,w+1,1,'#956540');
+  faPropRect(c,x,y-3.5,w,.5,'#694b37');
+  for(let k=0;k<seats;k++){
+    const xx=x+(k+.5)*w/seats;
+    poly(c,[[xx,y-12],[xx+1,y-11],[xx,y-10],[xx-1,y-11]],'#503d2f');
+    faPropRect(c,xx-.5,y-11.5,1,.5,'#c7a56b');
+  }
   c.restore();
 };
 
 drawBin = function(c, px, py, o) {
   const x=px+16,y=py+24;
   shadowAt(c,x+1,y,6); faStoneFoot(c,x,y,12);
-  poly(c,[[x-5,y-12],[x+5,y-12],[x+6,y-4],[x+4,y],[x-4,y],[x-6,y-4]],'#745639');
-  for(const dx of [-3,0,3]) faRect(c,x+dx,y-11,1,10,'#ad8551');
-  faRect(c,x-5,y-9,10,2,'#52685e'); faRect(c,x-5,y-3,10,2,'#52685e');
-  poly(c,[[x-7,y-12],[x-4,y-15],[x+4,y-15],[x+7,y-12]],'#698273');
-  faRect(c,x-4,y-13,8,2,'#302f25');
-  if(o.g>.65) { faRect(c,x-2,y-14,3,2,'#b5a67d'); faRect(c,x+2,y-14,2,1,'#6a8c55'); }
+  poly(c,[[x-5,y-12],[x+5,y-12],[x+6,y-4],[x+4,y],[x-4,y],[x-6,y-4]],'#3c2d23');
+  poly(c,[[x-4.5,y-11],[x+4.5,y-11],[x+5,y-4],[x+3.5,y-1],[x-3.5,y-1],[x-5,y-4]],'#8b6643');
+  for(const dx of [-3.5,-1,1.5,3.5]){
+    const wood=dx<0?'#bd8e58':'#69492f';
+    pline(c,x+dx,y-11,x+dx*.8,y-1.5,wood,.5);
+  }
+  for(const h of [9,3]){
+    faPropRect(c,x-5,y-h,10,1.5,'#384440');
+    faPropRect(c,x-4.5,y-h,9,.5,'#829181');
+    faPropRect(c,x-4,y-h+.5,.5,.5,'#c2b183');
+  }
+  poly(c,[[x-7,y-12],[x-4,y-15],[x+3.5,y-15],[x+7,y-12],[x+5.5,y-11],[x-5.5,y-11]],'#384943');
+  poly(c,[[x-6,y-12],[x-4,y-14.5],[x+3,y-14.5],[x+5.5,y-12]],'#7d9681');
+  faPropRect(c,x-4,y-13.5,8,1.5,'#302f25');
+  if(o.g>.65) { faPropRect(c,x-2,y-14,3,2,'#b5a67d'); faPropRect(c,x+2,y-14,2,1,'#6a8c55'); }
 };
 
 drawBed = function(c, px, py, o) {
   const x=px+16,y=py+23;
-  ellipse(c,x,y,11,4,'#6b705e'); ellipse(c,x,y-2,10,4,'#b0ac8c'); ellipse(c,x,y-3,8,3,'#5e503a');
+  shadowAt(c,x+1,y,10,3);
+  poly(c,[[x-11,y-1],[x-9,y-4],[x-5,y-6],[x+5,y-6],[x+9,y-4],[x+11,y-1],[x+8,y+2],[x+3,y+3],[x-6,y+3]],'#4e5145');
+  poly(c,[[x-10,y-2],[x-8,y-4],[x+5,y-5.5],[x+9,y-3.5],[x+10,y-1],[x+5,y+1],[x-5,y+1]],'#a19b7d');
+  poly(c,[[x-8,y-2],[x-5,y-4],[x+4,y-4],[x+8,y-2],[x+4,y-.5],[x-5,y-.5]],'#5c4b36');
+  for(const [dx,dy] of [[-7,0],[-1,1.5],[5,1],[8,-.5]]){
+    faPropRect(c,x+dx,y+dy,1.5,.5,'#d1bea0');faPropRect(c,x+dx+1,y+dy+.5,1,.5,'#748251');
+  }
   for(let k=0;k<7;k++) {
     const xx=x-7+k*2, yy=y-4-(k*7+(o.v||0))%5;
-    faRect(c,xx,yy,1,y-yy-2,'#567747'); faRect(c,xx-1,yy+2,3,1,'#7c9754');
+    faPropRect(c,xx,yy,1,y-yy-2,'#567747'); faPropRect(c,xx-1,yy+2,3,1,'#7c9754');
     const col=['#d4b36f','#bb839d','#9da9c3'][((o.v||0)+k)%3];
-    faRect(c,xx-1,yy-1,3,2,col); faRect(c,xx,yy-2,1,4,col); faRect(c,xx,yy-1,1,1,'#f0dca3');
+    poly(c,[[xx-1.5,yy],[xx-1,yy-1.5],[xx,yy-2],[xx+1,yy-1.5],[xx+1.5,yy],[xx,yy+1]],col);
+    faPropRect(c,xx-.5,yy-1,1,.5,'#f0dca3');
   }
 };
 
 drawCrateObj = function(c,px,py,o) {
   const x=px+9,y=py+12; shadowAt(c,px+17,py+25,9);
-  poly(c,[[x,y+3],[x+11,y],[x+18,y+4],[x+7,y+7]],'#b08d58');
-  poly(c,[[x,y+3],[x+7,y+7],[x+7,y+15],[x,y+11]],'#705335');
-  poly(c,[[x+7,y+7],[x+18,y+4],[x+18,y+12],[x+7,y+15]],'#8e6b43');
-  pline(c,x+8,y+8,x+17,y+12,'#bb975c',1); pline(c,x+17,y+5,x+8,y+14,'#bb975c',1);
-  faRect(c,x+3,y+5,2,7,'#53665a'); faRect(c,x+13,y+6,2,7,'#53665a');
+  poly(c,[[x,y+3],[x+11,y],[x+18,y+4],[x+18,y+12],[x+7,y+15],[x,y+11]],'#3f2e24');
+  poly(c,[[x+.5,y+3],[x+11,y+.5],[x+17.5,y+4],[x+7,y+6.5]],'#b68f58');
+  poly(c,[[x+.5,y+4],[x+6.5,y+7],[x+6.5,y+14],[x+.5,y+10.5]],'#715037');
+  poly(c,[[x+7.5,y+7],[x+17.5,y+4.5],[x+17.5,y+11.5],[x+7.5,y+14.5]],'#9b724a');
+  for(const h of [0,2.5,5]){
+    pline(c,x+8,y+8+h,x+17,y+5.5+h,'#72513a',.5);
+    pline(c,x+1,y+5+h,x+6,y+7.5+h,'#593d2b',.5);
+  }
+  pline(c,x+8,y+13,x+17,y+6,'#bf985b',1.25);
+  pline(c,x+2.5,y+4.5,x+2.5,y+12,'#53625a',1.25);
+  pline(c,x+14,y+5.5,x+14,y+12.5,'#53625a',1.25);
 };
 
 const faOldMagicObj = drawMagicObj;
@@ -250,11 +313,16 @@ drawMagicObj = function(c,px,py,o) {
 drawFenceObj = function(c,px,py,o) {
   const y=py+23;
   for(const x of [px+4,px+27]) {
-    faStoneFoot(c,x,y,6); faRect(c,x-2,y-13,4,12,'#785c3d'); faRect(c,x-1,y-12,1,10,'#b29560');
-    poly(c,[[x-3,y-13],[x,y-17],[x+3,y-13]],'#67846a');
+    faStoneFoot(c,x,y,6);
+    faPropRect(c,x-2,y-13,4,12,'#453325');faPropRect(c,x-1.5,y-12.5,3,11.5,'#876042');
+    faPropRect(c,x-1.5,y-12.5,.5,10,'#c7985c');
+    poly(c,[[x-3.5,y-13],[x,y-17],[x+3.5,y-13],[x+2.5,y-12.5],[x-2.5,y-12.5]],'#3c5146');
+    poly(c,[[x-2.5,y-13.5],[x,y-16.5],[x+.5,y-13.5]],'#819772');
   }
-  faRect(c,px+4,y-11,23,2,'#9b7d4e'); faRect(c,px+4,y-5,23,2,'#896a43');
-  pline(c,px+7,y-10,px+24,y-4,'#b99b65',1);
+  faTimber(c,px+4,y-11.5,23,2.5);
+  faTimber(c,px+4,y-5.5,23,2.5);
+  pline(c,px+8,y-10,px+23,y-4,'#583e2c',1.5);
+  pline(c,px+8,y-10.5,px+23,y-4.5,'#ad8350',.5);
 };
 
 // Match the approved building layers: author in world coordinates, rasterize at
@@ -264,9 +332,7 @@ drawFenceObj = function(c,px,py,o) {
 (() => {
   const cache = new Map(), W = 64, H = 80, OX = 16, OY = 40;
   let scratch;
-  function fine(c,x,y,w,h,col) {
-    c.fillStyle=col;c.fillRect(Math.round(x*2)/2,Math.round(y*2)/2,Math.round(w*2)/2,Math.round(h*2)/2);
-  }
+  const fine=faPropRect;
   function output(c,x,y,key,paint) {
     let cv=key&&cache.get(key);
     if(!cv) {
