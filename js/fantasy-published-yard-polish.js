@@ -23,6 +23,103 @@
  function bolt(c,x,y){r(c,x-.5,y-.5,1.5,1.5,P.ink);r(c,x-.5,y-.5,1,1,P.steel);r(c,x-.5,y-.5,.5,.5,P.shine)}
  function beam(c,x,y,w,h){r(c,x-.5,y-.5,w+1,h+1,P.ink);r(c,x,y,w,h,P.wood);r(c,x,y,w,.5,P.hi);r(c,x+w-1,y+.5,1,h-1,P.deep);for(let j=1;j<h-1;j+=1.5)for(let k=2;k<w-2;k+=7)ln(c,x+k,y+j,x+k+3,y+j+(k%2)*.5,j%3?P.mid:P.deep,.5)}
  function board(c,x,y,w=24){beam(c,x,y,w,2);for(const dx of [2,w-3]){beam(c,x+dx,y+2,2,8);bolt(c,x+dx+.5,y+1)}ln(c,x+3,y+7,x+w-3,y+7,P.mid,1)}
+ const houseAnnexes={
+  2:{w:18,h:12,kind:'porch'},
+  4:{w:15,h:15,kind:'round',minLevel:3},
+  5:{w:22,h:14,kind:'gallery'},
+  6:{w:17,h:11,kind:'wood'},
+  7:{w:12,h:20,kind:'tower',minLevel:3},
+ };
+ function houseAnnex(s,level,vr){
+  const style=houseAnnexes[vr];
+  if(!style||level<(style.minLevel||1))return null;
+  const [x,y,w,h]=s._artBox, mirror=s._artRotation===1||s._artRotation===2;
+  return {...style,x:half(x+w*(mirror?.13:.87)),y:half(y+h+4),mirror};
+ }
+ function annexPaint(c,{x,y,w,h,kind,mirror}){
+  c.save();
+  c.translate(x,y);
+  if(mirror)c.scale(-1,1);
+  const a=w/2,top=-h-3,tower=kind==='tower',closed=tower||kind==='round';
+  const ink='#33291b', bark='#734927', lit='#b98247', gold='#e2b371';
+  oval(c,1,1,a+1.5,2.5,'rgba(35,28,15,.34)');
+  poly(c,[[-a,-3],[a-2,-3],[a,0],[a-1,2],[-a+1,2],[-a-1,0]],'#555343');
+  poly(c,[[-a,-3],[a-2,-3],[a-1,-.5],[-a+.5,0]],'#8e8a69');
+  ln(c,-a+1,0,a-2,0,'#b2a783');
+  if(closed){
+   poly(c,[[-a+1,top+4],[a-2,top+3],[a-1,-2],[a-3,0],[-a+1,-1]],ink);
+   poly(c,[[-a+2,top+4],[a-4,top+3],[a-4,-1],[-a+2,-1]],bark);
+   poly(c,[[a-4,top+3],[a-2,top+4],[a-1,-2],[a-4,-1]],'#533820');
+   for(let j=-a+2.5;j<a-3;j+=2.5)ln(c,j,top+6,j-.5,-1.5,j<0?'#9b6840':'#523620');
+   poly(c,[[-3,-2],[-3,-7],[-1.5,-9],[.5,-9],[2,-7],[2,-2]],gold);
+   poly(c,[[-2.5,-2],[-2.5,-6.5],[-1,-8],[.5,-8],[1.5,-6.5],[1.5,-2]],'#442d1d');
+   r(c,.25,-4,.5,.5,'#d6a461');
+   if(tower){
+    poly(c,[[-2,top+8],[-2,top+5],[-.5,top+3],[1,top+5],[1,top+8]],ink);
+    ln(c,-.5,top+5,-.5,top+7,'#dabc70');
+   }
+  }else{
+   const end=a-2;
+   poly(c,[[-a+2,top+5],[end,top+4],[end,-3],[-a+2,-2]],'#41351e');
+   poly(c,[[-a+2,top+6],[end,top+5],[end,-7],[-a+2,-5]],kind==='wood'?'#604229':'#4b3824');
+   for (let j=-a+3;j<end;j+=3)ln(c,j,top+7,j+.5,-5,'#775332');
+   if(kind==='wood'){
+    for(let j=0;j<5;j++){
+     const X=-a+4+j*2.4,Y=-4+(j%2)*1.1;
+     ln(c,X,Y,X+3,Y-2,'#815130',2);
+     oval(c,X,Y,1.15,.95,'#e0ab63');
+     r(c,X,Y,.5,.5,'#986534');
+    }
+   }else{
+    ln(c,-a+3,-5,a-4,-5,ink,2);
+    ln(c,-a+3,-5.5,a-4,-5.5,lit);
+    ln(c,-a+3,-3,a-4,-3,'#9c7148');
+   }
+   if(kind==='porch'||kind==='gallery'){
+    ln(c,-a+1,top+5,-a+1,-2,'#4f3526',1.5);
+    ln(c,-a+2,-.5,a-3,-.5,'#c39863');
+    ln(c,-a+2,1.5,a-2,1.5,'#796449');
+   }
+   for(const X of(kind==='gallery'?[-a+1,0,a-2]:[-a+1,a-2])){
+    const bend=X<0?.75:-.4;
+    poly(c,[[X-1,0],[X-.5,top+7],[X+bend,top+4],[X+1.5,top+5],[X+1,0],[X+2,1],[X-2,1]],ink);
+    ln(c,X-.5,-.5,X+bend,top+5,bark,1.5);
+    ln(c,X-.75,-1,X+bend-.25,top+7,lit);
+    ln(c,X,top+10,X+(X<0?3:-3),top+6,lit,1);
+    if(X>0)ln(c,X+.75,top+7,X+.5,-1,'#b38555');
+   }
+  }
+  const crest=closed?-1.5:-a*.38, rim=top+7;
+  poly(c,[[-a-2,rim],[-a+1,top+3],[crest,top-3],[a-2,top+3],[a+2,rim-.5],[a,rim+2],[-a,rim+2]],ink);
+  poly(c,[[-a-1,rim],[-a+2,top+3],[crest,top-2],[a-1,top+3],[a+1,rim-.5],[a,rim+.5],[-a,rim+1]],tower?'#39645b':'#4b572c');
+  poly(c,[[-a-1,rim],[-a+2,top+3],[crest,top-2],[crest+.8,top+1],[crest+1,rim-1]],tower?'#6c967c':'#817f3d');
+  for(let row=0;row<3;row++){
+   const Y=top+1.5+row*2.3;
+   const left=crest+(-a-crest)*(.35+row*.28),right=crest+(a-crest)*(.35+row*.28);
+   for(let X=left,i=0;X<right-1;X+=3.25,i++){
+    const yy=Y+((i+row)%2)*.5, ww=Math.min(3.9,right-X);
+    poly(c,[[X,yy],[X+ww,yy-.5],[X+ww-.1,yy+1.3],[X+ww*.5,yy+2.4],[X+.4,yy+1.5]],tower?(i%3===1?'#4e7766':'#668973'):(i%3===1?'#626538':'#75763a'));
+    ln(c,X+.35,yy+.25,X+ww*.66,yy,tower?'#96a98b':'#a39a4f');
+   }
+  }
+  ln(c,-a-1,rim,-a+3,top+3,gold,1);
+  ln(c,-a+3,top+3,crest,top-2,lit,1.25);
+  ln(c,crest,top-2,a-1,top+3,'#bc8851',1);
+  ln(c,a-1,top+3,a+1,rim-.25,'#855731',1);
+  ln(c,-a,rim+1,a,rim+.5,'#8f6338',1.25);
+  if(kind==='porch'||kind==='gallery'){
+   ln(c,-a-1,rim+.75,-a-3,rim+1.25,'#543a24',1.5);
+   ln(c,-a-3,rim+.5,-a+2,rim,'#b7834d');
+  }
+  if(kind==='gallery'){
+   ln(c,1,rim-1,3,rim-3,'#d5b16b');
+   ln(c,3,rim-3,4,rim-3.5,'#ced28a');
+  }
+  if(tower){ln(c,crest,top-2,crest+.5,top-6,lit);r(c,crest+.5,top-5,1.5,.5,gold);}
+  for(const X of[-a+2,a-2])r(c,X,rim+.5,.5,.5,gold);
+  c.restore();
+ }
+
  const yards = new Set(['school','inn']);
  const oldProps = fpaPaintProps;
  fpaPaintProps=function(c,s,k,type){
@@ -67,6 +164,10 @@
    stage:lv>=3?(side?position(12,y-20):[l+2,y-23]):null};
  }
  A.obstacles=function(s,type){
+  if(type==='house'&&s._houseAnnex){
+   const {x,y,w}=s._houseAnnex;
+   return [[x-w/2,y-4,x+w/2,y+2]];
+  }
   if(!s._publishedYard||!yards.has(type))return [];
   const boxes=[];
   const add=(q,w,back,front)=>{if(q)boxes.push([q[0]-w,q[1]-back,q[0]+w,q[1]+front]);};
@@ -278,10 +379,18 @@
   if(type==='inn')innProps(c,s);
  }
  A.paint={r,ln,poly,oval,beam,board,bolt,disc,P};A.nativeBuilding=buildingSprite;
- buildingSprite=function(type,...args){const s=A.nativeBuilding(type,...args);if(!['inn','school','quarry','sawmill'].includes(type)||!s._publishedArt)return s;const prior=A.cache.get(s.canvas);if(prior)return prior;const cv=mkCanvas(s.canvas.width,s.canvas.height),c=cv.getContext('2d');c.drawImage(s.canvas,0,0);const k=cv.width/s.w,copy={...arrange(s,type),canvas:cv,_publishedYard:true};
+ buildingSprite=function(type,...args){const s=A.nativeBuilding(type,...args);
+  if(!s._publishedArt)return s;
+  const annex=type==='house'?houseAnnex(s,args[1]||1,args[3]||0):null;
+  if(!annex&&!yards.has(type)&&type!=='quarry'&&type!=='sawmill')return s;
+  const prior=A.cache.get(s.canvas);
+  if(prior)return prior;
+  const cv=mkCanvas(s.canvas.width,s.canvas.height),c=cv.getContext('2d');
+  c.drawImage(s.canvas,0,0);
+  const k=cv.width/s.w,copy={...arrange(s,type),canvas:cv,_publishedYard:!annex,_houseAnnex:annex};
   if(type==='sawmill'&&s.saw){const[x,y]=s.saw;eraseFlat(cv,{x:x-21,y:y-17,w:44,h:37,worldWidth:s.w},[0xb5b8a6,0x535a4d,0x543821,0xc79854,0x6b482b,0xa97943]);c.save();c.setTransform(k,0,0,k,0,0);c.beginPath();c.arc(x,y,(s.sawR||12)+.6,0,Math.PI*2);c.clip();c.clearRect(x-(s.sawR||12)-2,y-(s.sawR||12)-2,2*(s.sawR||12)+4,2*(s.sawR||12)+4);c.restore();copy.sawR=Math.min(8,s.sawR||12)}
   if(type==='quarry'&&s.block){const[x,y]=s.block;eraseFlat(cv,{x:x-11,y:y-15,w:23,h:18,worldWidth:s.w},[0x414437,0xa5a58c,0xd2d0ac,0x797f6c])}
-  c.save();c.setTransform(k,0,0,k,0,0);props(c,copy,type);c.restore();A.cache.set(s.canvas,copy);return copy};
+  c.save();c.setTransform(k,0,0,k,0,0);if(annex)annexPaint(c,annex);else props(c,copy,type);c.restore();A.cache.set(s.canvas,copy);return copy};
  // W is a mirrored E row, never a front-facing fallback. Existing flip composes XOR.
  drawFolk=function(c,u,x,y,view,pose,frame,opt,flip){return view==='W'&&OUTFIT[u.type]?A.native.drawFolk(c,u,x,y,'E',pose,frame,opt,!flip):A.native.drawFolk(c,u,x,y,view,pose,frame,opt,flip)};
  const sawFeedTime=8/6,sawTakeTime=8/5;

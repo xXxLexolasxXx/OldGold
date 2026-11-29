@@ -152,7 +152,8 @@
           Math.max((x+w)*TILE,(doorX+1)*TILE,left+artW)+24,
           Math.max((y+h)*TILE,(doorY+1)*TILE,top+artH)+24)) return;
     }
-    const key = [Game.seed, building.x, building.y, building.doorX, building.doorY].join(':');
+    const roadStamp = FantasyRoadArt.entranceStamp?.(building.doorX,building.doorY);
+    const key = [Game.seed, building.x, building.y, building.doorX, building.doorY, roadStamp].join(':');
     let entry = cache.get(building);
     if (entry?.key !== key || entry.sprite !== sprite) {
       const layout = plan(building, sprite);

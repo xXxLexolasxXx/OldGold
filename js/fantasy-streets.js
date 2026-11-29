@@ -6,6 +6,90 @@
  const api=window.FantasyRoadArt={version:3,rasterScale:2,paintedWidth:16,coreWidth:14,variantNames:names,cache,native,ready:Promise.resolve(),errors:[],variantAt:(x,y)=>variant(x*TILE+16,y*TILE+16)};
  const hash2=(x,y,s=0)=>{let n=Math.imul(x|0,73856093)^Math.imul(y|0,19349663)^(Game.seed|0)^s;n=Math.imul(n^(n>>>16),0x45d9f3b);return(n^(n>>>16))>>>0;};
  const variant=(x,y)=>hash2(Math.floor(x/64),Math.floor(y/64),871)&7;
+ const materials={
+  flags:['Каменные плиты',[85,82,58],[104,99,76],[136,127,100],[167,153,117],[83,99,59]],
+  earth:['Утоптанная тропа',[91,70,43],[118,90,54],[140,110,67],[169,137,86],[92,104,58]],
+  sandstone:['Песчаник эльфов',[104,80,49],[129,99,62],[157,125,80],[182,151,103],[95,102,56]],
+  slate:['Мшистый сланец',[56,65,58],[73,83,71],[89,103,91],[117,129,109],[91,106,58]],
+ };
+ const requested=typeof URLSearchParams==='function'&&typeof location!=='undefined'
+  ?new URLSearchParams(location.search).get('roadArt'):null;
+ const material=Object.hasOwn(materials,requested)?requested:'flags';
+ api.material=material;
+ api.materials=Object.fromEntries(Object.entries(materials).map(([key,[label]])=>[key,label]));
+ function roadMaterial(wx,wy,dist,forced,stoneAt){
+  if(!material)return texture(wx,wy,dist,forced,stoneAt);
+  const [_,seam,shade,base,light,moss]=materials[material];
+  const noise=hash2(Math.floor(wx*2),Math.floor(wy*2),918),speckle=(noise%5)-2;
+  const v=forced??variant(wx,wy);
+  if(material==='flags')return texture(wx,wy,dist,forced,stoneAt);
+  if(material==='earth'){
+   const xx=Math.floor(wx/4),yy=Math.floor(wy/3),h=hash2(xx,yy,600);
+   const dx=wx-xx*4-(.8+(h&3)*.6),dy=wy-yy*3-(.5+((h>>>2)&3)*.5);
+   const stone=dx*dx/1.8+dy*dy<.85 && h%8 < (dist>4.4?5:2);
+   if(stone)return shift(dy<-.15?light:shade,speckle);
+   return shift(dist>6?shade:base,(h%5)-2+speckle+(v&1));
+  }
+  if(material==='sandstone'){
+   // Uneven cut slabs laid into warm grit, with a lit top and a darker cut face.
+   const yy=wy+Math.sin(wx/16)*1.3, row=Math.floor(yy/8), vY=yy-row*8;
+   const xx=wx+(row&1)*6.5, cell=Math.floor(xx/13);
+   const joint=i=>i*13+((hash2(i,row,415)%17)-8)*.35;
+   const col=xx<joint(cell)?cell-1:xx>=joint(cell+1)?cell+1:cell;
+   const h=hash2(col,row,451), left=joint(col), right=joint(col+1);
+   const u=(xx-left)/(right-left), nick=(h%4)*.28;
+   const skew=((h>>>6)%5-2)*.15;
+   const dL=(xx-left)+(vY-4)*skew, dR=(right-xx)-(vY-4)*skew;
+   const wave=((h>>>12)%5-2)*.48;
+   const dT=vY-.28-u*wave, dB=8-vY+u*wave*.8;
+   const margin=Math.min(dL,dR,dT,dB,(dL+dT)/1.5-nick,(dR+dB)/1.6-nick);
+   const grit=(hash2(Math.floor(wx/2),Math.floor(wy/1.5),214)%5)-2;
+   if(h%11===3 && (dist>3.5 || margin<1.3)){
+    const clump=(hash2(Math.floor(wx/3),Math.floor(wy/2),615)%5)-2;
+    return shift(margin>1&&vY<4?[157,126,77]:[130,103,62],clump*3+grit);
+   }
+   if(margin<.48 || (h%7===0&&margin<.8)){
+    const damp=((h>>>7)+v)%9===0 && u>.47 && vY>3;
+    const seamIsPacked=(h%5!==0 && dL>1 && dR>1);
+    return shift(damp?moss:seamIsPacked?[136,107,69]:seam,grit);
+   }
+   const tone=(h%11)-5;
+   if(dB<1.45||dR<.9)return shift(shade,tone+grit+((h>>>8)%7));
+   if(dT<1.05||dL<.75)return shift(light,tone+(u<.6?5:-4));
+   if(h%6===2 && u>.38 && u<.73 && Math.abs(vY-3.8+u)<.28)return shift(shade,12);
+   const plane=vY+u*2<3.4?12:vY-u*1.4>4.9?-9:0;
+   return shift(base,tone+plane+grit);
+  }
+  const rowHeight=4.5, stoneWidth=15;
+  const ry=wy;
+  const row=Math.floor(ry/rowHeight);
+  const offset=(row&1)*stoneWidth/2;
+  const column=Math.floor((wx-offset)/stoneWidth),h=hash2(column,row,415);
+  const x=wx-offset-column*stoneWidth,y=ry-row*rowHeight;
+  const value=(h%5)-2+speckle;
+  if(x<.45||y<.5)return shift((h+v)%5===0?moss:seam,value);
+  if(y<1.15||x<1.05)return shift(light,value);
+  if(y>rowHeight-.85||x>stoneWidth-.8)return shift(shade,value);
+  return shift(base,value+(noise%29===0?5:0));
+ }
+ const shift=(rgb,amount)=>[rgb[0]+amount,rgb[1]+amount,rgb[2]+amount];
+ function verge(wx,wy) {
+  const h=hash2(Math.floor(wx/5),Math.floor(wy/5),61);
+  if(!material)return h%5===0?[82,94,59]:[89,84,63];
+  const [,seam,,, ,moss]=materials[material];
+  if(material==='sandstone'||material==='flags'){
+   const xx=Math.floor(wx/3),yy=Math.floor(wy/3),rim=hash2(xx,yy,715);
+   const mossCluster=h%5===1||h%5===2&&rim%4<2;
+   return shift(mossCluster?moss:seam,(rim%9)-4);
+  }
+  return shift(h%5<2?moss:seam,(h>>>5)%5-2);
+ }
+ api.entranceStamp=(tx,ty)=>{
+  if(!material)return '';
+  let stamp=0;
+  for(let y=ty-1;y<=ty+1;y++)for(let x=tx-1;x<=tx+1;x++)stamp=(stamp<<1)|Number(Boolean(isRoadAt(x,y)));
+  return stamp;
+ };
  const directions = [[1,0],[0,1],[-1,0],[0,-1]];
  const turnTrim = 12;
  function roadTurn(x,y) {
@@ -78,22 +162,41 @@
  };
  const stoneSeeds=new Map();let stoneSeedTag=null;
  function stone(col,row){if(stoneSeedTag!==Game.seed){stoneSeedTag=Game.seed;stoneSeeds.clear();}const key=col+':'+row;if(stoneSeeds.has(key))return stoneSeeds.get(key);const h=hash2(col,row,493),p={x:col*12+(row&1)*6+6+((h&255)/255-.5)*3,y:row*10+5+(((h>>>8)&255)/255-.5)*2.5,h};stoneSeeds.set(key,p);if(stoneSeeds.size>4096)stoneSeeds.delete(stoneSeeds.keys().next().value);return p;}
- function texture(wx,wy,dist,forced,stoneAt=stone){const row=Math.floor(wy/10);let first=1e9,second=1e9,A=null,B=null;for(let r=row-1;r<=row+1;r++){const col=Math.floor((wx-(r&1)*6)/12);for(let k=col-1;k<=col+1;k++){const p=stoneAt(k,r),dx=wx-p.x,dy=wy-p.y,d=dx*dx+dy*dy;if(d<first){second=first;B=A;first=d;A=p;}else if(d<second){second=d;B=p;}}}const edge=(second-first)/(2*Math.hypot(A.x-B.x,A.y-B.y)),dx=wx-A.x,dy=wy-A.y,h=A.h,v=forced==null?variant(A.x,A.y):forced;
-  if(edge<.65)return v===2&&h%3===0?[83,98,61]:[99,93,72];
-  const t=((h>>>2)%3-1)*2,warm=v===4&&h%4===0?4:0;let p=[129+t+warm,121+t,95+t-warm];
-  if(edge<1.3)p=dx+dy<0?[151+t,141+t,111+t]:[110+t,104+t,82+t];else if(dy<-1.2&&dx<2.8)p=[141+t+warm,132+t,103+t];else if(dy>1.7)p=[123+t+warm,116+t,92+t];
-  if(v===1&&h%3===0&&edge<1.65&&dx>1&&dy>1)p=[103,96,74];
-  if(v===2&&h%3===0&&edge<1.4&&dy>0)p=[88,103,64];
-  if(v===3&&h%3===0&&((dx>-.8&&dx<-.15&&dy>-2&&dy<1)||(dx>-.4&&dx<1.5&&dy>.5&&dy<1.2)))p=[111,104,81];
-  if(v===5&&h%5===0&&Math.abs(dx)+Math.abs(dy)<1.65&&Math.abs(dx)+Math.abs(dy)>.85)p=[130,112,73];
-  if(v===6&&h%3===0&&edge<1.5&&dy>1)p=[106,97,72];
-  if(v===7&&h%3===0&&dist>RADIUS-1.3&&Math.abs(dx)<1.2&&Math.abs(dy)<1.2)p=[91,106,66];
-  return p;
+ function texture(wx,wy,dist,forced,stoneAt=stone){
+  const row=Math.floor(wy/10);
+  let first=Infinity,second=Infinity,A=null,B=null;
+  for(let r=row-1;r<=row+1;r++){
+   const col=Math.floor((wx-(r&1)*6)/12);
+   for(let k=col-1;k<=col+1;k++){
+    const p=stoneAt(k,r),dx=wx-p.x,dy=wy-p.y,d=dx*dx+dy*dy;
+    if(d<first){second=first;B=A;first=d;A=p;}
+    else if(d<second){second=d;B=p;}
+   }
+  }
+  const nx=B.x-A.x,ny=B.y-A.y;
+  const edge=(second-first)/(2*Math.hypot(nx,ny));
+  const dx=wx-A.x,dy=wy-A.y,h=A.h,v=forced??variant(A.x,A.y);
+  const warm=h%5===0, delta=(h%9)-4;
+  const moss=v===2||h%9===0;
+  if(edge<.42)return moss&&dy>0?[78,84,48]:[90,80,57];
+  const lit=nx+ny*1.55<0;
+  if(edge<1.3){
+   if(moss&&dy>0&&dx>-.5)return shift([109,116,65],delta);
+   if(lit)return shift(warm?[180,152,109]:[165,157,117],delta);
+   return shift([100,93,68],delta);
+  }
+  if(v===3 && dx>-2.2 && dx<1.6 && Math.abs(dy+dx*.58-.55)<.28)return [109,103,76];
+  if(v===5 && h%4===0 && Math.abs(dx)+Math.abs(dy*1.4)<1.1)return [144,128,83];
+  const face=dy+dx*.44<-.8?8:dy+dx*.28>1.7?-9:0;
+  const band=moss&&edge<2.05&&dy>1?[-17,-9,-16]:[0,0,0];
+  const rgb=warm?[151,133,94]:[136,130,99];
+  const grit=(hash2(Math.floor(wx/1.5),Math.floor(wy/1.5),350)%5)-2;
+  return rgb.map((value,i)=>value+band[i]+face+delta+grit);
  }
  function pair(x,y,forced){let neighbors='';for(let yy=y-2;yy<=y+2;yy++)for(let xx=x-2;xx<=x+2;xx++)neighbors+=isRoadAt(xx,yy)?'1':'0';const key=[Game.seed,x,y,neighbors,forced??'world'].join(':');if(cache.has(key))return cache.get(key);const geometry=graph(x,y),fine=[mkCanvas(S*2,S*2),mkCanvas(S*2,S*2)],ox=x*TILE-ROAD_M,oy=y*TILE-ROAD_M;
   const contexts=fine.map(cv=>cv.getContext('2d')),images=contexts.map(c=>c.createImageData(S*2,S*2));
   for(let py=0;py<S*2;py++)for(let px=0;px<S*2;px++){const wx=ox+(px+.5)/2,wy=oy+(py+.5)/2,d2=distance2(wx,wy,geometry);if(d2>(RADIUS+EDGE)**2)continue;const o=(py*S*2+px)*4;
-   const d=Math.sqrt(d2);let rgb;if(d2<=RADIUS*RADIUS){rgb=texture(wx,wy,d,forced);for(let k=0;k<3;k++)images[1].data[o+k]=rgb[k];images[1].data[o+3]=255;}else{const h=hash2(Math.floor(wx/5),Math.floor(wy/5),61);rgb=h%5===0?[82,94,59]:[89,84,63];for(let k=0;k<3;k++)images[0].data[o+k]=rgb[k];images[0].data[o+3]=255;}}
+   const d=Math.sqrt(d2);let rgb;if(d2<=RADIUS*RADIUS){rgb=roadMaterial(wx,wy,d,forced);for(let k=0;k<3;k++)images[1].data[o+k]=rgb[k];images[1].data[o+3]=255;}else{rgb=verge(wx,wy);for(let k=0;k<3;k++)images[0].data[o+k]=rgb[k];images[0].data[o+3]=255;}}
   const output=fine.map((cv,i)=>{contexts[i].putImageData(images[i],0,0);const out=mkCanvas(S,S),c=out.getContext('2d');c.imageSmoothingEnabled=false;c.drawImage(cv,0,0,S,S);return out;});cache.set(key,output);if(cache.size>384)cache.delete(cache.keys().next().value);return output;
  }
  roadMaskCanvas=function(x,y,grow,cobbles){return pair(x,y)[cobbles?1:0];};
@@ -103,6 +206,9 @@
  // Pixel grid, seed material and edge colors are shared with the main road.
  api.paintApproach = function (points, obstacles) {
   const widthRadius = RADIUS + EDGE;
+  const [gateX,gateY]=points[0];
+  const tx=Math.floor(gateX/TILE),ty=Math.floor(gateY/TILE);
+  const adjoiningRoad=material&&isRoadAt(tx,ty)?graph(tx,ty):null;
   const x = Math.floor(Math.min(...points.map(point => point[0])) - widthRadius);
   const y = Math.floor(Math.min(...points.map(point => point[1])) - widthRadius);
   const width = Math.ceil(Math.max(...points.map(point => point[0])) + widthRadius) - x;
@@ -164,8 +270,10 @@
    const distance = distances[row*canvas.width+col];
    if (distance > widthRadius**2) continue;
    const wx = x + (col + .5)/2, wy = y + (row + .5)/2;
-   const color = distance <= RADIUS**2 ? texture(wx,wy,Math.sqrt(distance),undefined,stoneAt)
-     : hash2(Math.floor(wx/5),Math.floor(wy/5),61)%5===0 ? [82,94,59] : [89,84,63];
+   // An overlapping outline must not draw a dark cap across the public road.
+   if(adjoiningRoad&&distance>RADIUS**2&&Math.abs(wx-gateX)<TILE&&Math.abs(wy-gateY)<TILE&&
+      distance2(wx,wy,adjoiningRoad)<=RADIUS**2)continue;
+   const color = distance <= RADIUS**2 ? roadMaterial(wx,wy,Math.sqrt(distance),undefined,stoneAt) : verge(wx,wy);
    const at = (row * canvas.width + col) * 4;
    image.data.set(color, at);
    image.data[at+3] = 255;
@@ -376,8 +484,29 @@ drawFenceObj = function(c,px,py,o) {
   const cache = new Map();
   // Bounds relative to the requested anchor. Keep a transparent gutter so
   // filtering and growth clips behave exactly as in the larger surface.
-  const PROP=[-4,4,41,28], LAMP=[-2,-18,48,50], MAGIC=[-16,-40,64,80];
+  const PROP=[-4,3,41,29], LAMP=[-2,-24,48,56], MAGIC=[-16,-40,64,80];
+  const script=typeof URL==='function'&&typeof document==='object'&&document.currentScript?.src;
+  const errors=[];
+  let grove=null;
+  const ready=script&&typeof Image==='function'?(async()=>{
+    try{
+      const atlas=new Image();
+      atlas.src=new URL('../assets/fantasy/lunar-street-props.png',script).href;
+      await atlas.decode();
+      if(atlas.naturalWidth!==792||atlas.naturalHeight!==100)throw Error('Unexpected roadside atlas dimensions');
+      grove=atlas;
+      cache.clear();
+      return true;
+    }catch(error){errors.push(error.message);return false;}
+  })():Promise.resolve(false);
   let baking, scratch;
+  function groveSprite(c,index,x,y,flip=false){
+    c.save();c.imageSmoothingEnabled=false;
+    c.translate(x,y);
+    if(flip)c.scale(-1,1);
+    c.drawImage(grove,index*88,0,88,100,-22,-47,44,50);
+    c.restore();
+  }
   function present(c,cv,x,y,bounds) {
     const [left,top,w,h]=bounds, smoothing=c.imageSmoothingEnabled;
     if(smoothing!==R.smooth)c.imageSmoothingEnabled=R.smooth;
@@ -409,21 +538,31 @@ drawFenceObj = function(c,px,py,o) {
     g.drawImage(baking,(bounds[0]-MAGIC[0])*2,(bounds[1]-MAGIC[1])*2,cv.width,cv.height,0,0,cv.width,cv.height);
     return cv;
   }
-  function drawProp(c,x,y,key,paint,o) {
+  function drawProp(c,x,y,key,paint,o,index) {
     let cv=cache.get(key);
     if(!cv){
-      paint(bakeAt(x,y),x,y,o);
+      const g=bakeAt(x,y);
+      if(grove){
+        shadowAt(g,x+16,y+24,index===3||index===7?13:index===2||index===5?10:7);
+        groveSprite(g,index,x+16,y+24);
+        if(index===4&&o.g>.65){
+          poly(g,[[x+11.5,y+8],[x+12.5,y+4],[x+15,y+1],[x+17,y+3],[x+19.5,y+2.5],[x+21.5,y+5.5],[x+20,y+8]],'#4b3b28');
+          faPropRect(g,x+13.5,y+3.5,3,2,'#e3c08a');
+          faPropRect(g,x+16.5,y+4.5,2.5,2,'#91a459');
+          faPropRect(g,x+18.5,y+3.5,1.5,1.5,'#b49a64');
+        }
+      }else paint(g,x,y,o);
       cv=cropped(PROP);
       cache.set(key,cv);
     }
     present(c,cv,x,y,PROP);
   }
   const bench=drawBench,bin=drawBin,bed=drawBed,cratePaint=drawCrateObj,fence=drawFenceObj,lamp=drawGothicLamp,magic=drawMagicObj;
-  drawBench=(c,x,y,o)=>drawProp(c,x,y,'bench:'+((o.v||0)%15),bench,o);
-  drawBin=(c,x,y,o)=>drawProp(c,x,y,(o.g||0)>.65?'bin:full':'bin:empty',bin,o);
-  drawBed=(c,x,y,o)=>drawProp(c,x,y,'bed:'+((o.v||0)%15),bed,o);
-  drawCrateObj=(c,x,y,o)=>drawProp(c,x,y,'crate',cratePaint,o);
-  drawFenceObj=(c,x,y,o)=>drawProp(c,x,y,'fence',fence,o);
+  drawBench=(c,x,y,o)=>drawProp(c,x,y,'bench:'+((o.v||0)%15),bench,o,benchSeats(o));
+  drawBin=(c,x,y,o)=>drawProp(c,x,y,(o.g||0)>.65?'bin:full':'bin:empty',bin,o,4);
+  drawBed=(c,x,y,o)=>drawProp(c,x,y,'bed:'+((o.v||0)%15),bed,o,5);
+  drawCrateObj=(c,x,y,o)=>drawProp(c,x,y,'crate',cratePaint,o,6);
+  drawFenceObj=(c,x,y,o)=>drawProp(c,x,y,'fence',fence,o,7);
   drawGothicLamp=function(c,bx,by,v,lit,ph){
     const side=v%2?1:0,glowStep=lit?Math.round(Math.sin(Game.time*5+ph)*5):0;
     const glint=lit&&Math.sin(Game.time*6+ph)>0?1:0;
@@ -433,7 +572,11 @@ drawFenceObj = function(c,px,py,o) {
     let cv=cache.get(key);
     if(!cv){
       const g=bakeAt(bx-22,by-24);
-      lamp(g,bx,by,side,lit,ph,glowStep);
+      if(grove){
+        shadowAt(g,bx+2,by,6);
+        if(lit)glow(g,bx+(side?-8:8),by-23,15,'255,191,92',.16+glowStep*.005);
+        groveSprite(g,lit?0:8,bx,by,!side);
+      }else lamp(g,bx,by,side,lit,ph,glowStep);
       cv=cropped(LAMP);
       cache.set(key,cv);
     }
@@ -446,7 +589,7 @@ drawFenceObj = function(c,px,py,o) {
     magic(g,x,y,o);
     present(c,cv,x,y,MAGIC);
   };
-  window.FantasyStreetArt={rasterScale:2,worldBounds:MAGIC,cache,clear:()=>cache.clear()};
+  window.FantasyStreetArt={rasterScale:2,worldBounds:MAGIC,cache,ready,errors,clear:()=>cache.clear()};
 })();
 
 
