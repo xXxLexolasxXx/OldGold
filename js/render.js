@@ -1486,7 +1486,10 @@ function render() {
     const load = a.kind === 'goose' ? (a.state === 'chase' ? 'attack' : a.swim ? 'swim' : null) : a.loot;
     list.push([a.y + 0.2, () => drawCreatureAt(c, a.kind, Math.round(a.x * TILE), Math.round(a.y * TILE + 4), a.face, a.moving, a.phase, load)]);
   }
-  for (const b of Game.critters || []) list.push([b.y + 0.1, () => drawButterfly(c, b)]);
+  for (const b of Game.critters || []) {
+    if (b.x < x0 || b.x > x1 || b.y < y0 || b.y > y1) continue;
+    list.push([b.y + 0.1, () => drawButterfly(c, b)]);
+  }
   weatherDrawList(list, c, x0, y0, x1, y1);
   festDrawList(list, c, x0, y0, x1, y1);
   faunaDrawList(list, c, x0, y0, x1, y1);
