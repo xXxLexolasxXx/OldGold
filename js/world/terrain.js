@@ -56,12 +56,6 @@ function terrFree() {
 function terrDraw(c, cam, vw, vh) {
   const n = Math.max(TERR.bands.length, TERR.job ? TERR.job.done.length : 0), BH = TBAND * TILE;
   const overview = R.cam.z <= 1 && TERR.mini;
-  // Leave a full tile on both sides for camera rounding and filtering.
-  const col = Math.max(0, Math.floor(cam.x / TILE) - 1);
-  const end = Math.min(MAP_W, Math.ceil((cam.x + vw) / TILE) + 1);
-  const cols = end - col;
-  if (cols <= 0) return;
-  const left = col * TILE, width = cols * TILE;
   for (let i = 0; i < n; i++) {
     if (i * BH + BH < cam.y - 2 || i * BH > cam.y + vh + 2) continue;
     if (!TERR.bands[i]) {
@@ -69,8 +63,8 @@ function terrDraw(c, cam, vw, vh) {
         // Keep the world visible while terrStep builds the detailed band in
         // budgeted chunks. A zoom-out can expose many unfinished bands at once.
         const row = i * TBAND, rows = Math.min(TBAND, MAP_H - row);
-        c.drawImage(TERR.mini, col * 3, row * 3, cols * 3, rows * 3,
-          left, row * TILE, width, rows * TILE);
+        c.drawImage(TERR.mini, 0, row * 3, MAP_W * 3, rows * 3,
+          0, row * TILE, MAP_W * TILE, rows * TILE);
         terrKick();
         continue;
       }
@@ -78,9 +72,9 @@ function terrDraw(c, cam, vw, vh) {
     }
     const b = TERR.bands[i];
     if (!b) continue;
-    c.drawImage(b.cv, left, 0, width, b.cv.height, left, b.y0, width, b.cv.height);
+    c.drawImage(b.cv, 0, b.y0);
     const r = TERR.rb[i];
-    if (r) c.drawImage(r.cv, left, 0, width, r.cv.height, left, r.y0, width, r.cv.height);
+    if (r) c.drawImage(r.cv, 0, r.y0);
   }
 }
 function terrCanvasMB() {
