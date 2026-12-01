@@ -61,6 +61,47 @@ expect('spirits().map(g=>g.ename)',['Д','Е']);
 expect('spirits().every(g=>g.fromGy&&g.x>=yard.x&&g.x<yard.x+yard.w)',true);
 run('const legacy=remember();delete legacy.night.fallen;delete legacy.night.pendingFallen;applySave(legacy);fallenNightTick();');
 expect('entries().length+spirits().length',0);
+run(`
+ globalThis.FantasyEchoPolish={frames:20,residentSprite:(role,pose,frame)=>({role,pose,frame})};
+ Game.time=DAY_LEN/2;
+ fallenDwarfDeath(resident('stonemason','Диссольв'));
+ Game.time=NIGHT_START+2;
+ fallenNightTick();
+ const youngEcho=spirits()[0];
+ youngEcho.alpha=.35;
+ ghHurt(youngEcho,Game.hero,youngEcho.hp,'holy','test');
+ const atDeath=fallenNightSprite(youngEcho,Game.time,false,false);
+ applySave(remember());
+ const restoredShade=spirits()[0];
+ const afterLoad=fallenNightSprite(restoredShade,Game.time,false,false);
+ ghostsTick(.35);
+ const halfFade=fallenNightSprite(restoredShade,Game.time,false,false);
+`);
+expect('[atDeath.pose,atDeath.frame,afterLoad.frame,halfFade.frame]', ['out',0,0,10]);
+
+run(`
+ function probeSkeletonCarry(sink) {
+  Game.skels = [];
+  Game.time = NIGHT_START + 2;
+  const captive = resident('builder','Ноша',6);
+  const carrier = skelRise(5.053,5.049);
+  carrier.k = 1; carrier.state = 'roam';
+  skTakes(carrier,captive);
+  carrier.t = 1.1;
+  if (sink) {
+   carrier.t = SK_T[8] + .2;
+   skGrabTick(carrier,.05);
+   skeletonsTick(.8);
+  }
+  const pick = s => [s.state,s.vsnap?.id,s.t,s.k,s.face,s.phase,s.hx,s.hy,skelLook(s)];
+  const before = pick(carrier);
+  applySave(remember());
+  const restored = Game.skels[0];
+  return restored != null && JSON.stringify(pick(restored)) === JSON.stringify(before);
+ }
+`);
+expect('probeSkeletonCarry(false)&&probeSkeletonCarry(true)',true);
+
 async function checkArtworkReadiness() {
  const readFile = require('node:fs').readFileSync;
  const vm = require('node:vm');

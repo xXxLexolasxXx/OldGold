@@ -22,11 +22,26 @@ ok(JSON.stringify(ea) === JSON.stringify(eb), 'летопись не детер�
 ok(ea.every(e => e.d >= 1 && typeof e.s === 'string' && e.s.length > 5 && !/undefined|NaN|\[object/.test(e.s)), 'мусор в тексте записей');
 
 // смерть жителя: запись появляется на следующем шаге, уход (без роста потерь) — нет
-a.h.run('Game.chronPend = null; { const u = Game.units.find(x => x.type === "serf" && !x.dead); const n0 = Game.chron.e.length; globalThis.__n0 = n0; logEvent("tree", "Скелет утащил в могилу: Трудяга", u.x, u.y); removeUnit(u); step(SIM_DT); step(SIM_DT); }');
+a.h.run('Game.chronPend = null; { const u = Game.units.find(x => x.type === "serf" && !x.dead); const n0 = Game.chron.e.length; globalThis.__n0 = n0; logEvent("tree", "Скелет утащил в могилу: Трудяга", u.x, u.y); fallenDwarfDeath(u); step(SIM_DT); step(SIM_DT); }');
 const dead = JSON.parse(a.h.run('JSON.stringify(Game.chron.e.slice(__n0))'));
 ok(dead.some(e => e.k === 'death' && /скелет/i.test(e.s)), 'гибель жителя не попала в летопись: ' + JSON.stringify(dead.map(e => e.s)));
 a.h.run('{ const u = Game.units.find(x => x.type === "serf" && !x.dead); globalThis.__n1 = Game.chron.e.length; const l = Game.lostGnomes; removeUnit(u); Game.lostGnomes = l; step(SIM_DT); step(SIM_DT); }');
 ok(a.h.run('Game.chron.e.length === __n1') === true, 'уход жителя записан как гибель');
+
+const mixed = JSON.parse(a.h.run(`
+  (() => {
+    const leaving = spawnUnit('builder',16,16), dying = spawnUnit('farmer',17,16);
+    leaving.fam = dying.fam = null;
+    leaving.cname = 'Покинувший'; dying.cname = 'Погибший';
+    const current = Game.chron.e.length, losses = Game.lostGnomes;
+    removeUnit(leaving); Game.lostGnomes = losses;
+    removeGroundVictim(dying);
+    applySave(JSON.parse(JSON.stringify(serializeGame())));
+    chronFlushDeaths();
+    return JSON.stringify(Game.chron.e.slice(current).filter(e=>e.k==='death').map(e=>e.s));
+  })()
+`));
+ok(mixed.length===1 && mixed[0].includes('Погибший'), 'одновременный уход записан как смерть: ' + JSON.stringify(mixed));
 
 // лимит и сохранение
 a.h.run('for (let i = 0; i < 600; i++) { Game.chron.dayN = -1; chronAdd("goal", "тестовая запись " + i, 2); }');

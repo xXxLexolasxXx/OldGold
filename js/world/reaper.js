@@ -36,8 +36,12 @@ function reapersSpawn() {
       x = Math.max(3, Math.min(MAP_W - 3, cx + Math.cos(a) * r)); y = Math.max(3, Math.min(MAP_H - 3, cy + Math.sin(a) * r * 0.8));
       if (Math.hypot(x - cx, y - cy) > 16) break;
     }
-    gs.push({ kind: 'reaper', x, y, hx: x, hy: y, alpha: 0, ph: Math.random() * 9, face: 1, rev: false, appear: 0.95, fromGy: true,
-      mode: 'drift', modeT: 0, tx: x, ty: y, retarget: 0, scan: 1 + Math.random(), sweepCD: 0, var: Math.floor(Math.random() * REAPER_HORNS), rag: Math.random() < 0.5 ? 'T1' : 'T2' });   // rag — лохмотья рясы (reaperpx.js)
+    const phase = Math.random() * 9, scan = 1 + Math.random();
+    const base = Math.floor(Math.random() * REAPER_HORNS);
+    // Outfit selection uses the spawn phase once. The animation phase keeps advancing.
+    const look = base !== 1 && phase >= 6 ? 3 : base;
+    gs.push({ kind: 'reaper', x, y, hx: x, hy: y, alpha: 0, ph: phase, face: 1, rev: false, appear: 0.95, fromGy: true,
+      mode: 'drift', modeT: 0, tx: x, ty: y, retarget: 0, scan, sweepCD: 0, var: look, rag: Math.random() < 0.5 ? 'T1' : 'T2' });   // rag — лохмотья рясы (reaperpx.js)
     have++;
   }
   logEvent('night', 'Из тумана на окраине потянуло могильным холодом: вышел жнец');

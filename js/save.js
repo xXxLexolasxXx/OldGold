@@ -35,12 +35,23 @@ function resetGameState() {
   Game.unlocked = allUnlocked();   // по умолчанию меню открыто целиком; новая игра закрывает его сама
 }
 
-// Ночные существа: хранятся только «где жили»; при загрузке встают заново (спящими / поднимающимися),
+// Большинство ночных существ встаёт заново на прежнем месте. Именные призраки и скелеты с ношей продолжают текущее действие,
 // а номер ночи сохраняется, чтобы вечер не вызвал нечисть повторно
 function serializeNight() {
   const ents = (Game.ents || []).filter(e => e.state !== 'done' && e.state !== 'gone' && !e.dead && !e.burnT)
     .map(e => [e.water ? 'w' : e.rock ? 'r' : 't', e.i, e.hx, e.hy, e.wx ?? 0, e.wy ?? 0]);
-  const skels = (Game.skels || []).filter(k => k.state !== 'dead' && k.state !== 'sink').map(k => [+k.hx.toFixed(1), +k.hy.toFixed(1)]);
+  const skels = [];
+  for (const skel of Game.skels || []) {
+    const carrying = skel.vsnap && (skel.state === 'grab' || skel.state === 'sink');
+    if (skel.state === 'dead' || (skel.state === 'sink' && !carrying)) continue;
+    // The full-precision home also determines the skeleton's appearance.
+    const row = [skel.hx, skel.hy];
+    if (carrying) {
+      const { state, x, y, t, k, phase, face, vsnap, vx0, vy0, scream, sayV } = skel;
+      row.push({ state, x, y, t, k, phase, face, vsnap: { ...vsnap }, vx0, vy0, scream, sayV });
+    }
+    skels.push(row);
+  }
   const fallen = (Game.ghosts || []).filter(g => g.fallen).map(g => {
     // Unit objects and renderer caches cannot cross a save. Restore an unfinished
     // strike against the same resident using the normal saved unit order.
@@ -82,7 +93,16 @@ function applyNight(n) {
     return ghost;
   });
   if (Game.entNight != null && Game.entNight === nightIndex() && isNightNow() && !isDawnNow()) ghostsSpawn(ghostsWant());
-  for (const [x, y] of n.skels || []) skelRise(x, y, Math.random() * 2);
+  for (const [x, y, carry] of n.skels || []) {
+    const skel = skelRise(x, y, Math.random() * 2);
+    if (!carry || (carry.state !== 'grab' && carry.state !== 'sink') ||
+        !carry.vsnap || !Number.isFinite(carry.vsnap.id) || !Object.prototype.hasOwnProperty.call(UNIT_TYPES, carry.vsnap.type) ||
+        ![carry.x, carry.y, carry.t, carry.k, carry.phase, carry.vx0, carry.vy0].every(Number.isFinite) ||
+        carry.t < 0 || carry.k < 0 || carry.k > 1 || (carry.face !== -1 && carry.face !== 1)) continue;
+    const { state, t, k, phase, face, vsnap, vx0, vy0 } = carry;
+    Object.assign(skel, { state, x: carry.x, y: carry.y, t, k, phase, face, vsnap: { ...vsnap }, vx0, vy0,
+      scream: Number.isFinite(carry.scream) ? carry.scream : 0, sayV: !!carry.sayV });
+  }
 }
 
 function serializeGame() {

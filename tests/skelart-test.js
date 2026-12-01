@@ -132,5 +132,20 @@ const before = run('SKA_CACHE.size');
 for (const k of [0.1, 0.5, 0.99]) { ctx.__st = { ...base, k, state: 'rise' }; ctx.Game.time = 50; run('skelDraw(__c, __st)'); }
 check(run('SKA_CACHE.size') - before <= 1, 'рост из земли плодит новые кадры');
 
+// A sinking carrier must crop the victim behind it and the hand in front alike.
+ctx.GraveUndeadArt = {
+  skeleton: () => ({}), skeletonFrame: () => 14,
+  draw: () => TR.push('skeleton'),
+};
+ctx.drawGrabbed = () => TR.push('victim');
+ctx.drawGrip = () => TR.push('grip');
+for (const face of [-1, 1]) {
+  ctx.__st = {...base, face, state:'sink', t:.8, k:.5, vsnap:{id:42}};
+  TR = [];
+  run('skelDraw(__c, __st)');
+  const layers = TR.filter(op => ['clip','victim','skeleton','grip'].includes(op));
+  check(layers.join() === 'clip,victim,clip,skeleton,clip,grip', 'sinking carry draw order and clipping: ' + layers.join());
+}
+
 if (fails.length) { for (const f of fails) console.log('✗ ' + f); process.exit(1); }
 console.log(`Скелеты в пиксель-арте: ${made} кадров (покой 12, ходьба 12 ×3 вида; атака 12, удар 6, смерть 12, захват 13) × 4 облика, ${probes} проб выбора кадра, рисование без падений`);

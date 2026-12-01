@@ -1,7 +1,7 @@
 'use strict';
 // Офлайн-кэш OldGold. Сеть в приоритете (чтобы не залипали старые js после обновления), при обрыве — кэш.
 // Предзагрузка: index.html + все его скрипты/стили + шрифты + иконки. Кооп (/coop, /e, ws) и чужие домены не кэшируются.
-const CACHE = 'oldgold-grove-roads-01229';
+const CACHE = 'oldgold-fallen-echo-01230';
 const EXTRA = ['favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kurale-Regular.ttf', 'fonts/RuslanDisplay-Regular.ttf',
   ...['newt','snail','moth'].flatMap(kind=>['webp','json'].map(ext=>'assets/approved-marsh/'+kind+'-directions.'+ext)),
   'icons/icon-192.png', 'icons/icon-512.png', 'assets/fantasy/frog-village-v2.png',
@@ -42,7 +42,7 @@ self.addEventListener('install', e => {
     try {
       const response=await fetch(graveManifest, {cache:'reload'});
       if(response.ok)for(const key of await response.json()){
-        if(/^(skel[0-3]-[SEN]-[a-z]+|reaper-R2-h[0-3]-T[12]-[a-z]+)$/.test(key))urls.add('assets/fantasy/grave-undead/'+key+'.png');
+        if(/^(skel[0-3]-[SEN]-[a-z]+|reaper-R2-h[0-3]-T[12]-(?:[a-z]+|atk2))$/.test(key))urls.add('assets/fantasy/grave-undead/'+key+'.png');
       }
     } catch {}
     for (const m of html.matchAll(/(?:src|href)="((?:js|css)\/[^"?#]+)"/g)) urls.add(m[1]);

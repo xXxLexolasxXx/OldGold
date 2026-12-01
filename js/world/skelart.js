@@ -11,7 +11,8 @@ const SKA = { PS: 6, PART: PX_FINE > 1 ? 3 : 2,      // PART — пикселе�
 const SKA_C = {
   bone: '#e4ddd2', bone2: '#b6ada0', bone3: '#867e74', ink: '#1e1b19', flash: '#f6f2ea',
   rust: ['#c8946a', '#a06840', '#6e432a'], iron: ['#9e958a', '#706960', '#4a4540'], wood: ['#875434', '#6e432a', '#45291a'],
-  hat: ['#b0463a', '#a08a3c'],             // выцветшие колпаки того же кроя, что у живых гномов: рыжий кирпич и охра eye: '#6fe0b4', eyeDim: '#2f8a6a',
+  hat: ['#b0463a', '#a08a3c'],             // выцветшие колпаки того же кроя, что у живых гномов
+  eye: '#6fe0b4', eyeDim: '#2f8a6a',
 };
 const SKA_CACHE = new Map();
 let SKA_SCRATCH = null;
@@ -24,8 +25,10 @@ function skelSprite(s, view, pose, frame) {
   const key = `${look}|${view}|${pose}${frame}`;
   let e = SKA_CACHE.get(key);
   if (e) { SKA_CACHE.delete(key); SKA_CACHE.set(key, e); s._spr = e; return e; }
-  const hasFb = !!s._spr;
-  if (typeof spriteBudgetOk === 'function' && !spriteBudgetOk(hasFb)) return s._spr;
+  // A held dwarf is painted from the current hand anchor. A frozen body
+  // from another grip pose can draw the hand in a different place.
+  const fallback = pose === 'grab' && s.vsnap && s._spr?.grabFrame !== frame ? null : s._spr;
+  if (typeof spriteBudgetOk === 'function' && !spriteBudgetOk(!!fallback)) return fallback;
   const t0 = performance.now();
   if (!SKA_SCRATCH) SKA_SCRATCH = mkScratch(SKA.W, SKA.H, SKA.PS);
   const [cv, c] = SKA_SCRATCH;
@@ -44,7 +47,7 @@ function skelSprite(s, view, pose, frame) {
       if (lit > 0.9) { o.fillStyle = 'rgba(111,224,180,0.4)'; o.fillRect(X - 1, Y, 1, 1); o.fillRect(X + 1, Y, 1, 1); }
     }
   }
-  e = { cv: out };
+  e = { cv: out, grabFrame: pose === 'grab' ? frame : null };
   if (SKA_CACHE.size >= SKA.MAX) SKA_CACHE.delete(SKA_CACHE.keys().next().value);
   SKA_CACHE.set(key, e);
   s._spr = e;
@@ -330,7 +333,10 @@ function skelFrameOf(s, view) {
 function skelDraw(c, s) {
   const view0 = skelView(s);
   const [pose, frame, view] = skelFrameOf(s, view0);
-  const sheet = typeof GraveUndeadArt !== 'undefined' && GraveUndeadArt.skeleton(skelLook(s),view,pose);
+  const art = typeof GraveUndeadArt !== 'undefined' && GraveUndeadArt;
+  const look = skelLook(s);
+  if (art && (pose === 'atk' || s.state === 'fight')) art.skeleton(look,'E','grab');
+  const sheet = art && art.skeleton(look,view,pose);
   const spr = sheet ? null : skelSprite(s, view, pose, frame);
   if (!sheet && !spr) return;
   const f = s.face < 0 ? -1 : 1, dead = s.state === 'dead';

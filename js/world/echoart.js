@@ -214,11 +214,12 @@ function gdDrawEcho(c, N) {
   c.globalAlpha *= an === 'out' ? 0.85 : 0.8;
   c.drawImage(ecSprite(V, an, f), -EC_OX, -EC_OY);
   c.restore();
-  if (N.ename && an !== 'out') {
+  const name = N.ename || N.en;
+  if (name && an !== 'out') {
     c.save();
     const m = c.getTransform && c.getTransform();
     if (m && m.a < 0) c.scale(-1, 1);            // имя не зеркалим, когда призрак смотрит влево
-    c.font = '8px sans-serif'; c.textAlign = 'center'; c.fillStyle = 'rgba(220,200,255,0.9)'; c.fillText(N.ename, 0, V.hero ? -44 : -38);
+    c.font = '8px sans-serif'; c.textAlign = 'center'; c.fillStyle = 'rgba(220,200,255,0.9)'; c.fillText(name, 0, V.hero ? -44 : -38);
     c.restore();
   }
 }

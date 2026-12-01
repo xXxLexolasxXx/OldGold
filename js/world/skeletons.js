@@ -31,8 +31,10 @@ function skeletonsSpawn() {
 
 function skelRise(x, y, delay = 0) {
   const sk = Game.skels || (Game.skels = []);
-  sk.push({ x, y, hx: x, hy: y, state: 'rise', t: -delay, face: Math.random() < 0.5 ? 1 : -1, phase: Math.random() * 6, k: 0, alpha: 1,
-    goal: null, wait: 0, moving: false, foe: null, fighters: [], resolved: false, scan: Math.random(), atk: 0, scared: 0, seen: new Set() });
+  const skeleton = { x, y, hx: x, hy: y, state: 'rise', t: -delay, face: Math.random() < 0.5 ? 1 : -1, phase: Math.random() * 6, k: 0, alpha: 1,
+    goal: null, wait: 0, moving: false, foe: null, fighters: [], resolved: false, scan: Math.random(), atk: 0, scared: 0, seen: new Set() };
+  sk.push(skeleton);
+  return skeleton;
 }
 
 function skelMove(s, tx, ty, speed, dt) {

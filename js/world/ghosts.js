@@ -43,6 +43,7 @@ function fallenDwarfDeath(u) {
   if (u.dead) return;
   removeUnit(u);
   if (!u.dead || !isPerson(u)) return;
+  if (typeof chronOnDeath === 'function') chronOnDeath(u);
   const cycle = cycleAt(Game.time);
   const night = cycle.k + (isNightNow() || isDawnNow() ? 1 : 0);
   const name = u.hero?.name || u.rec?.name || (u.fam && famName(u)) || chronName(u);
@@ -472,7 +473,11 @@ function fallenNightSprite(g, t, atk, grab) {
   if(!art)return null;
   const frames=art.frames||EC_N,once=progress=>Math.min(frames-1,Math.max(0,Math.floor(progress*frames)));
   let an = 'hov', f = Math.floor((t * 10 + g.ph)/12*frames) % frames;
-  if (g.slain || g.mode === 'leave' || isDawnNow()) { an = 'out'; f = once(1-g.alpha); }
+  if (g.slain || g.mode === 'leave' || isDawnNow()) {
+    an = 'out';
+    const startAlpha = g.slain ? g.da || 1 : 1;
+    f = once(1 - g.alpha / startAlpha);
+  }
   else if (age < .9) { an = 'in'; f = once(age/.9); }
   else if (g.hurtT != null && t - g.hurtT < .3) { an = 'hurt'; f = once((t-g.hurtT)/.3); }
   else if (atk || grab) { an = 'atk'; f = once(grab?g.gt/GH_T[8]:g.atkT/GHOST_ATK_DUR); }
@@ -551,12 +556,12 @@ function drawGhosts(c) {
       const rf = rm === 'die' ? Math.floor((1 - g.alpha / (g.da || 1)) * RPX_N.die) : rm === 'hurt' ? Math.floor((Game.time - g.hurtT) / 0.05) : atk ? Math.floor(g.atkT / GHOST_ATK_DUR * RPX_N.atk) : Math.floor(t * 10 + g.ph * 1.27) % RPX_N[rm];
       if (g.slain) c.globalAlpha = Math.min(1, flick);
       c.imageSmoothingEnabled = false;
-      const horns=(g.var||0)%3, rag=g.rag==='T1'||g.rag==='T2'?g.rag:(g.var||0)%2?'T2':'T1';
-      const sheet=typeof GraveUndeadArt!=='undefined' && GraveUndeadArt.reaper(GraveUndeadArt.reaperLook(horns,g.ph),rag,rm);
-      if (sheet) GraveUndeadArt.draw(c,sheet,GraveUndeadArt.reaperFrame(g,rm,t),-40,-43,81,103);
+      const look=(g.var||0), horns=look%3, rag=g.rag==='T1'||g.rag==='T2'?g.rag:(g.var||0)%2?'T2':'T1';
+      const art=typeof GraveUndeadArt!=='undefined' && GraveUndeadArt.reaperPresentation(g,look,rag,rm,t);
+      if (art?.sheet) GraveUndeadArt.draw(c,art.sheet,art.frame,-40+art.x,-43+art.y,81,103);
       else c.drawImage(reaperPxFrame(g,'R2',rm,rf,horns,rag),-40,-43,81,103);
     }
-    else if (rp) blitFine(c, reaperSprite(mood === 'atk' ? 'atk' : mood === 'boo' ? 'boo' : 'idle', atk ? Math.min(REAPER_ATK_FRAMES - 1, Math.floor(g.atkT / GHOST_ATK_DUR * REAPER_ATK_FRAMES)) : Math.floor(t * 8 + g.ph * 1.27) % REAPER_FRAMES, g.var || 0), -GHOST_OX * REAPER_SC, -GHOST_OY * REAPER_SC, GHOST_W * REAPER_SC, GHOST_H * REAPER_SC);
+    else if (rp) blitFine(c, reaperSprite(mood === 'atk' ? 'atk' : mood === 'boo' ? 'boo' : 'idle', atk ? Math.min(REAPER_ATK_FRAMES - 1, Math.floor(g.atkT / GHOST_ATK_DUR * REAPER_ATK_FRAMES)) : Math.floor(t * 8 + g.ph * 1.27) % REAPER_FRAMES, (g.var || 0) % 3), -GHOST_OX * REAPER_SC, -GHOST_OY * REAPER_SC, GHOST_W * REAPER_SC, GHOST_H * REAPER_SC);
     else if (typeof GHOST_PX !== 'undefined' && GHOST_PX.length) {
       // пиксельный облик (ghostpx.js, A или B по g.look): гибель по угасанию, вспышка раны, бегство
       const pm = g.slain ? 'die' : grab ? mood : Game.time - (g.hurtT || -9) < GPX_HURT_DUR ? 'hurt' : g.mode === 'flee' ? 'flee' : mood;

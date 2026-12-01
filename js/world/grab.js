@@ -135,12 +135,21 @@ function skGrabTick(s, dt) {
 
 // гном на плече / в руке скелета и пальцы поверх; вызывается после основного рисунка в мировых координатах
 function skDrawVictim(c, s, px, py, f, gi, pose, k, part) {
-  const v = s.vsnap, h = pose.h;
+  const h = pose.h;
   const hx = px + f * h[0], hy = py + h[1];
   const dy = (1 - k) * 8;
   c.save();
-  if (k < 1) c.globalAlpha *= Math.max(0, k);
+  if (k < 1) {
+    if (s.state === 'sink') {
+      c.beginPath();
+      c.rect(px - TILE * 2, py - 42 * k, TILE * 4, 44 * k + 2);
+      c.clip();
+    }
+    c.globalAlpha *= Math.max(0, k);
+  }
   if (part !== 'grip') {
+    // The contact frame has no earlier victim sprite to use while queued.
+    const v = {...s.vsnap, _exactYardPose: true};
     if (pose.held) drawGrabbed(c, v, hx + f * pose.pv[0], hy + pose.pv[1] + dy, f * pose.rot, true);
     else drawGrabbed(c, v, s.vx0 * TILE, s.vy0 * TILE + 6 - 14, 0, false);
   }

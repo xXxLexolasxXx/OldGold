@@ -5,6 +5,13 @@ const GraveUndeadArt = (() => {
   const script = typeof URL === 'function' && typeof document !== 'undefined' && document.currentScript?.src;
   const manifest = script && new URL('../../assets/fantasy/grave-undead/rows.json', script);
   const rows = new Map();
+  const attackLooks = new WeakMap();
+  const idleBobX = [0,0,-1,-1,-2,-3,-4,-5,-6,-6,-6,-6,-5,-4,-3,-2,-1,-1,0,0];
+  const idleBobY = [0,1,2,3,4,4,4,3,2,1,-1,-2,-3,-4,-4,-4,-3,-2,-1,0];
+  // The authored grab row assigns each cell to its nearest original
+  // contact pose. The hold and victim anchor must use that same group.
+  const grabCells = Array.from({length:13},()=>[]);
+  for(let i=0;i<count;i++) grabCells[Math.round(i*12/(count-1))].push(i);
   const ready = manifest && typeof fetch === 'function' ? fetch(manifest)
     .then(response => response.ok ? response.json() : [])
     .then(names => {
@@ -35,14 +42,47 @@ const GraveUndeadArt = (() => {
     return load('reaper-R2-h'+horns+'-'+rag+'-'+pose,162,206);
   }
 
-  function reaperLook(horns, phase) {
-    // Use the ghost's fixed phase seed to vary hornless outfits.
-    return horns !== 1 && phase >= 6 ? 3 : horns;
+  function reaperPresentation(g, look, rag, pose, time) {
+    const key='reaper-R2-h'+look+'-'+rag;
+    const frame=reaperFrame(g,pose,time);
+    const matched=load(key+'-atk2',162,206);
+    if(pose!=='atk'){
+      if(!(g.atkT>0)) attackLooks.delete(g);
+      return {sheet:reaper(look,rag,pose),frame,x:0,y:0};
+    }
+
+    // Keep the first available presentation for a swing. A cold download
+    // must not change the sprite geometry halfway across the weapon arc.
+    let active=attackLooks.get(g);
+    if(!active||active.key!==key||g.atkT<active.elapsed||time-active.time>=GHOST_ATK_DUR){
+      active={key,sheet:matched||reaper(look,rag,pose),matched:!!matched,elapsed:0,time};
+      attackLooks.set(g,active);
+    }
+    active.elapsed=g.atkT;
+    active.time=time;
+    if(!active.matched) return {sheet:active.sheet,frame,x:0,y:0};
+
+    // The twenty shipped idle cells are integer translations at 2×.
+    // Match that bob at the edges without moving the world anchor.
+    const idle=reaperFrame(g,'idle',time);
+    const edge=Math.max(0,1-Math.min(frame,count-1-frame)/6);
+    const weight=edge*edge*(3-2*edge);
+    return {sheet:active.sheet,frame,x:Math.round(idleBobX[idle]*weight)/2,y:Math.round(idleBobY[idle]*weight)/2};
   }
+
   const once = progress => Math.max(0,Math.min(count-1,Math.floor(progress*count)));
   const loop = progress => ((Math.floor(progress*count)%count)+count)%count;
+  function skeletonGrabFrame(s,legacy) {
+    if(s._gi!==undefined) return Math.round(legacy*(count-1)/12);
+    const cells=grabCells[legacy];
+    if(cells.length===1) return cells[0];
+    const start=legacy<SK_T.length?(SK_T[legacy-1]||0):0;
+    const carryPhase=s.phase/1.12;
+    const progress=legacy<SK_T.length?(s.t-start)/(SK_T[legacy]-start):carryPhase-Math.floor(carryPhase);
+    return cells[Math.max(0,Math.min(cells.length-1,Math.floor(progress*cells.length)))];
+  }
   function skeletonFrame(s,pose,legacy) {
-    if(pose==='grab')return Math.round(legacy*(count-1)/12);
+    if(pose==='grab')return skeletonGrabFrame(s,legacy);
     if(pose==='die')return once(s.t/SKA.DIE_DUR);
     if(pose==='hit')return once((Game.time-s.hitT)/SKA.HIT_DUR);
     if(pose==='atk')return s.scared>0&&!(s.atk>0)?7:once((Game.time-s.atk)/SKA.ATK_DUR);
@@ -58,5 +98,5 @@ const GraveUndeadArt = (() => {
     const index = Math.max(0,Math.min(count-1,frame));
     c.drawImage(image,index*width*2,0,width*2,height*2,x,y,width,height);
   }
-  return {ready,skeleton,reaper,reaperLook,skeletonFrame,reaperFrame,draw,count};
+  return {ready,skeleton,reaper,reaperPresentation,skeletonFrame,reaperFrame,draw,count};
 })();

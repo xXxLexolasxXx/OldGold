@@ -128,12 +128,12 @@ function chronCauseText(text) {
   return '';
 }
 
-function chronOnRemove(u) {
+function chronOnDeath(u) {
   if (chronMirror() || !isPerson(u) || u.type === 'carter') return;
   const hasCause = chronCause && Math.abs(Game.time - chronCause.t) < 1.5;
   const cz = hasCause ? chronCause.text : '';
   chronCause = null;                                  // причина тратится на одного
-  Game.chronPend = (Game.chronPend || []).concat([{ name: chronName(u), role: UNIT_TYPES[u.type].name.toLowerCase(), hero: !!u.hero, lost: Game.lostGnomes || 0, t: Game.time,
+  Game.chronPend = (Game.chronPend || []).concat([{ name: chronName(u), role: UNIT_TYPES[u.type].name.toLowerCase(), hero: !!u.hero, confirmed: true, t: Game.time,
     night: isNightNow() || isEveningNow(), starve: u.food <= 0 && !u.noFood, cause: cz, day: chronDay() }]);
 }
 
@@ -143,7 +143,7 @@ function chronFlushDeaths() {
   Game.chronPend = null;
   const C = chronState();
   for (const p of P) {
-    const died = (Game.lostGnomes || 0) > p.lost || p.cause || p.hero;
+    const died = p.confirmed || (Game.lostGnomes || 0) > p.lost || p.cause || p.hero;
     if (!died) continue;
     C.lost = (C.lost || 0) + 1;
     const when = 'В ' + chronOrd(p.day, p.night);
@@ -241,12 +241,6 @@ function chronShare() {
       if (/утащил|Куры отомстили|защищая/.test(text)) chronCause = { t: Game.time, text };
       chronFromLog(kind, text);
     } catch (e) { console.warn(e); }
-  };
-  const _ru = removeUnit;
-  removeUnit = function (u) {
-    const was = u.dead;
-    if (!was) { try { chronOnRemove(u); } catch (e) { console.warn(e); } }
-    return _ru(u);
   };
   const _step = step;
   step = function (dt) { _step(dt); if (!chronMirror()) { try { chronTick(); } catch (e) { console.error(e); } } };
