@@ -55,13 +55,17 @@ function terrFree() {
 // Земля и дороги в кадре: cam — {x,y}, vw/vh — размер кадра в мировых пикселях
 function terrDraw(c, cam, vw, vh) {
   const n = Math.max(TERR.bands.length, TERR.job ? TERR.job.done.length : 0), BH = TBAND * TILE;
-  const overview = R.cam.z <= 1 && TERR.mini;
+  // Never drain multiple unfinished terrain generators during a live frame.
+  // The same terrain thumbnail already used during zoom remains available
+  // when the close camera arrives at a cold area, including minimap jumps.
+  const overview = TERR.mini &&
+    (R.cam.z <= 1 || (R.inFrame && typeof requestAnimationFrame === 'function'));
   for (let i = 0; i < n; i++) {
     if (i * BH + BH < cam.y - 2 || i * BH > cam.y + vh + 2) continue;
     if (!TERR.bands[i]) {
       if (overview) {
         // Keep the world visible while terrStep builds the detailed band in
-        // budgeted chunks. A zoom-out can expose many unfinished bands at once.
+        // budgeted chunks. One camera move can expose several unfinished bands.
         const row = i * TBAND, rows = Math.min(TBAND, MAP_H - row);
         c.drawImage(TERR.mini, 0, row * 3, MAP_W * 3, rows * 3,
           0, row * TILE, MAP_W * TILE, rows * TILE);
@@ -190,14 +194,16 @@ function terrStep(budget) {
   const j = TERR.job;
   if (!j) return;
   const t0 = performance.now();
-  if (TERR.lazy) {      // выгружаем то, что ушло из кадра больше чем на 2 полосы
-    const [w0, w1] = terrWindow(2);
-    for (let i = 0; i < j.done.length; i++) if (TERR.bands[i] && (i < w0 || i > w1)) { terrFreeBand(i, true); j.done[i] = true; j.gens[i] = null; }
-  }
   const [v0, v1] = TERR.lazy ? terrWindow(1) : [0, 1e9];
   let cb = 0;
   if (typeof R !== 'undefined' && R.cam && R.canvas && R.canvas.clientHeight) cb = Math.floor((R.cam.y + R.canvas.clientHeight / camScale() / 2) / (TBAND * TILE));
-  const want = i => (!j.done[i] || (TERR.lazy && !TERR.bands[i])) && (!TERR.lazy || !j.done[i] || (i >= v0 && i <= v1));
+  const [w0, w1] = TERR.lazy ? terrWindow(2) : [0, 1e9];
+  // Retain already painted bands while the player switches zoom levels.
+  const retain = typeof R !== 'undefined' && R.zoomCacheIdleAfter > t0;
+  const outside = TERR.lazy && !retain ? TERR.bands.findIndex((band, i) => band && (i < w0 || i > w1)) : -1;
+  const finishMinimap = outside < 0 && typeof MINI !== 'undefined' && MINI.vis === true;
+  const want = i => (!j.done[i] || (TERR.lazy && !TERR.bands[i])) &&
+    (!TERR.lazy || (i >= v0 && i <= v1) || (finishMinimap && !j.done[i]));
   while (TERR.job === j && performance.now() - t0 < budget) {
     let bi = -1, bd = 1e9;
     for (let i = 0; i < j.done.length; i++) if (want(i) && Math.abs(i - cb) < bd) { bd = Math.abs(i - cb); bi = i; }
@@ -206,15 +212,32 @@ function terrStep(budget) {
     const g = j.gens[bi] || (j.gens[bi] = j.make(bi));
     while (performance.now() - t0 < budget) if (g.next().done) { terrBandDone(j, bi); break; }
   }
+  // Current bands get first use of the frame budget. Snapshot at most one
+  // distant band and only when generation did not use the budget already.
+  if (outside < 0 || TERR.job !== j || performance.now() - t0 >= budget) return;
+  // A published band may still be adding road rows. Its next restore
+  // redraws them, and completing the old job keeps the band count correct.
+  terrBandDone(j, outside);
+  terrFreeBand(outside, true);
 }
 function terrKick() {
   if (TERR.kick || typeof requestAnimationFrame !== 'function') return;
   TERR.kick = true;
-  requestAnimationFrame(function tick() {
+  function schedule() {
+    if (TERR.lazy && typeof requestIdleCallback === 'function') requestIdleCallback(tick, {timeout: 100});
+    else requestAnimationFrame(() => tick());
+  }
+  function tick(deadline) {
     if (!TERR.job) { TERR.kick = false; return; }
-    terrStep(4);
-    requestAnimationFrame(tick);
-  });
+    if (typeof R === 'undefined' || !(R.zoomPending > performance.now())) {
+      // On phones, a terrain slice should not take the time reserved for the
+      // next foreground frame. A timed-out slice still makes slow progress.
+      const budget = deadline ? (deadline.didTimeout ? 1 : Math.min(4, deadline.timeRemaining() - 3)) : 4;
+      if (budget > 0) terrStep(budget);
+    }
+    schedule();
+  }
+  schedule();
 }
 
 function buildTerrain(seed) {
@@ -307,35 +330,40 @@ function buildTerrain(seed) {
         const ti = rowT + (wx & (TEX - 1));
         const nA = tA[ti], nB = tB[ti], nC = tC[ti], nD = tD[ti];
 
-        // трава
-        const lush = smoothstep(0.3, 0.7, nA);
-        // сочная «геройская» трава: насыщенная зелень с жёлтыми бликами
-        let r = P.g0[0] + (P.g1[0] - P.g0[0]) * lush, g = P.g0[1] + (P.g1[1] - P.g0[1]) * lush, b = P.g0[2] + (P.g1[2] - P.g0[2]) * lush;
-        const dry = smoothstep(0.62, 0.8, nC) * P.dryK;
-        r += (P.dry[0] - r) * dry; g += (P.dry[1] - g) * dry; b += (P.dry[2] - b) * dry;
-        const dark = smoothstep(0.35, 0.18, nC) * 0.4;
-        r *= 1 - dark * 0.35; g *= 1 - dark * 0.25; b *= 1 - dark * 0.35;
-        if (nD > 0.66) { const k = 0.78 + (1 - nD) * 0.4; r *= k; g *= k; b *= k; }
-        else if (nD < 0.3) { r *= 1.08; g *= 1.1; b *= 1.04; }
-        // пятна вытоптанной земли с тёмной каймой
-        const dv = nA * 0.55 + nC * 0.45;
-        const dirt = smoothstep(P.dirtT, P.dirtT + 0.03, dv);
-        const rim = smoothstep(P.dirtT - 0.04, P.dirtT, dv) * (1 - dirt);
-        if (rim > 0) { r *= 1 - rim * 0.35; g *= 1 - rim * 0.3; b *= 1 - rim * 0.35; }
-        if (dirt > 0) {
-          const dr = P.dirt[0] + nB * 24, dg = P.dirt[1] + nB * 20, db = P.dirt[2] + nB * 14;
-          r += (dr - r) * dirt; g += (dg - g) * dirt; b += (db - b) * dirt;
-        }
-        let grassMask = 1 - dirt;
-        if (gst) {   // трава биома: ступени тона без шума, пятна земли тоже из биома
-          const gc = GS_HEXRGB[gst.col[(wy - y0px) * PW + wx]];
-          r = gc[0]; g = gc[1]; b = gc[2]; grassMask = 1;
+        let r, g, b, grassMask;
+        if (gst) {
+          const color = GS_HEXRGB[gst.col[(wy - y0px) * PW + wx]];
+          r = color[0]; g = color[1]; b = color[2];
+          grassMask = 1;
+        } else {
+          const lush = smoothstep(0.3, 0.7, nA);
+          // сочная «геройская» трава: насыщенная зелень с жёлтыми бликами
+          r = P.g0[0] + (P.g1[0] - P.g0[0]) * lush; g = P.g0[1] + (P.g1[1] - P.g0[1]) * lush; b = P.g0[2] + (P.g1[2] - P.g0[2]) * lush;
+          const dry = smoothstep(0.62, 0.8, nC) * P.dryK;
+          r += (P.dry[0] - r) * dry; g += (P.dry[1] - g) * dry; b += (P.dry[2] - b) * dry;
+          const dark = smoothstep(0.35, 0.18, nC) * 0.4;
+          r *= 1 - dark * 0.35; g *= 1 - dark * 0.25; b *= 1 - dark * 0.35;
+          if (nD > 0.66) { const k = 0.78 + (1 - nD) * 0.4; r *= k; g *= k; b *= k; }
+          else if (nD < 0.3) { r *= 1.08; g *= 1.1; b *= 1.04; }
+          // пятна вытоптанной земли с тёмной каймой
+          const dv = nA * 0.55 + nC * 0.45;
+          const dirt = smoothstep(P.dirtT, P.dirtT + 0.03, dv);
+          const rim = smoothstep(P.dirtT - 0.04, P.dirtT, dv) * (1 - dirt);
+          if (rim > 0) { r *= 1 - rim * 0.35; g *= 1 - rim * 0.3; b *= 1 - rim * 0.35; }
+          if (dirt > 0) {
+            const dr = P.dirt[0] + nB * 24, dg = P.dirt[1] + nB * 20, db = P.dirt[2] + nB * 14;
+            r += (dr - r) * dirt; g += (dg - g) * dirt; b += (db - b) * dirt;
+          }
+          grassMask = 1 - dirt;
         }
 
         // песок / берег
         const sandW = smoothstep(0.32, 0.55, bil(fSand, c00, fx, fy) + (nC - 0.5) * 0.35);
         if (sandW > 0) {
-          const sr = P.sand[0] + (nA - 0.5) * 30, sg = P.sand[1] + (nA - 0.5) * 26, sb = P.sand[2] + (nA - 0.5) * 20;
+          // Broad seams of silt and small packed ridges share the same world
+          // coordinates as the shallow bed, even where terrain bands meet.
+          const silt = P.snow ? 0 : (nC - .5) * 15 + (nD > .67 && nC < .47 ? -8 : 0);
+          const sr = P.sand[0] + (nA - 0.5) * 30 + silt, sg = P.sand[1] + (nA - 0.5) * 26 + silt * .77, sb = P.sand[2] + (nA - 0.5) * 20 + silt * .48;
           r += (sr - r) * sandW; g += (sg - g) * sandW; b += (sb - b) * sandW;
           grassMask *= 1 - sandW;
         }
@@ -375,7 +403,7 @@ function buildTerrain(seed) {
           grassMask *= 1 - waterW;
           const depth = smoothstep(0.45, 0.95, bil(fDeep, c00, fx, fy));
           let wr = P.w0[0] + (P.w1[0] - P.w0[0]) * depth, wg = P.w0[1] + (P.w1[1] - P.w0[1]) * depth, wb = P.w0[2] + (P.w1[2] - P.w0[2]) * depth;
-          if (ocOn && oceanBakeColor(tx, ty, fx, fy, wx, wy, ocC)) { wr = ocC[0]; wg = ocC[1]; wb = ocC[2]; if (waterW > 0.995) ocPx = true; }
+          if (ocOn && oceanBakeColor(tx, ty, fx, fy, wx, wy, ocC, nC, nD)) { wr = ocC[0]; wg = ocC[1]; wb = ocC[2]; if (waterW > 0.995) ocPx = true; }
           else { const wave = (nB - 0.5) * 14 + (nD > 0.7 ? 10 : 0); wr += wave * 0.6; wg += wave; wb += wave; }
           if (iceW) {   // лёд: светлые блики и тёмные трещины
             if (Math.abs(nD - 0.5) < 0.014 || Math.abs(nC - 0.5) < 0.008) { wr *= 0.55; wg *= 0.62; wb *= 0.75; }
@@ -425,12 +453,18 @@ function buildTerrain(seed) {
     ctx.putImageData(q, 0, r0);
     yield;
   }
+  if (ocOn) {
+    ctx.save();
+    ctx.translate(0, -y0px);
+    oceanBedDetails(ctx, seed, bty0, bty1);
+    ctx.restore();
+  }
   const band = { cv, y0: y0px, h: bh };
   const ground = globalThis.FantasyPublishedGround;
   if (ground?.finishBand) yield* ground.finishBand(band);
   TERR.bands[bi] = band;
   mctx.drawImage(cv, 0, bty0 * 3, MAP_W * 3, (bty1 - bty0) * 3);
-  if (TERR.lazy) { const [w0, w1] = terrWindow(1); if (bi < w0 || bi > w1) { terrFreeBand(bi, true); return; } }   // миникарта уже нарисована — полоса вне кадра не нужна
+  if (TERR.lazy && !(typeof R !== 'undefined' && R.zoomCacheIdleAfter > performance.now())) { const [w0, w1] = terrWindow(1); if (bi < w0 || bi > w1) { terrFreeBand(bi, true); return; } }   // миникарта уже нарисована — полоса вне кадра не нужна
   for (let y = bty0; y < bty1; y++) {
     for (let x = 0; x < MAP_W; x++) drawRoadTile(x, y);
     yield;

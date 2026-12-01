@@ -246,9 +246,10 @@ function resize() {
   const dpr = screenDPR();
   // поворот телефона / смена размера окна: на месте остаётся точка в центре экрана, а не левый верхний угол
   const s = camScale(), ow = R.vw, oh = R.vh;
-  R.canvas.width = Math.round(R.canvas.clientWidth * dpr);
-  R.canvas.height = Math.round(R.canvas.clientHeight * dpr);
   R.vw = R.canvas.clientWidth; R.vh = R.canvas.clientHeight;
+  const width = Math.round(R.vw * dpr), height = Math.round(R.vh * dpr);
+  if (R.canvas.width !== width) R.canvas.width = width;
+  if (R.canvas.height !== height) R.canvas.height = height;
   if (ow && oh && R.vw && R.vh && isFinite(R.cam.x) && (ow !== R.vw || oh !== R.vh)) {
     R.cam.x += (ow - R.vw) / 2 / s;
     R.cam.y += (oh - R.vh) / 2 / s;
@@ -261,10 +262,10 @@ function viewSize() {
   return [R.canvas.clientWidth / s, R.canvas.clientHeight / s];
 }
 
-function clampCam() {
+function clampCam(width = R.canvas.clientWidth, height = R.canvas.clientHeight) {
   if (!isFinite(R.cam.x)) R.cam.x = 0;    // скрытая вкладка с нулевым холстом не должна ломать камеру
   if (!isFinite(R.cam.y)) R.cam.y = 0;
-  const [vw, vh] = viewSize();
+  const scale = camScale(), vw = width / scale, vh = height / scale;
   R.cam.x = Math.max(-TILE * 2, Math.min(MAP_W * TILE - vw + TILE * 2, R.cam.x));
   R.cam.y = Math.max(-TILE * 3, Math.min(MAP_H * TILE - vh + TILE * 2, R.cam.y));
 }
@@ -286,8 +287,13 @@ function screenToTile(sx, sy) {
   return [Math.floor(wx / TILE), Math.floor(wy / TILE)];
 }
 
-function setZoom(z, sx, sy) {
-  const [wx, wy] = screenToWorld(sx, sy);
+function setZoom(z, sx, sy, anchor = screenToWorld(sx, sy)) {
+  const [wx, wy] = anchor;
+  if (z !== R.cam.z) {
+    const now = performance.now();
+    R.zoomPending = now + 250;
+    R.zoomCacheIdleAfter = now + 900;
+  }
   R.cam.z = z;
   const s = camScale();
   R.cam.x = wx - sx / s;
@@ -548,7 +554,8 @@ function scrollByKeys(dt) {
   if (k.has('KeyD') || k.has('ArrowRight')) R.cam.x += sp;
   if (k.has('KeyW') || k.has('ArrowUp')) R.cam.y -= sp;
   if ((k.has('KeyS') && !k.has('ControlLeft')) || k.has('ArrowDown')) R.cam.y += sp;
-  clampCam();
+  // ResizeObserver keeps these dimensions aligned with the canvas backing store.
+  clampCam(R.vw, R.vh);
 }
 
 // ---------- Цикл ----------
@@ -575,10 +582,11 @@ function frame(now) {
     perfFrame(dt * 1000, performance.now() - s0);
     render();
     uiT += dt; miniT += dt;
-    if (uiT > 0.25) { updateUI(); uiT = 0; MINI.vis = MINI.canvas.offsetParent !== null && MINI.canvas.clientWidth > 0; }
+    const zooming = R.zoomPending > now;
+    if (!zooming && uiT > 0.25) { updateUI(); uiT = 0; MINI.vis = MINI.canvas.offsetParent !== null && MINI.canvas.clientWidth > 0; }
     // миникарта: спрятана (на телефоне чаще всего) — не рисуем; иначе ~15 раз в секунду и сразу, когда двигают камеру
     if (MINI.vis !== false) {
-      if (miniT > 1) { updateMinimapBase(); miniT = 0; }
+      if (!zooming && miniT > 1) { updateMinimapBase(); miniT = 0; }
       miniDT += dt;
       const camK = R.cam.x + ',' + R.cam.y + ',' + R.cam.z;
       if (miniDT > 0.066 || camK !== miniCam) { drawMinimap(); miniDT = 0; miniCam = camK; }

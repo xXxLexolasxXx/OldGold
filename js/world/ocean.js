@@ -1,6 +1,6 @@
 'use strict';
 // Живая вода (МОРЕ.md). Земля (terrain.js) запекает воду рампой тонов своего водоёма: море, озеро, река, пруд, болото —
-// глубина по расстоянию до берега, ступени тона с упорядоченным дизером, без шумов. Поверх каждый кадр:
+// глубина по расстоянию до берега, оттенки дна и цветовые пятна привязаны к миру. Поверх каждый кадр:
 //  • волны — атлас 8 кадров на вид × слой (мель / глубь) × 4 варианта, соседние кадры смешиваются по альфе;
 //  • прибой — плитка на каждое сочетание 3×3 соседей (вода/суша): накат пены, мокрый песок, галька, рябь к берегу;
 //  • днём блики солнца, в шторм барашки, в дождь круги от капель; ночью (поверх темноты) лунная дорожка и планктон;
@@ -12,15 +12,26 @@ const OC_KIND = ['', 'sea', 'lake', 'river', 'pond', 'swamp'];
 const OC_SEA = 1, OC_LAKE = 2, OC_RIVER = 3, OC_POND = 4, OC_SWAMP = 5;
 // рампы тона (от кромки к глубине), пена, блик
 const OC_PAL = {
-  sea:   { ramp: ['#6cccbe', '#3c9cb4', '#2a70a0', '#1c4a82', '#123066'], foam: '#f2faf6', foam2: '#bfe8e4', hi: '#d6f4ee', crest: '#4a9ec0', trough: '#163c70', wet: 'rgba(54,40,24,0.30)' },
-  lake:  { ramp: ['#86d2c0', '#56a6b0', '#36789a', '#22507a'], foam: '#eef6f2', foam2: '#b8dcd8', hi: '#d0eee8', crest: '#68b2bc', trough: '#1c4670', wet: 'rgba(54,40,24,0.28)' },
-  river: { ramp: ['#96dccc', '#68b6be', '#428aa6'], foam: '#f2faf8', foam2: '#c4e6e0', hi: '#e0f6f0', crest: '#82c8cc', trough: '#2e6c90', wet: 'rgba(54,40,24,0.26)' },
-  pond:  { ramp: ['#8cc4a4', '#64988a', '#456e78'], foam: '#e2eee0', foam2: '#b0ccb8', hi: '#cce4d4', crest: '#7ab09c', trough: '#36586a', wet: 'rgba(50,40,24,0.26)' },
-  swamp: { ramp: ['#9cae72', '#768a56', '#526242', '#34442e'], foam: '#c4cc96', foam2: '#9aa874', hi: '#c8d49c', crest: '#8a9c64', trough: '#2c3a28', wet: 'rgba(40,36,18,0.30)' },
+  sea:   { ramp: ['#a5b99b', '#649c92', '#407c82', '#315b74', '#243f5c'], foam: '#e0e1c4', foam2: '#acc9ba', hi: '#c7d9cb', crest: '#70a6a0', trough: '#345e71', wet: 'rgba(63,52,30,0.24)' },
+  lake:  { ramp: ['#acb798', '#779e8a', '#4c7c7c', '#315966'], foam: '#dfe0bd', foam2: '#a9c4aa', hi: '#ccdbc1', crest: '#83ab9e', trough: '#426c70', wet: 'rgba(67,53,29,0.23)' },
+  river: { ramp: ['#b9ba95', '#81a792', '#4c8281'], foam: '#e3e1bd', foam2: '#bfd0b3', hi: '#d4dec2', crest: '#94b8a6', trough: '#517b78', wet: 'rgba(67,53,29,0.22)' },
+  pond:  { ramp: ['#adb48c', '#80977c', '#526f68'], foam: '#d8d8b4', foam2: '#b2c3a4', hi: '#c3d2b1', crest: '#90a78c', trough: '#536e65', wet: 'rgba(55,48,27,0.22)' },
+  swamp: { ramp: ['#a4a579', '#818b65', '#5a6c53', '#3f5142'], foam: '#c9c9a0', foam2: '#abb18b', hi: '#bfc5a2', crest: '#929c77', trough: '#475d4c', wet: 'rgba(46,41,26,0.23)' },
 };
 const OC_RGB = {};
 for (const k in OC_PAL) OC_RGB[k] = OC_PAL[k].ramp.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
-const OC_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
+// Intermediate pigments make adjacent depth contours close in value. The
+// eight steps per pair are computed once and shared by every terrain band.
+const OC_DEPTH_COLORS = OC_KIND.map(kind => {
+  if (!kind) return [];
+  const base = OC_RGB[kind], colors = [];
+  for (let i = 0; i < base.length - 1; i++) {
+    for (let j = 0; j < 8; j++) {
+      colors.push(base[i].map((value, ch) => Math.round(value + (base[i+1][ch] - value) * j / 8)));
+    }
+  }
+  return [...colors, base[base.length-1]];
+});
 const OC_FR = 8;                     // кадров волны и прибоя
 const OC_FPS = 5;                    // кадров в секунду: петля 1,6 с
 
@@ -43,6 +54,7 @@ function oceanPrep(force) {
   if (!force && OCN.kind && ++OCN.chk % 150) return OCN.on ? OCN : null;
   const key = ocTerrKey();
   if (OCN.kind && key === OCN.key) return OCN.on ? OCN : null;
+  ocCacheFree();
   OCN.key = key;
   const W = MAP_W, H = MAP_H, N = W * H, T = World.terrain;
   const isW = i => T[i] === T_WATER;
@@ -121,8 +133,8 @@ function oceanPrep(force) {
 }
 
 // ---------- Запекание рампы в землю ----------
-// Цвет воды в точке мира: ступень рампы по глубине (ординарный дизер 4×4). out — [r,g,b]; false — не вода этого слоя
-function oceanBakeColor(tx, ty, fx, fy, wx, wy, out) {
+// A world-space bed texture breaks up contours gently and fades into deeper water.
+function oceanBakeColor(tx, ty, fx, fy, wx, wy, out, bed = .5, silt = .5) {
   const O = OCN;
   if (!O.on) return false;
   const i = ty * MAP_W + tx;
@@ -130,12 +142,40 @@ function oceanBakeColor(tx, ty, fx, fy, wx, wy, out) {
   const C = O.cdep, CW = MAP_W + 1, c00 = ty * CW + tx;
   const top = C[c00] + (C[c00 + 1] - C[c00]) * fx, bot = C[c00 + CW] + (C[c00 + CW + 1] - C[c00 + CW]) * fx;
   const d = top + (bot - top) * fy;
-  const ramp = OC_RGB[OC_KIND[k]], n = ramp.length - 1;
-  const pos = Math.max(0, Math.min(n, (d - 0.55) * (k === OC_SEA ? 0.95 : k === OC_LAKE ? 1.1 : 1.4)));
-  const i0 = Math.floor(pos), t = pos - i0;
-  const c = ramp[Math.min(n, i0 + (t > OC_BAYER[(wy & 3) * 4 + (wx & 3)] ? 1 : 0))];
+  const colors = OC_DEPTH_COLORS[k];
+  const shallow = Math.max(0, 1 - d / 3);
+  const grain = (bed - .5) * (.16 + shallow * .7) + (silt - .5) * shallow * .33;
+  const pos = (d - .43) * (k === OC_SEA ? .95 : k === OC_LAKE ? 1.1 : 1.4) + grain;
+  const c = colors[Math.max(0, Math.min(colors.length-1, Math.round(pos*8)))];
   out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
   return true;
+}
+
+// Occasional submerged gravel and waterweed, painted once in the interior
+// of shallow wet cells. Absolute world positions survive band rebuilds.
+function oceanBedDetails(c, seed, firstRow, lastRow) {
+  c.save();
+  for (let y = firstRow; y < lastRow; y++) for (let x = 0; x < MAP_W; x++) {
+    const i = y * MAP_W + x, kind = OCN.kind[i];
+    if (!kind || OCN.dep[i] !== 1) continue;
+    const h = hash(i ^ seed ^ 0x75ac) >>> 0;
+    if (h % 5) continue;
+    const px = x * TILE + 11 + ((h >>> 8) % 10);
+    const py = y * TILE + 11 + ((h >>> 13) % 10);
+    if (kind !== OC_SEA && (h & 32)) {
+      c.fillStyle = 'rgba(51,75,52,.29)';
+      c.fillRect(px,py,5,1);c.fillRect(px+1,py-2,1,2);c.fillRect(px,py-4,1,2);
+      c.fillRect(px+3,py-3,1,3);c.fillRect(px+4,py-5,1,2);
+      c.fillStyle = 'rgba(160,167,114,.45)';
+      c.fillRect(px-1,py-4,1,2);c.fillRect(px+3,py-4,1,2);
+    } else {
+      c.fillStyle = 'rgba(63,77,67,.38)';
+      c.fillRect(px,py,6,2);c.fillRect(px+1,py-1,4,1);c.fillRect(px+8,py+2,3,1);
+      c.fillStyle = 'rgba(183,179,142,.52)';
+      c.fillRect(px+1,py-1,3,1);c.fillRect(px,py,2,1);c.fillRect(px+8,py+1,2,1);
+    }
+  }
+  c.restore();
 }
 
 // Квантование полосы земли под палитру игры, кроме пикселей чистой воды (метка — альфа 254): у воды своя рампа
@@ -156,9 +196,19 @@ function ocWaveStrip(k, layer, v) {
   let cv = OCN.waves.get(key);
   if (cv) return cv;
   cv = mkCanvas(TILE * OC_FR, TILE);
-  const g = cv.getContext('2d'), P = OC_PAL[OC_KIND[k]], ramp = P.ramp;
+  const g = cv.getContext('2d', {willReadFrequently: true}), P = OC_PAL[OC_KIND[k]], ramp = P.ramp;
+  const image = g.createImageData(cv.width, cv.height), pixels = image.data;
+  const rgb = hex => [parseInt(hex.slice(1, 3), 16),parseInt(hex.slice(3, 5), 16),parseInt(hex.slice(5, 7), 16)];
+  function stripe(x, y, w, color) {
+    if (y < 0 || y >= TILE) return;
+    const end=Math.min(cv.width, x + w);
+    for (let px = Math.max(0, x); px < end; px++) {
+      const i=(y * cv.width + px) * 4;
+      pixels.set(color, i); pixels[i + 3] = 255;
+    }
+  }
   const n = layer === 2 ? 2 + (v & 1) : 1 + (v >> 1);
-  const crest = layer === 2 ? P.crest : ramp[0], trough = layer === 2 ? P.trough : ramp[Math.min(ramp.length - 1, 2)];
+  const crest = rgb(layer === 2 ? P.crest : ramp[0]), trough = rgb(layer === 2 ? P.trough : ramp[Math.min(ramp.length - 1, 2)]), high = rgb(P.hi);
   for (let f = 0; f < OC_FR; f++) {
     const a = f / OC_FR * Math.PI * 2;
     for (let j = 0; j < n; j++) {
@@ -166,14 +216,14 @@ function ocWaveStrip(k, layer, v) {
       const bx = 3 + Math.floor(ocH(v * 7 + j, k + layer) * (TILE - L - 8)), by = 3 + Math.floor((j + ocH(j, v * 3 + layer)) / n * 25);
       const x = bx + Math.round(Math.sin(a + ph) * 2), len = L + Math.round(Math.cos(a + ph) * 2);
       if (len < 2) continue;
-      g.fillStyle = crest;                                         // гребень
-      g.fillRect(f * TILE + x + 1, by, len - 2, 1);
-      g.fillRect(f * TILE + x, by + 1, len, 1);
-      g.fillStyle = trough;                                        // тень под гребнем
-      g.fillRect(f * TILE + x + 1, by + 2, len - 1, 1);
-      if (len >= 6 && j === 0) { g.fillStyle = P.hi; g.fillRect(f * TILE + x + 2, by, 2, 1); }   // искра на самом высоком гребне
+      const bend = Math.max(2, Math.floor(len * .55));
+      stripe(f * TILE + x, by + 1, bend, crest);
+      stripe(f * TILE + x + bend - 1, by, len - bend + 1, crest);
+      stripe(f * TILE + x + 1, by + 2, Math.max(1, bend - 2), trough);
+      if (len >= 6 && j === 0) stripe(f * TILE + x + 2, by, 2, high);
     }
   }
+  g.putImageData(image, 0, 0);
   OCN.waves.set(key, cv);
   return cv;
 }
@@ -283,8 +333,10 @@ const oceanStorm = () => (typeof WX !== 'undefined' ? Math.max(0, (WX.k - 0.55) 
 // на окно клеток вокруг камеры; каждый кадр — два больших блита со смешением по альфе. Окно перерисовывается при
 // смене кадра (один холст) или когда камера ушла за его край (оба). Совсем отдалённая камера (огромное окно) — по клеткам.
 const OC_WIN_STEP = 4, OC_WIN_MAXPX = 2600000;
+const OC_RETAIN_MAXPX = 6400000;
+const OC_SHORE_MAX_WAIT = 150;
 const OC_SHORE_PENDING = new Map();
-let ocShoreScheduled = false;
+let ocShoreScheduled = false, ocShoreDue = 0;
 function ocShoreReady(k, m) {
   const key = k * 4096 + m;
   const tile = OCN.shore.get(key);
@@ -292,20 +344,47 @@ function ocShoreReady(k, m) {
   OC_SHORE_PENDING.set(key, [k, m]);
   if (!ocShoreScheduled) {
     ocShoreScheduled = true;
-    setTimeout(ocWarmShore, 16);
+    ocShoreDue = performance.now() + OC_SHORE_MAX_WAIT;
+    scheduleOcWarmShore();
   }
   return null;
 }
-function ocWarmShore() {
+function scheduleOcWarmShore() {
+  const now = performance.now();
+  if (typeof R !== 'undefined' && R.zoomPending > now) {
+    setTimeout(scheduleOcWarmShore, Math.ceil(R.zoomPending - now));
+    return;
+  }
+  if (ocEco() && typeof requestIdleCallback === 'function') {
+    requestIdleCallback(ocWarmShore, {timeout: Math.max(1, Math.ceil(ocShoreDue - now))});
+  } else {
+    setTimeout(ocWarmShore, 16);
+  }
+}
+function ocWarmShore(deadline) {
+  const now = performance.now();
+  if (typeof R !== 'undefined' && R.zoomPending > now) {
+    scheduleOcWarmShore();
+    return;
+  }
+  // Keep the original deadline across short idle callbacks. A forced pass bakes one mask.
+  const forced = now >= ocShoreDue || deadline?.didTimeout;
+  if (deadline && !forced && deadline.timeRemaining() < 4) {
+    scheduleOcWarmShore();
+    return;
+  }
   const end = performance.now() + 4;
   for (const [key, [k, m]] of OC_SHORE_PENDING) {
     OC_SHORE_PENDING.delete(key);
     ocShoreStrip(k, m);
-    if (performance.now() >= end) break;
+    if (forced || performance.now() >= end) break;
   }
-  if (OCN.cache) OCN.cache.f.fill(-1);
-  if (OC_SHORE_PENDING.size) setTimeout(ocWarmShore, 16);
-  else ocShoreScheduled = false;
+  OCN.cache?.f.fill(-1);
+  OCN.overviewCache?.f.fill(-1);
+  if (OC_SHORE_PENDING.size) {
+    ocShoreDue = performance.now() + OC_SHORE_MAX_WAIT;
+    scheduleOcWarmShore();
+  } else ocShoreScheduled = false;
 }
 function ocPaintTiles(c, O, f, wx0, wy0, wx1, wy1, eco, ox, oy) {
   const W = MAP_W, kind = O.kind, dep = O.dep, m9 = O.m9;
@@ -330,13 +409,32 @@ function ocPaintTilesDirect(c, O, f, x0, y0, x1, y1, eco) {
   }
   c.globalAlpha = base;
 }
-function ocCacheCv(n, w, h) {
-  const C = OCN.cache || (OCN.cache = { cv: [null, null], key: '', f: [-1, -1] });
+function ocCacheCv(C, other, n, w, h) {
   let cv = C.cv[n];
-  if (!cv || cv.width !== w || cv.height !== h) { if (cv) { cv.width = cv.height = 0; } cv = C.cv[n] = mkCanvas(w, h); C.f[n] = -1; }
+  if (!cv || cv.width !== w || cv.height !== h) {
+    if (cv) {
+      C.pixels -= cv.width * cv.height;
+      cv.width = cv.height = 0;
+    }
+    const pixels = w * h;
+    // Drop the inactive window before allocating a backing store over the shared budget.
+    if (OCN[other] && C.pixels + pixels + OCN[other].pixels > OC_RETAIN_MAXPX) ocReleaseWindow(other);
+    cv = C.cv[n] = mkCanvas(w, h);
+    C.pixels += pixels;
+    C.f[n] = -1;
+  }
   return cv;
 }
-function ocCacheFree() { const C = OCN.cache; if (C) { for (const cv of C.cv) if (cv) cv.width = cv.height = 0; OCN.cache = null; } }
+function ocReleaseWindow(slot) {
+  const C = OCN[slot];
+  if (!C) return;
+  for (const cv of C.cv) if (cv) cv.width = cv.height = 0;
+  OCN[slot] = null;
+}
+function ocCacheFree() {
+  ocReleaseWindow('cache');
+  ocReleaseWindow('overviewCache');
+}
 
 function oceanDraw(c, x0, y0, x1, y1) {
   // An off-map camera has no water window to cache or blit.
@@ -369,8 +467,14 @@ function oceanDraw(c, x0, y0, x1, y1) {
     if (a > 0.02) { c.globalAlpha = ga * vis * a; ocPaintTilesDirect(c, O, f1, x0, y0, x1, y1, eco); }
   } else {
     const nS = far ? 4 : 2;
-    if (OCN.cache && OCN.cache.cv.length !== nS) ocCacheFree();
-    const C = OCN.cache || (OCN.cache = { cv: Array(nS).fill(null), key: '', f: Array(nS).fill(-1) });
+    const retainOverview = eco && !R.noFarCache;
+    if (!retainOverview) ocReleaseWindow('overviewCache');
+    // The camera is zoomed out even at DPR 2, where devScale() can still be 1.
+    const overview = retainOverview && R.cam?.z < 1;
+    const cache = overview ? 'overviewCache' : 'cache';
+    const other = overview ? 'cache' : 'overviewCache';
+    if (OCN[cache] && OCN[cache].cv.length !== nS) ocReleaseWindow(cache);
+    const C = OCN[cache] || (OCN[cache] = { cv: Array(nS).fill(null), key: '', f: Array(nS).fill(-1), pixels: 0 });
     const key = wx0 + ',' + wy0 + ',' + wx1 + ',' + wy1 + ',' + (eco ? 1 : 0) + ',' + O.ver + ',' + k;
     if (C.key !== key) { C.key = key; C.f.fill(-1); }
     const ox = wx0 * TILE, oy = wy0 * TILE;
@@ -381,7 +485,7 @@ function oceanDraw(c, x0, y0, x1, y1) {
       if (painted) continue;   // второй новый кадр — в следующий раз, пока смешиваем с тем, что есть
       let slot = C.f.indexOf(-1);
       if (slot < 0) slot = C.f.findIndex(v => v !== f0 && v !== f1);   // занимаем холст с ненужным кадром
-      const cv = ocCacheCv(slot, Math.round(pw * k), Math.round(ph * k)), g = cv.getContext('2d');
+      const cv = ocCacheCv(C, other, slot, Math.round(pw * k), Math.round(ph * k)), g = cv.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
       g.setTransform(k, 0, 0, k, 0, 0); g.imageSmoothingEnabled = far;
       ocPaintTiles(g, O, f, wx0, wy0, wx1, wy1, eco, ox, oy);

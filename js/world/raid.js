@@ -445,12 +445,25 @@ const RAID_SIGN = {
   shut: ['Курган · запечатан', '#c8c0b0'], rest: ['Курган · князь отдыхает', '#c8c0b0'], day: ['Вход в курган — ночью', '#e8dcb8'],
   wait: ['Вход в курган — вдвоём, герои от 3 ур.', '#e8dcb8'], omen: ['▼ Вход в курган ▼', '#bff0ff'],
 };
+const RAID_SIGN_FONT = 'bold 7px sans-serif';
+const raidSignWidthCache = new WeakMap();
+function raidSignWidths(c) {
+  let widths = raidSignWidthCache.get(c);
+  if (widths) return widths;
+  widths = {};
+  c.save();
+  c.font = RAID_SIGN_FONT;
+  for (const [state, [label]] of Object.entries(RAID_SIGN)) widths[state] = Math.ceil(c.measureText(label).width) + 8;
+  c.restore();
+  raidSignWidthCache.set(c, widths);
+  return widths;
+}
 function raidDrawSign(c, x, y, st, t) {
   const S = RAID_SIGN[st];
   if (!S) return;
   c.save();
-  c.font = 'bold 7px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-  const w = Math.ceil(c.measureText(S[0]).width) + 8, by = st === 'omen' ? Math.round(y + Math.sin(t * 3) * 1.5) : y;
+  c.font = RAID_SIGN_FONT; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  const w = raidSignWidths(c)[st], by = st === 'omen' ? Math.round(y + Math.sin(t * 3) * 1.5) : y;
   c.fillStyle = 'rgba(12,10,8,0.72)'; c.fillRect(Math.round(x - w / 2), by - 8, w, 11);
   c.fillStyle = st === 'omen' ? 'rgba(106,208,255,0.9)' : 'rgba(150,140,120,0.7)'; c.fillRect(Math.round(x - w / 2), by + 3, w, 1);
   c.fillStyle = S[1]; c.fillText(S[0], x, by);

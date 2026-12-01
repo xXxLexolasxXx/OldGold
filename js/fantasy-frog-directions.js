@@ -64,7 +64,13 @@
     return response.json();
    }),atlas.decode()]);
    if(index.size[0]!==atlas.naturalWidth||index.size[1]!==atlas.naturalHeight)throw Error('atlas geometry');
-   redraw={cells:index.cells,atlas,ember:index.ember};
+   // Decode the full atlas off the scene draw. Keep the original source
+   // rectangles and transforms, including rotated and mirrored poses.
+   let source=atlas;
+   if(typeof createImageBitmap==='function'){
+    try{source=await createImageBitmap(atlas);}catch(error){/* keep the decoded image */}
+   }
+   redraw={cells:index.cells,atlas:source,ember:index.ember};
    return true;
   }catch(error){errors.push('Frog redraw: '+error.message);return false;}
  }
@@ -147,13 +153,15 @@
   const [mx,my,rotation,override]=motion;
   const id=[keyKind,view,override||key].join('/');
   const cell=redraw?.cells[id]||redraw?.cells[base],starting=redrawStartup?.[base];
-  const code=(redraw?'atlas:':'start:')+id+':'+mx+':'+my+':'+rotation;
+  const tx=Math.round(mx*2),ty=Math.round(my*2);
+  // The raster moves in half-pixel steps. Poses with the same rounded
+  // translation already draw the same canvas, even if the clock is between ticks.
+  const code=(redraw?'atlas:':'start:')+id+':'+tx+':'+ty+':'+rotation;
   if(redrawFrames.has(code))return redrawFrames.get(code);
   const spec=NA_SPEC[kind],ax=spec.ax*2,ay=spec.ay*2;
   const [x,y,width,height,dx,dy]=cell||[0,0,starting?.[2]||1,starting?.[3]||1,starting?.[0]||0,starting?.[1]||0];
   const cs=Math.cos(rotation),sn=Math.sin(rotation);
   const pivotY=/^d/.test(phase)?ay-height*.31:ay;
-  const tx=Math.round(mx*2),ty=Math.round(my*2);
   const corners=[[dx,dy],[dx+width,dy],[dx,dy+height],[dx+width,dy+height]].map(([px,py])=>[
    ax+tx+(px-ax)*cs-(py-pivotY)*sn,
    pivotY+ty+(px-ax)*sn+(py-pivotY)*cs,

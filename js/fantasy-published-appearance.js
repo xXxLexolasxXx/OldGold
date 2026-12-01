@@ -168,17 +168,11 @@
   const c=cv.getContext('2d');
   let first=0;
   while(first<cv.height&&info.pos(first*cv.width).y<=bottom)first++;
-  if(child){
-   const original=yield pixelRequest(cv);
-   for(let i=first*cv.width*4+3;i<original.data.length;i+=4)original.data[i]=0;
-   c.putImageData(original,0,0);
-   return cv.height; // The nose is painted after cropping a child's cap.
-  }
   c.save();
   c.setTransform(1,0,0,1,0,0);
   c.clearRect(0,first,cv.width,cv.height-first);
   c.restore();
-  return first;
+  return child ? cv.height : first; // The nose is painted after cropping a child's cap.
  }
  function* drawHeadForeground(c,head,foreground,lastRow){
   // Only an existing foreground pixel can obscure the cap. A carry or
@@ -226,7 +220,7 @@
  }
 
  function skinSeed(r,g,b){return r>130&&g>75&&b>35&&g/r>.60&&g/r<.83&&b/g>.48&&b/g<.87&&r-g>38;}
- function bodyTemplate(G){const cv=mkCanvas(PW*PART,PH*PART),c=cv.getContext('2d');c.scale(PART,PART);c.imageSmoothingEnabled=false;c.translate(PFX,PFY);c.transform(1,0,G.shear,1,0,G.dip);c.drawImage(G.art.image,...G.src,Math.round(-G.dw/2),Math.round(-G.dh),Math.round(G.dw),Math.round(G.dh));const out=mkCanvas(PW*K,PH*K),o=out.getContext('2d');o.imageSmoothingEnabled=false;o.drawImage(cv,0,0,out.width,out.height);return out;}
+ function bodyTemplate(G){const cv=mkCanvas(PW*PART,PH*PART),c=cv.getContext('2d');c.scale(PART,PART);c.imageSmoothingEnabled=false;c.translate(PFX,PFY);c.transform(1,0,G.shear,1,0,G.dip);c.drawImage(G.art.image,...G.src,Math.round(-G.dw/2),Math.round(-G.dh),Math.round(G.dw),Math.round(G.dh));const out=mkCanvas(PW*K,PH*K),o=out.getContext('2d',{willReadFrequently:true});o.imageSmoothingEnabled=false;o.drawImage(cv,0,0,out.width,out.height);return out;}
  function maskInfo(q,G,view,w,h,raw){const N=w*h,M={face:new Uint8Array(N),skin:new Uint8Array(N),hair:new Uint8Array(N),beard:new Uint8Array(N),cap:new Uint8Array(N)},rows=Array.from({length:h},()=>[w,-1]);
   const pos=i=>{const y=Math.floor(i/w)/K-G.dip,x=(i%w)/K-G.shear*(y-PFY);return{x,y};};
   for(let i=0;i<N;i++){const j=i*4;if(!raw[j+3])continue;const{x,y}=pos(i),r=raw[j],g=raw[j+1],b=raw[j+2],head=y>G.capY-2&&y<G.headY+4.5&&Math.abs(x-PFX)<9,seed=skinSeed(r,g,b);if(seed&&(head||y>G.headY+4&&y<PFY-1&&Math.abs(x-PFX)>6))M.skin[i]=1;
@@ -241,12 +235,42 @@
   for(let i=0;i<N;i++){if(!raw[i*4+3]||M.face[i]||M.hair[i]||M.beard[i]||M.skin[i])continue;const{x,y}=pos(i);if(y<G.capY+3.5&&Math.abs(x-PFX)<12)M.cap[i]=1;}
   return{w,h,raw,M,pos};
  }
+ const duckDirections=['S','E','N'],duckPostures=['','forage','sit'],duckSkinCount=3;
+ const duckCanvases=new Map(),fixedForeground=new WeakMap();
+ let duckInk=null;
+ api.duckInkStats=()=>duckCanvases.size;
+ api.duckInkReady=typeof DecompressionStream==='function'&&typeof fetch==='function' ?
+  fetch('assets/fantasy/serf-duck-ink-v1.bin.gz').then(async response=>{
+   if(!response.ok||!response.body)return false;
+   const bytes=new Uint8ClampedArray(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+   const expected=PW*K*PH*K*4*duckDirections.length*duckPostures.length*GREENS.length*duckSkinCount;
+   if(bytes.length!==expected)return false;
+   duckInk=bytes;
+   return true;
+  }).catch(()=>false) : Promise.resolve(false);
+ function bakedDuckInk(q,view,pose,frame,opt){
+  if(!duckInk||q.holder.type!=='serf'||q.guild||dwarfWorkwear(q.holder)||
+     q.holder.carry||opt.gest||opt.wpn||pose!=='duck'||Number(frame)!==0)return null;
+  const direction=duckDirections.indexOf(view),posture=duckPostures.indexOf(opt.posture||'');
+  const green=GREENS.indexOf(fpaPoseCoat(q.holder,q.L));
+  if(direction<0||posture<0||green<0||q.L.skin<0||q.L.skin>=duckSkinCount)return null;
+  const index=((direction*duckPostures.length+posture)*GREENS.length+green)*duckSkinCount+q.L.skin;
+  if(duckCanvases.has(index))return duckCanvases.get(index);
+  const pixels=PW*K*PH*K*4,bytes=duckInk.subarray(index*pixels,(index+1)*pixels);
+  const cv=mkCanvas(PW*K,PH*K);
+  cv.getContext('2d',{willReadFrequently:true}).putImageData(new ImageData(bytes,cv.width,cv.height),0,0);
+  fixedForeground.set(cv,bytes);
+  duckCanvases.set(index,cv);
+  return cv;
+ }
  const emptyForeground=new Uint8ClampedArray(PW*K*PH*K*4);
  function makeParts(q,view,pose,frame,opt){
+  const baked=bakedDuckInk(q,view,pose,frame,opt);
+  if(baked)return baked;
   const externalTool=pose==='work'&&(opt.externalWorkTool||opt.sowRigBase);
   if((pose==='walk'||pose==='idle'||externalTool)&&!q.holder.carry&&!opt.gest&&!opt.wpn)return null;
-  const cv=mkCanvas(PW*PART,PH*PART),c=cv.getContext('2d');c.scale(PART,PART);foreground(c,q,view,pose,frame,opt);const out=mkCanvas(PW*K,PH*K),o=out.getContext('2d');o.imageSmoothingEnabled=false;o.drawImage(cv,0,0,out.width,out.height);return out;}
- function* colour(q,G,view,source,info,fore){const out=mkCanvas(PW*K,PH*K),c=out.getContext('2d',{willReadFrequently:true});c.drawImage(source,0,0,out.width,out.height);const im=c.getImageData(0,0,out.width,out.height),d=im.data,original=new Uint8ClampedArray(d),f=fore?(yield pixelRequest(fore)).data:emptyForeground,{M,raw,pos}=info,skin=rgb(SKINS[q.L.skin%3][0]),colours={skin,beard:rgb(q.beardTone),hair:rgb(q.hair),cap:rgb(q.cap),coat:rgb(q.coat),vest:rgb(q.O.vest||q.coat),skirt:rgb(q.O.skirt||q.coat)};
+  const cv=mkCanvas(PW*PART,PH*PART),c=cv.getContext('2d');c.scale(PART,PART);foreground(c,q,view,pose,frame,opt);const out=mkCanvas(PW*K,PH*K),o=out.getContext('2d',{willReadFrequently:true});o.imageSmoothingEnabled=false;o.drawImage(cv,0,0,out.width,out.height);return out;}
+ function* colour(q,G,view,source,info,fore){const out=mkCanvas(PW*K,PH*K),c=out.getContext('2d',{willReadFrequently:true});c.drawImage(source,0,0,out.width,out.height);const im=c.getImageData(0,0,out.width,out.height),d=im.data,original=new Uint8ClampedArray(d),f=fore?(fixedForeground.get(fore)??(yield pixelRequest(fore)).data):emptyForeground,{M,raw,pos}=info,skin=rgb(SKINS[q.L.skin%3][0]),colours={skin,beard:rgb(q.beardTone),hair:rgb(q.hair),cap:rgb(q.cap),coat:rgb(q.coat),vest:rgb(q.O.vest||q.coat),skirt:rgb(q.O.skirt||q.coat)};
   for(let i=0;i<d.length/4;i++){const j=i*4;if(!original[j+3])continue;if(f[j+3]>100){for(let k=0;k<3;k++)d[j+k]=f[j+k];continue;}if(!raw[j+3])continue;const r=raw[j],g=raw[j+1],b=raw[j+2],lum=(r+g+b)/3;if(lum<48)continue;const{x,y}=pos(i);let key=null,level=1;if(M.skin[i]||M.face[i]&&skinSeed(r,g,b)){key='skin';level=Math.max(.64,Math.min(1.15,(r+g+b)/3/190));}else if(M.beard[i]){key='beard';level=Math.max(.25,Math.min(1.15,lum/211));}else if(M.hair[i]){key='hair';level=Math.max(.3,Math.min(1.38,lum/110));}else if(M.cap[i]){key='cap';level=Math.max(.28,Math.min(1.35,Math.max(r,g,b)/(q.sex==='f'?225:135)));}else if(r<=185&&b<=110&&g>r*.83&&g>b*1.35&&y>G.capY+1){key=q.sex==='f'||q.O.vest&&view!=='N'&&Math.abs(x-PFX)<6&&y>PFY-16&&y<PFY-7?'vest':'coat';level=Math.max(.3,Math.min(1.35,g/119));}else if(q.sex==='f'&&y>PFY-13&&y<PFY-2&&r>g*1.15&&g>b*1.2){key='skirt';level=Math.max(.3,Math.min(1.3,lum/94));}if(key)for(let k=0;k<3;k++)d[j+k]=Math.max(0,Math.min(255,Math.round(colours[key][k]*level)));}
   return{cv:out,data:im,original,fore:f};
  }

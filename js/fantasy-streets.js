@@ -18,11 +18,10 @@
  api.material=material;
  api.materials=Object.fromEntries(Object.entries(materials).map(([key,[label]])=>[key,label]));
  function roadMaterial(wx,wy,dist,forced,stoneAt){
-  if(!material)return texture(wx,wy,dist,forced,stoneAt);
+  if(!material||material==='flags')return texture(wx,wy,dist,forced,stoneAt);
   const [_,seam,shade,base,light,moss]=materials[material];
   const noise=hash2(Math.floor(wx*2),Math.floor(wy*2),918),speckle=(noise%5)-2;
   const v=forced??variant(wx,wy);
-  if(material==='flags')return texture(wx,wy,dist,forced,stoneAt);
   if(material==='earth'){
    const xx=Math.floor(wx/4),yy=Math.floor(wy/3),h=hash2(xx,yy,600);
    const dx=wx-xx*4-(.8+(h&3)*.6),dy=wy-yy*3-(.5+((h>>>2)&3)*.5);
@@ -204,7 +203,7 @@
  drawRoadTile=function(x,y){const result=native.tile(x,y);if(!TERR.ready||(!World.road[idx(x,y)]&&!diagBands(x,y).length&&!roadChamfers(x,y).length))return result;const bi=Math.floor(y/TBAND),b=TERR.rb[bi];if(!b)return result;const c=b.cv.getContext('2d'),px=x*TILE,py=y*TILE-b.y0;c.save();c.beginPath();c.rect(px,py,TILE,TILE);c.clip();c.clearRect(px,py,TILE,TILE);const p=pair(x,y);c.imageSmoothingEnabled=false;c.drawImage(p[0],px-ROAD_M,py-ROAD_M);c.drawImage(p[1],px-ROAD_M,py-ROAD_M);c.restore();return result;};
  api.sample=(x,y,v)=>pair(x,y,v);api.clear=()=>cache.clear();
  // Pixel grid, seed material and edge colors are shared with the main road.
- api.paintApproach = function (points, obstacles) {
+ function* paintApproachRows(points, obstacles) {
   const widthRadius = RADIUS + EDGE;
   const [gateX,gateY]=points[0];
   const tx=Math.floor(gateX/TILE),ty=Math.floor(gateY/TILE);
@@ -249,13 +248,15 @@
    const right = Math.min(canvas.width, Math.ceil((Math.max(ax,bx) + widthRadius - x)*2));
    const bottom = Math.min(canvas.height, Math.ceil((Math.max(ay,by) + widthRadius - y)*2));
    for (let row = top; row < bottom; row++) {
-    const py = y + (row + .5)/2 - ay;
+    const py = y + (row + .5)/2 - ay, offset = row*canvas.width;
     for (let col = left; col < right; col++) {
      const px = x + (col + .5)/2 - ax;
      const t = length ? Math.max(0, Math.min(1, (px*dx + py*dy)/length)) : 0;
-     const qx = px-t*dx, qy = py-t*dy, at = row*canvas.width+col;
-     distances[at] = Math.min(distances[at], qx*qx + qy*qy);
+     const qx = px-t*dx, qy = py-t*dy, at = offset+col;
+     const distance = qx*qx + qy*qy;
+     if (distance < distances[at]) distances[at] = distance;
     }
+    if ((row & 3) === 3) yield;
    }
   }
   // Adjacent half-pixels repeatedly sample the same nine Voronoi sites.
@@ -266,20 +267,30 @@
    for (let col = firstCol; col <= lastCol; col++) sites.push(stone(col,row));
   }
   const stoneAt = (col,row) => sites[(row-firstRow)*stride+col-firstCol];
-  for (let row = 0; row < canvas.height; row++) for (let col = 0; col < canvas.width; col++) {
-   const distance = distances[row*canvas.width+col];
-   if (distance > widthRadius**2) continue;
-   const wx = x + (col + .5)/2, wy = y + (row + .5)/2;
-   // An overlapping outline must not draw a dark cap across the public road.
-   if(adjoiningRoad&&distance>RADIUS**2&&Math.abs(wx-gateX)<TILE&&Math.abs(wy-gateY)<TILE&&
-      distance2(wx,wy,adjoiningRoad)<=RADIUS**2)continue;
-   const color = distance <= RADIUS**2 ? roadMaterial(wx,wy,Math.sqrt(distance),undefined,stoneAt) : verge(wx,wy);
-   const at = (row * canvas.width + col) * 4;
-   image.data.set(color, at);
-   image.data[at+3] = 255;
+  const pixels = image.data;
+  for (let row = 0; row < canvas.height; row++) {
+   for (let col = 0; col < canvas.width; col++) {
+    const distance = distances[row*canvas.width+col];
+    if (distance > widthRadius**2) continue;
+    const wx = x + (col + .5)/2, wy = y + (row + .5)/2;
+    // An overlapping outline must not draw a dark cap across the public road.
+    if(adjoiningRoad&&distance>RADIUS**2&&Math.abs(wx-gateX)<TILE&&Math.abs(wy-gateY)<TILE&&
+       distance2(wx,wy,adjoiningRoad)<=RADIUS**2)continue;
+    const color = distance <= RADIUS**2 ? roadMaterial(wx,wy,Math.sqrt(distance),undefined,stoneAt) : verge(wx,wy);
+    const at = (row * canvas.width + col) * 4;
+    pixels[at] = color[0]; pixels[at+1] = color[1]; pixels[at+2] = color[2]; pixels[at+3] = 255;
+   }
+   if ((row & 3) === 3) yield;
   }
   context.putImageData(image, 0, 0);
   return { canvas, x, y, width, height };
+ }
+ api.paintApproachRows = paintApproachRows;
+ api.paintApproach = (points, obstacles) => {
+  const job = paintApproachRows(points, obstacles);
+  let result;
+  do { result = job.next(); } while (!result.done);
+  return result.value;
  };
 
 })();

@@ -30,6 +30,8 @@ function camScale() { return devScale() / screenDPR(); }
 function initRender(canvas) {
   R.canvas = canvas;
   R.ctx = canvas.getContext('2d');
+  fireAtlas('tiny');
+  if (typeof raidSignWidths === 'function') raidSignWidths(R.ctx);
   const r = mulberry32(4242);
   R.clouds = [];
   for (let k = 0; k < 7; k++) R.clouds.push({
@@ -726,7 +728,7 @@ function queueBuildingRaster(src, w, h, k) {
   hqIdlePending = true;
   requestIdleCallback(deadline => {
     hqIdlePending = false;
-    if (deadline.timeRemaining() < 4 || document.hidden) return;
+    if (deadline.timeRemaining() < 4 || document.hidden || R.zoomPending > performance.now()) return;
     // One high-quality resize per idle callback. A cold frame can expose
     // dozens of building canvases, including both art and shadow surfaces.
     const next = HQ_PENDING.entries().next();
@@ -1378,7 +1380,7 @@ function rowcPush(list, c, x0, y0, x1, y1) {
 // waiting for its row. Build the same row canvases incrementally at rest.
 function requestOverviewRows() {
   if (!R.cam || !R.canvas || typeof requestIdleCallback !== 'function' ||
-      typeof Fps === 'undefined' || !Fps.eco || R.noFarCache || R.cam.z < 1) return;
+      typeof Fps === 'undefined' || !Fps.eco || R.noFarCache || R.cam.z < 1 || R.zoomPending > performance.now()) return;
   rowcSyncWorld();
   if (overviewRowIdle) return;
   const k = .5 * screenDPR(), cw = Math.round(16 / k);
@@ -1405,7 +1407,7 @@ function requestOverviewRows() {
   requestIdleCallback(deadline => {
     overviewRowIdle = false;
     if (document.hidden || R.cam.z < 1 || job !== overviewRows || ROWC.world !== World.terrain ||
-        ROWC.trees !== SPR.trees || !Fps.eco || R.noFarCache) return;
+        ROWC.trees !== SPR.trees || !Fps.eco || R.noFarCache || R.zoomPending > performance.now()) return;
     const mode = typeof seaVisMode === 'function' ? seaVisMode() : 'base';
     if (window.FantasyTreesPolish && !window.FantasyTreesPolish.cache[mode]) return;
     const end = performance.now() + 2;
@@ -1561,6 +1563,7 @@ function render() {
   drawLogMark(c);
   drawTutMarks(c);
   drawOverlay(c);
+  window.FantasyDoorApproaches?.warmOverview?.();
   requestOverviewRows();
 
   R.inFrame = false;

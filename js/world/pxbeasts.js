@@ -1773,7 +1773,9 @@ function fzShroomPx(mode, p) {
   return cv;
 }
 const DS_inE2 = (x, y, cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
-function fzShroomSprite(mode, p) { return fzPxSprite('sh' + mode + p, 44, 44, 22, 40, () => fzShroomPx(mode, p)); }
+function fzShroomSprite(mode, p) {
+  return sporeBakedFrame(mode, p) || fzPxSprite('sh' + mode + p, 44, 44, 22, 40, () => fzShroomPx(mode, p));
+}
 
 // Драконы в пиксель-арте методом Полудницы (сетка ×3 мельче мирового, fzPxKit, рампы, Байер, обводка) с телом одной формой
 // без швов (DS_body выше: поля расстояний + smin, свет по общей нормали).
@@ -2163,6 +2165,37 @@ for (let k = 0; k < 12; k++) {
   PXB_SPORE['a' + k] = ['atk', Math.round(k * 5 / 11 * 4) / 4]; PXB_SPORE['r' + k] = ['atk', 2];
 }
 for (let k = 0; k < 6; k++) { PXB_SPORE['h' + k] = ['hurt', [0, 1, 0.75, 0.5, 0.25, 0][k]]; PXB_SPORE['p' + k] = ['atk', 1]; }
+// The finite native spore poses are costly to rasterise during a cold pan.
+// This atlas uses fzShroomPx itself. No fallback changes if loading fails.
+const SPORE_ATLAS_COLS = 8, SPORE_ATLAS_CELL = 132;
+const SPORE_ATLAS_CELLS = new Map();
+for (const [mode, phase] of Object.values(PXB_SPORE)) {
+  const key = mode + ':' + phase;
+  if (!SPORE_ATLAS_CELLS.has(key)) SPORE_ATLAS_CELLS.set(key, SPORE_ATLAS_CELLS.size);
+}
+let sporeFrameAtlas = null;
+const sporeFramesReady = typeof Image === 'function' && typeof document !== 'undefined' ? new Promise(resolve => {
+  const image = new Image();
+  image.onload = () => {
+    if (image.naturalWidth === SPORE_ATLAS_COLS * SPORE_ATLAS_CELL &&
+        image.naturalHeight === Math.ceil(SPORE_ATLAS_CELLS.size / SPORE_ATLAS_COLS) * SPORE_ATLAS_CELL) sporeFrameAtlas = image;
+    resolve(Boolean(sporeFrameAtlas));
+  };
+  image.onerror = () => resolve(false);
+  image.src = 'assets/fantasy/spore-native-frames-v1.png';
+}) : Promise.resolve(false);
+function sporeBakedFrame(mode, phase) {
+  const index = SPORE_ATLAS_CELLS.get(mode + ':' + phase);
+  if (!sporeFrameAtlas || index === undefined) return null;
+  const x = index % SPORE_ATLAS_COLS * SPORE_ATLAS_CELL;
+  const y = Math.floor(index / SPORE_ATLAS_COLS) * SPORE_ATLAS_CELL;
+  const sprite = fzCanvas('sh' + mode + phase, 44, 44, 22, 40, c => {
+    c.imageSmoothingEnabled = false;
+    c.drawImage(sporeFrameAtlas, x, y, SPORE_ATLAS_CELL, SPORE_ATLAS_CELL, -22, -40, 44, 44);
+  });
+  sprite.fzPx = true;
+  return sprite;
+}
 if (typeof naFrame === 'function') {
   const naOld = naFrame;
   naFrame = function (kind, fr) {

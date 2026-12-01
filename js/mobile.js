@@ -136,11 +136,7 @@ function initTouch() {
       const want = T.pinch.z * dist(a, b) / T.pinch.d;
       let best = ZOOMS[0];
       for (const z of ZOOMS) if (Math.abs(Math.log(z / want)) < Math.abs(Math.log(best / want))) best = z;
-      R.cam.z = best;
-      const s = camScale();
-      R.cam.x = T.pinch.w[0] - m[0] / s;
-      R.cam.y = T.pinch.w[1] - m[1] / s;
-      clampCam();
+      setZoom(best, m[0], m[1], T.pinch.w);
       return;
     }
     if (!T.mode || T.mode === 'pinch') return;

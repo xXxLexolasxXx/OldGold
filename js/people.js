@@ -1702,14 +1702,27 @@ function spriteQueueBuild(key, build) {
     return true;
   }
 }
-function spriteQueueIdle() {
+let spriteIdleDue = 0;
+function spriteQueueIdle(deadline) {
   spriteIdleScheduled = false;
-  if (!SPR_QUEUE.size || spriteAsyncKey !== null || R.cam.z > 1) return;
+  if (!SPR_QUEUE.size || spriteAsyncKey !== null || R.cam.z > 1) { spriteIdleDue = 0; return; }
+  const now = performance.now();
+  if (R.zoomPending > now) {
+    spriteIdleDue = R.zoomPending + 100;
+    scheduleSpriteQueueIdle();
+    return;
+  }
+  if (deadline && !deadline.didTimeout && deadline.timeRemaining() < 4 && now < spriteIdleDue) {
+    scheduleSpriteQueueIdle();
+    return;
+  }
+  spriteIdleDue = 0;
   const [key, build] = SPR_QUEUE.entries().next().value;
   if (spriteQueueBuild(key, build) && SPR_QUEUE.size) scheduleSpriteQueueIdle();
 }
 function scheduleSpriteQueueIdle() {
   if (spriteIdleScheduled || spriteAsyncKey !== null) return;
+  if (!spriteIdleDue) spriteIdleDue = performance.now() + 100;
   spriteIdleScheduled = true;
   setTimeout(() => {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(spriteQueueIdle, { timeout: 100 });
@@ -1847,32 +1860,56 @@ async function peopleStoreLoad() {
 function artStorePush(fam, key, cv, meta) {
   if (PSTORE.db && PSTORE.asaved < PSTORE.amax && cv && cv.toBlob) PSTORE.aq.push([fam + key, cv, meta]);
 }
-// раз в 3 с: до 150 новых поз и 30 кадров нечисти — в хранилище (кодирование PNG — асинхронно, кадр не держит)
+// Persist PNGs one at a time. toBlob is asynchronous, but taking a canvas
+// snapshot can flush pending GPU work before it returns.
+let peopleStoreIdle = false, peopleStoreEncoding = false, peopleStoreArtNext = true;
 function peopleStoreFlush() {
-  const db = PSTORE.db;
-  const epoch = PSTORE.epoch;
   if (PSTORE.saved >= PSTORE.max) PSTORE.q.length = 0;
   if (PSTORE.asaved >= PSTORE.amax) PSTORE.aq.length = 0;
-  if (!db || !(PSTORE.q.length || PSTORE.aq.length) || (typeof document !== 'undefined' && document.hidden)) return;
-  if (PSTORE.prefix !== pstorePrefix()) { PSTORE.q.length = 0; PSTORE.db = null; peopleStoreLoad(); return; }   // наследие сменило шапку/бороду
-  const abatch = PSTORE.aq.splice(0, 30);
-  for (const [key, cv, meta] of abatch) {
-    if (!cv.toBlob || PSTORE.asaved >= PSTORE.amax) continue;
-    cv.toBlob(blob => {
-      if (!blob || PSTORE.db !== db || PSTORE.epoch !== epoch) return;
-      try { PSTORE.db.transaction('art', 'readwrite').objectStore('art').put({ blob, meta }, PSTORE.prefix + key); PSTORE.asaved++; } catch (e) { /* место кончилось */ }
-    }, 'image/png');
-  }
-  if (PSTORE.aq.length > 300) PSTORE.aq.splice(0, PSTORE.aq.length - 300);
-  const batch = PSTORE.q.splice(0, 150);
-  for (const [key, cv] of batch) {
-    if (!cv.toBlob) continue;
-    cv.toBlob(blob => {
-      if (!blob || PSTORE.db !== db || PSTORE.epoch !== epoch) return;
-      try { PSTORE.db.transaction('people', 'readwrite').objectStore('people').put(blob, PSTORE.prefix + key); PSTORE.saved++; } catch (e) { /* место кончилось — не страшно */ }
-    }, 'image/png');
-  }
   if (PSTORE.q.length > 2000) PSTORE.q.splice(0, PSTORE.q.length - 2000);
+  if (PSTORE.aq.length > 300) PSTORE.aq.splice(0, PSTORE.aq.length - 300);
+  if (peopleStoreIdle || peopleStoreEncoding || !PSTORE.db ||
+      !(PSTORE.q.length || PSTORE.aq.length) || (typeof document !== 'undefined' && document.hidden)) return;
+  peopleStoreIdle = true;
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(peopleStoreEncode);
+  else setTimeout(peopleStoreEncode, 16);
+}
+function peopleStoreEncode(deadline) {
+  peopleStoreIdle = false;
+  // Snapshots can make the graphics pipeline flush. Keep cold zoom and
+  // repeated far-view frames ahead of nonessential PNG persistence.
+  if (R.zoomCacheIdleAfter > performance.now()) return;
+  const {db, epoch, prefix} = PSTORE;
+  if (!db || (typeof document !== 'undefined' && document.hidden) || (deadline && deadline.timeRemaining() < 6)) return;
+  if (prefix !== pstorePrefix()) {
+    PSTORE.q.length = PSTORE.aq.length = 0;
+    PSTORE.epoch++;
+    PSTORE.saved = PSTORE.asaved = 0;
+    PSTORE.db = null;
+    db.close();
+    peopleStoreLoad();
+    return;
+  }
+  const art = PSTORE.aq.length && (peopleStoreArtNext || !PSTORE.q.length);
+  const next = (art ? PSTORE.aq : PSTORE.q).shift();
+  if (!next) return;
+  peopleStoreArtNext = !art;
+  const [key, cv, meta] = next;
+  if (!cv.toBlob || !cv.width) { peopleStoreFlush(); return; }
+  peopleStoreEncoding = true;
+  try {
+    cv.toBlob(blob => {
+      peopleStoreEncoding = false;
+      if (blob && PSTORE.db === db && PSTORE.epoch === epoch && PSTORE.prefix === prefix) {
+        try {
+          const store = art ? 'art' : 'people';
+          db.transaction(store, 'readwrite').objectStore(store).put(art ? {blob, meta} : blob, prefix + key);
+          if (art) PSTORE.asaved++; else PSTORE.saved++;
+        } catch (error) { /* An unavailable cache will be composed again. */ }
+      }
+      peopleStoreFlush();
+    }, 'image/png');
+  } catch (error) { peopleStoreEncoding = false; peopleStoreFlush(); }
 }
 
 // Портрет для интерфейса: голова, уши и колпак крупно.

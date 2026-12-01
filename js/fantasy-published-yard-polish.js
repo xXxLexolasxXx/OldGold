@@ -651,6 +651,12 @@
  slapHatDraw=function(c,hat,x,y,ang,flip){hats.add(hat.cv);let dx=0,dy=0;if(slapContext){const el=slapContext.el,e=el-3.583;if(e>=0&&e<hat.tl){const f=1-e/hat.tl;dx=(A.scale-1)*hat.cx*f;dy=(A.scale-1)*hat.cy*f}else if(el>=7&&el<7.5){const q=Math.max(0,Math.min(1,(el-7)/.5)),p=q*q*(3-2*q),dir=flip?-1:1;dx=(A.scale-1)*dir*(hat.cx*p+3.5*(1-p));dy=(A.scale-1)*(hat.cy*p-17*(1-p))}}c.save();c.translate(x+dx,y+dy);c.scale(A.scale,A.scale);A.native.slapHatDraw(c,hat,0,0,ang,flip);c.restore()};
  function pupil(c,b,id,x,y,view,pose='idle',frame=0,opt={}){
   const front=view==='W'?'E':view,s=.67;
+  if(c===R.ctx&&R.inFrame){
+   const foot=half(x),anchor=half(PFX*s),width=half(PW*s);
+   const left=view==='W'?foot+anchor-width:foot-anchor;
+   const top=half(y)-half(PFY*s);
+   if(outsideWorldView(left,top,left+width,top+half(PH*s)))return;
+  }
   const sprite=folkSprite(kidFolk(b,id),front,pose,frame,opt);
   c.save();
   c.translate(half(x),half(y));

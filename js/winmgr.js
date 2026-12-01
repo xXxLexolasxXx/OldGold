@@ -441,7 +441,11 @@ function initWinMgr() {
     Promise.resolve().then(() => { queued = false; try { wmSync(); } catch (e) { /* интерфейс ещё не готов */ } });
   }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   const loop = t => {
-    if (t - WM.t > 250) { WM.t = t; try { wmSync(); } catch (e) { /* интерфейс ещё не готов */ } }
+    // The camera and the window callback share the frame's timestamp,
+    // even if rendering runs past the protection window on the wall clock.
+    const zooming = typeof Mobile !== 'undefined' && Mobile.on &&
+      typeof R !== 'undefined' && R.zoomPending > t;
+    if (!zooming && t - WM.t > 250) { WM.t = t; try { wmSync(); } catch (e) { /* интерфейс ещё не готов */ } }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

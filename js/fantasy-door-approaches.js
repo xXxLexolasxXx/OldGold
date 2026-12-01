@@ -17,27 +17,28 @@
   const cache = new WeakMap();
   const step = 4;
   function findRoute(start, goal, boxes, bounds, radius) {
-    const blocked = ([x, y]) => boxes.some(([l, t, r, b]) => {
+    const blocked = (x, y) => boxes.some(([l, t, r, b]) => {
       const dx = Math.max(l - x, 0, x - r);
       const dy = Math.max(t - y, 0, y - b);
       return dx * dx + dy * dy < radius * radius;
     });
     function clear(a, b) {
-      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2));
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 2));
       for (let i = 0; i <= n; i++) {
         const at = i / n;
-        if (blocked([a[0] + (b[0] - a[0]) * at, a[1] + (b[1] - a[1]) * at])) return false;
+        if (blocked(a[0] + dx * at, a[1] + dy * at)) return false;
       }
       return true;
     }
     if (clear(start, goal)) return [start, goal];
-    if (blocked(start) || blocked(goal)) return null;
+    if (blocked(start[0], start[1]) || blocked(goal[0], goal[1])) return null;
 
     const nodes = [start, goal];
     const grid = new Map();
     for (let y = bounds[1]; y <= bounds[3]; y += step) {
       for (let x = bounds[0]; x <= bounds[2]; x += step) {
-        if (blocked([x, y])) continue;
+        if (blocked(x, y)) continue;
         grid.set(`${x}:${y}`, nodes.length);
         nodes.push([x, y]);
       }
@@ -45,12 +46,12 @@
     const open = new Set([0]);
     const distance = new Float64Array(nodes.length).fill(Infinity);
     const previous = new Int32Array(nodes.length).fill(-1);
-    const toGoal = ([x, y]) => Math.hypot(x - goal[0], y - goal[1]);
+    const toGoal = nodes.map(([x, y]) => Math.hypot(x - goal[0], y - goal[1]));
     distance[0] = 0;
     while (open.size) {
       let current = -1, best = Infinity;
       for (const node of open) {
-        const cost = distance[node] + toGoal(nodes[node]);
+        const cost = distance[node] + toGoal[node];
         if (cost < best) { current = node; best = cost; }
       }
       if (current === 1) break;
@@ -134,12 +135,92 @@
     const route = findRoute(gate, port, northFire ? boxes : [...boxes, facade], bounds, radius + .5);
     return { gate, goal, boxes, route: route && [...route, goal] };
   }
-  function draw(context, building) {
-    if (!frontage[building.type] || building.state !== 'done' || !Number.isFinite(building.doorX) ||
-        !Number.isFinite(building.doorY) || !window.FantasyRoadArt?.paintApproach) return;
-    if (World.terrain[idx(building.doorX, building.doorY)] === T_WATER) return;
+  function canDrawApproach(building) {
+    return frontage[building.type] && building.state === 'done' &&
+      Number.isFinite(building.doorX) && Number.isFinite(building.doorY) &&
+      World.terrain[idx(building.doorX, building.doorY)] !== T_WATER;
+  }
+  function approachSprite(building) {
     const era = building.eraFx && !building.upg && Game.time - building.eraFx.t0 <= ERA_FX.dur ? building.eraFx.from : undefined;
-    const sprite = buildingSprite(building.type, building.rot || 0, building.level, era, building.hv || 0);
+    return buildingSprite(building.type, building.rot || 0, building.level, era, building.hv || 0);
+  }
+  function approachKey(building) {
+    const roadStamp = FantasyRoadArt.entranceStamp?.(building.doorX, building.doorY);
+    return [Game.seed, building.x, building.y, building.doorX, building.doorY, roadStamp].join(':');
+  }
+  function getEntry(building, sprite, deferred) {
+    const key = approachKey(building);
+    let entry = cache.get(building);
+    if (entry?.key !== key || entry.sprite !== sprite) {
+      const layout = plan(building, sprite);
+      entry = { key, sprite };
+      if (layout.route && FantasyRoadArt.paintApproachRows) {
+        entry.paint = FantasyRoadArt.paintApproachRows(layout.route, layout.boxes);
+      } else if (layout.route) entry.art = FantasyRoadArt.paintApproach(layout.route, layout.boxes);
+      cache.set(building, entry);
+    }
+    if (!deferred) while (entry.paint) paintNext(entry);
+    return entry;
+  }
+  function paintNext(entry) {
+    const result = entry.paint.next();
+    if (result.done) { entry.art = result.value; entry.paint = null; }
+  }
+
+  const noArtUntil = new WeakMap();
+  let warming = false;
+  let warmingBuilding = null;
+  let nextOverviewScan = 0;
+  function canWarmOverview() {
+    return window.FantasyRoadArt?.paintApproachRows && R.cam.z >= 1 &&
+      typeof Fps !== 'undefined' && Fps.eco && !document.hidden &&
+      !(R.zoomPending > performance.now()) &&
+      R.canvas?.clientWidth && R.canvas.clientHeight;
+  }
+  function overviewBounds() {
+    const [vw, vh] = viewSize();
+    const width = R.canvas.clientWidth * 2;
+    const height = R.canvas.clientHeight * 2;
+    // The zoom button keeps the screen center and applies the normal map clamp.
+    const x = Math.max(-2*TILE, Math.min(MAP_W*TILE - width + 2*TILE, R.cam.x + (vw-width)/2));
+    const y = Math.max(-3*TILE, Math.min(MAP_H*TILE - height + 2*TILE, R.cam.y + (vh-height)/2));
+    return {x, y, width, height};
+  }
+  function withinOverview(building, bounds) {
+    const {x, y, width, height} = bounds;
+    return (building.x + building.w)*TILE >= x - 4*TILE && building.x*TILE <= x + width + 4*TILE &&
+      (building.y + building.h)*TILE >= y - 3*TILE && building.y*TILE <= y + height + 6*TILE;
+  }
+  function warmOverview() {
+    if (warming || typeof requestIdleCallback !== 'function' || !canWarmOverview() ||
+        performance.now() < nextOverviewScan) return;
+    const terrain = World.terrain;
+    warming = true;
+    requestIdleCallback(deadline => {
+      warming = false;
+      if (deadline.timeRemaining() < 8 || World.terrain !== terrain || !canWarmOverview()) return;
+      const bounds = overviewBounds();
+      const now = performance.now();
+      const building = Game.buildings.find(b => !b.removed && !b.eraFx && (noArtUntil.get(b) || 0) <= now &&
+        withinOverview(b, bounds) && canDrawApproach(b) &&
+        (cache.get(b)?.paint || cache.get(b)?.key !== approachKey(b)));
+      if (!building) { nextOverviewScan = now + 120; return; }
+      const sprite = approachSprite(building);
+      if (!sprite._artBox) { noArtUntil.set(building, now + 1000); return; }
+      if (warmingBuilding && warmingBuilding !== building && cache.get(warmingBuilding)?.paint) {
+        cache.delete(warmingBuilding);
+      }
+      warmingBuilding = building;
+      const entry = getEntry(building, sprite, true);
+      const end = Math.min(now + 4, performance.now() + deadline.timeRemaining() - 3);
+      while (entry.paint && performance.now() < end) paintNext(entry);
+      if (!entry.paint) warmingBuilding = null;
+    });
+  }
+
+  function draw(context, building) {
+    if (!window.FantasyRoadArt?.paintApproach || !canDrawApproach(building)) return;
+    const sprite = approachSprite(building);
     if (!sprite._artBox) return;
     if (context === R.ctx && R.inFrame) {
       const {x,y,w,h,doorX,doorY} = building;
@@ -152,14 +233,7 @@
           Math.max((x+w)*TILE,(doorX+1)*TILE,left+artW)+24,
           Math.max((y+h)*TILE,(doorY+1)*TILE,top+artH)+24)) return;
     }
-    const roadStamp = FantasyRoadArt.entranceStamp?.(building.doorX,building.doorY);
-    const key = [Game.seed, building.x, building.y, building.doorX, building.doorY, roadStamp].join(':');
-    let entry = cache.get(building);
-    if (entry?.key !== key || entry.sprite !== sprite) {
-      const layout = plan(building, sprite);
-      entry = { key, sprite, art: layout.route && FantasyRoadArt.paintApproach(layout.route, layout.boxes) };
-      cache.set(building, entry);
-    }
+    const entry = getEntry(building, sprite, false);
     if (!entry.art) return;
     const { canvas, x, y, width, height } = entry.art;
     context.save();
@@ -168,5 +242,5 @@
     context.restore();
   }
 
-  window.FantasyDoorApproaches = { draw, plan, frontage };
+  window.FantasyDoorApproaches = { draw, plan, frontage, warmOverview };
 })();
