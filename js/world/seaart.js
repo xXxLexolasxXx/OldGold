@@ -419,6 +419,29 @@ function seaSprite(kind, anim, f) {
 }
 const seaFrames = (kind, anim) => (SEA_ART[kind] && SEA_ART[kind].anims[anim]) || 1;
 
+const jellyBeachAtlasUrl = typeof URL === "function" && typeof document === "object" && document.currentScript?.src
+  ? new URL("../../assets/fantasy-waterlife/jelly-beach.png", document.currentScript.src).href : null;
+let jellyBeachAtlas = null, jellyBeachReady = false;
+
+// Beach art is a pre-baked slice of the existing authored waterlife model.
+function seaBlitBeachedJelly(c, phase, px, py) {
+  if (!jellyBeachAtlas && jellyBeachAtlasUrl && typeof Image === "function") {
+    jellyBeachAtlas = new Image();
+    jellyBeachAtlas.src = jellyBeachAtlasUrl;
+    jellyBeachAtlas.decode().then(() => {
+      jellyBeachReady = jellyBeachAtlas.naturalWidth === 576 && jellyBeachAtlas.naturalHeight === 64;
+    }).catch(() => {});
+  }
+  if (!jellyBeachReady) return false;
+  const f = ((Math.floor(phase) % 12) + 12) % 12;
+  c.save();
+  c.imageSmoothingEnabled = false;
+  c.globalAlpha *= 0.85;
+  c.drawImage(jellyBeachAtlas, f * 48, 0, 48, 64, Math.round(px) - 12, Math.round(py) - 23, 24, 32);
+  c.restore();
+  return true;
+}
+
 // Нарисовать кадр в точке мира (px): face — 1 вправо / −1 влево
 function seaBlit(c, kind, anim, f, px, py, face = 1, alpha = 1) {
   const s = seaSprite(kind, anim, f);

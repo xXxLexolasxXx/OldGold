@@ -520,9 +520,12 @@ function slDraw(c, o) {
     case 'star': case 'urchin': return slIce() > 0.5 ? null : seaBlit(c, o.k, 'idle', Math.floor(o.ph * 1.5), px, py, o.face, 0.92);
     case 'shell': return seaBlit(c, o.pearl && Math.floor(o.ph * 2) % 9 === 0 ? 'pearl' : 'shell', o.pearl && Math.floor(o.ph * 2) % 9 === 0 ? 'idle' : 'idle', o.pearl ? 2 : o.v, px, py, 1);
     case 'jelly': {
+      if (o.st === 'beach' && seaBlitBeachedJelly(c, o.ph * 6, px, py + 3)) return;
       const a = o.st === 'atk' ? 'atk' : o.st === 'die' ? 'die' : 'swim';
       const f = a === 'swim' ? o.ph * 6 : o.ph * 10;
-      return seaBlit(c, 'jelly', a, f, px, py + (o.st === 'beach' ? 3 : 0), 1, o.st === 'beach' ? 0.85 : 0.75);
+      // A stranded jelly retains its shoreline anchor during its sting and drying-out death.
+      const onShore = o.st === 'beach' || (a !== 'swim' && o.dry != null);
+      return seaBlit(c, 'jelly', a, f, px, py + (onShore ? 3 : 0), 1, onShore ? 0.85 : 0.75);
     }
     case 'turtle': {
       const a = o.st === 'swim' ? 'swim' : o.st === 'lay' ? 'idle' : 'walk';
@@ -530,7 +533,8 @@ function slDraw(c, o) {
     }
     case 'hatch': return seaBlit(c, 'hatch', 'walk', Math.floor(o.ph * 12), px, py + 1, o.face);
     case 'gull': {
-      const ground = o.st === 'stand' || (o.z < 2 && o.st !== 'dive');
+      // A rising gull can already have a catch while its altitude is still zero.
+      const ground = o.st === 'stand' || (o.z < 2 && o.st !== 'dive' && o.st !== 'fly');
       if (o.z > 2) { c.fillStyle = 'rgba(10,20,30,0.18)'; c.beginPath(); c.ellipse(px, py + 2, 4, 1.4, 0, 0, 7); c.fill(); }
       const art=typeof FieldBirdArt!=='undefined' && FieldBirdArt;
       if(art){
@@ -566,7 +570,17 @@ function slDraw(c, o) {
       if (o.st === 'fly' || o.st === 'home') {
         c.fillStyle = 'rgba(10,20,30,0.18)'; c.fillRect(Math.round(px) - 4, Math.round(py) + 1, 8, 1);
         if(art && art.draw(c,'corm','fly',o,px,py-o.z,art.cycle(o.ph,8/9),o.st==='home'&&o.fish?'fish':null))return;
-        return seaBlit(c, 'corm', 'fly', o.ph * 9, px, py - o.z, o.face);
+        seaBlit(c, 'corm', 'fly', o.ph * 9, px, py - o.z, o.face);
+        if (o.st === 'home' && o.fish) {
+          // Fallback fly beak is x=17..18, y=9 at sprite anchor (11,16).
+          c.save();
+          c.translate(Math.round(px), Math.round(py - o.z));
+          if (o.face < 0) c.scale(-1, 1);
+          c.fillStyle = '#587589'; c.fillRect(7, -7, 3, 1.5);
+          c.fillStyle = '#ccd9dc'; c.fillRect(7.5, -7, 2, 0.5);
+          c.restore();
+        }
+        return;
       }
       if(art && art.draw(c,'corm','idle',o,px,py-6,0))return;
       return seaBlit(c, 'corm', 'idle', o.ph * 3, px, py - 6, o.face);

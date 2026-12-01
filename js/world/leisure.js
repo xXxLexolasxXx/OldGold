@@ -643,7 +643,10 @@ function drawOwls(c) {
       const fr = 10 + (Math.floor(o.ph * 30) % 12);   // 12 кадров взмаха
       const spr = owlSprite('fly', 0, 0, fr);
       c.save(); c.translate(x, y); if (o.face < 0) c.scale(-1, 1);
-      if (o.item) { c.save(); c.translate(0, 6); c.scale(0.4, 0.4); drawLoad(c, o.item); c.restore(); }
+      if (o.item) {
+        // Flight claws end at y=4.9; let them overlap the rim of the load.
+        c.save(); c.translate(0, 5.2); c.scale(0.4, 0.4); drawLoad(c, o.item); c.restore();
+      }
       afBlit(c, spr, -OWLF_FX, -OWLF_FY, OWLF_W, OWLF_H);
       c.restore();
       continue;

@@ -62,6 +62,14 @@ drawOwls=function(c) {
       c.save(); c.translate(x, y); if (o.face < 0) c.scale(-1, 1);
       if (o.item) { c.save(); c.translate(0, 6); c.scale(0.4, 0.4); drawLoad(c, o.item); c.restore(); }
       afBlit(c, spr, -OWLF_FX, -OWLF_FY, OWLF_W, OWLF_H);
+      if (o.item) {
+        // The flight sprite ends in tail feathers here. Paint the gripping toes
+        // above the load so it reads as held instead of hanging from the tail.
+        for (const side of [-1, 1]) {
+          naLimb(c, side * 1.55, 4.1, side * 1.28, 5.55, 0.65, '#75543b');
+          naLimb(c, side * 1.28, 5.55, side * 0.75, 5.35, 0.55, '#ba955d');
+        }
+      }
       c.restore();
       continue;
     }

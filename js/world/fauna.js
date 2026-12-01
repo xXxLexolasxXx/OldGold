@@ -219,10 +219,11 @@ const FROG_FR = {
   air:    ['......gg.gg.', '.....gwygwyg', 'dd.ggggggggg', 'dddgGGGGGGg.', '.ddggggggg..', '..d..d......'],
   land:   ['..gg...gg..', '.gwyg.gwyg.', '.ggggggggg.', 'dggGGGGGggd', 'ddggggggddd', '.ddd...ddd.'],
 };
+const FROG_TAKEOFF = 0.12, FROG_TOUCHDOWN = 0.7;
 function frogFrame(f) {
   if (f.hop > 0) {
     const k = f.hop;
-    return k < 0.12 ? 'crouch' : k < 0.3 ? 'launch' : k < 0.7 ? 'air' : k < 0.88 ? 'land' : 'crouch';
+    return k < FROG_TAKEOFF ? 'crouch' : k < 0.3 ? 'launch' : k < FROG_TOUCHDOWN ? 'air' : k < 0.88 ? 'land' : 'crouch';
   }
   const t = (f.ph + f.id) % 7;
   if (t > 5.2 && t < 6.2) return 'croak';
@@ -445,11 +446,44 @@ function frogsTick(dt) {
   }
 }
 
+const rainFrogSheet = (() => {
+  const script = typeof document === 'object' && document.currentScript?.src;
+  const rows = {sit: 0, blink: 1, croak: 2, crouch: 3, launch: 4, air: 5, land: 6};
+  const headings = new WeakMap();
+  let sheet;
+  function draw(c, frog, x, y) {
+    if (typeof URL !== 'function' || typeof script !== 'string' || !script || typeof Image !== 'function') return false;
+    if (!sheet) {
+      sheet = new Image();
+      sheet.src = new URL('../../assets/fantasy-smallfauna/rain-frog.png', script).href;
+    }
+    if (!sheet.complete || sheet.naturalWidth !== 160 || sheet.naturalHeight !== 168) return false;
+    let direction = headings.get(frog) ?? (frog.face < 0 ? 6 : 2);
+    const dx = frog.tx - frog.fx, dy = frog.ty - frog.fy;
+    if (frog.hop && Math.hypot(dx, dy) > .015) {
+      direction = (Math.round(Math.atan2(dx, dy) / (Math.PI / 4)) + 8) % 8;
+      headings.set(frog, direction);
+    }
+    const view = Math.min(direction, 8 - direction);
+    c.save();
+    c.imageSmoothingEnabled = false;
+    c.translate(Math.round(x), Math.round(y));
+    if (direction > 4) c.scale(-1, 1);
+    c.drawImage(sheet, view * 32, rows[frogFrame(frog)] * 24, 32, 24, -8, -10, 16, 12);
+    c.restore();
+    return true;
+  }
+  return {draw};
+})();
+
 function drawFrog(c, f) {
   const px = f.x * TILE, py = f.y * TILE + 3;
-  const arc = f.hop > 0.1 ? Math.sin(Math.min(1, f.hop) * Math.PI) * 9 : 0;
+  // Use the same contacts as the sprite cycle: crouch and landing stay grounded.
+  const flight = (f.hop - FROG_TAKEOFF) / (FROG_TOUCHDOWN - FROG_TAKEOFF);
+  const arc = flight > 0 && flight < 1 ? Math.sin(flight * Math.PI) * 9 : 0;
   c.fillStyle = 'rgba(10,8,4,0.28)';
   c.beginPath(); c.ellipse(px, py, 4.5 - arc * 0.2, 1.6, 0, 0, 7); c.fill();
+  if (rainFrogSheet.draw(c, f, px, py - arc + 1)) return;
   const spr = frogSprite(frogFrame(f)), w = afW(spr), h = afH(spr);
   c.imageSmoothingEnabled = false;
   c.save(); c.translate(Math.round(px), Math.round(py - h - arc + 1));

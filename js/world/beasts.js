@@ -840,8 +840,8 @@ function beDrawStorkChicks(c, s, px, py) {
       const bob = (Math.floor(Game.time * 3 + k) & 1);
       const x = px + (k - (s.chicks - 1) / 2) * 5;
       if (beBirdAtlas(c, 'stork-chick', s, x + 1.5, py - 2 - bob)) continue;
-      c.fillStyle = '#f0ece0'; c.fillRect(Math.round(px) - 6 + k * 4, Math.round(py) - 8 - bob, 3, 3);
-      c.fillStyle = '#e07050'; c.fillRect(Math.round(px) - 4 + k * 4, Math.round(py) - 7 - bob, 2, 1);
+      c.fillStyle = '#f0ece0'; c.fillRect(Math.round(x) - 1, Math.round(py) - 8 - bob, 3, 3);
+      c.fillStyle = '#e07050'; c.fillRect(Math.round(x) + 1, Math.round(py) - 7 - bob, 2, 1);
     }
   }
 }
@@ -856,7 +856,8 @@ function beDrawStork(c, s) {
   const air = s.state === 'out' || s.state === 'back';
   let py = s.y * TILE + 4;
   c.fillStyle = 'rgba(10,8,4,' + (air ? 0.16 : 0.28) + ')'; c.beginPath(); c.ellipse(px, py, 6, 2, 0, 0, 7); c.fill();
-  if (air && s.z > 1.5) {
+  // The return is already carrying a fish on the first frame above the water.
+  if (air && (s.z > 1.5 || (s.state === 'back' && s.fish))) {
     const n = beStorkNestPos(s.b);
     const near = Math.max(0, 1 - Math.hypot(s.x - n.x, s.y - n.y) / 1.5);
     if (near) {
@@ -997,7 +998,21 @@ function beDrawHeron(c, h) {
   c.fillStyle = 'rgba(10,8,4,0.28)'; c.beginPath(); c.ellipse(px, py, 4.8, 1.6, 0, 0, 7); c.fill();
   if (beBirdAtlas(c, strike ? 'heron-strike' : 'heron-idle', h, px, py, 0, h.hold)) return;
   beDraw(c, strike ? 'heronK' : 'heronS', strike ? HERON_STRIKE : HERON_S, px, py, h.face, 0, false);
-  if (h.hold) { c.fillStyle = '#cfe0ea'; c.fillRect(Math.round(px) + h.face * 7 - 2, Math.round(py) - 22, 5, 2); }
+  if (h.hold) {
+    // Native beak tips in animalpx.js. The first pixel contacts the tip;
+    // the rest of the small fish hangs down outside the bird's silhouette.
+    c.save();
+    c.translate(Math.round(px), Math.round(py));
+    if (h.face < 0) c.scale(-1, 1);
+    const gripY = strike ? -6 : -17;
+    c.fillStyle = '#cfe0ea';
+    c.fillRect(5, gripY, 2, 1);
+    c.fillRect(6, gripY + 1, 2, 2);
+    c.fillStyle = '#84a3b6';
+    c.fillRect(6, gripY + 3, 1, 1);
+    c.fillRect(7, gripY + 4, 2, 1);
+    c.restore();
+  }
 }
 
 // ---------- Стая ворон над полем ----------

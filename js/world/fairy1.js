@@ -953,14 +953,70 @@ function griffinTick(dt, F) {
   fyMove(g, g.wx, g.wy, g.tk > 0 ? 1.2 : 3.2, dt);
 }
 
+const GriffinNest = (() => {
+  const width = 29, height = 12, anchorX = 14.5, anchorY = 8;
+  let raster;
+  function draw(c, x, y) {
+    if (!raster) {
+      raster = mkCanvas(width * 2, height * 2);
+      const ctx = raster.getContext('2d');
+      function patch(color, runs) {
+        ctx.fillStyle = color;
+        for (const [left, top, length, thickness] of runs) ctx.fillRect(left, top, length, thickness);
+      }
+      patch('#38271c', [[18,0,22,2],[10,2,38,2],[5,4,49,4],[1,8,56,7],[4,15,50,3],[8,18,42,2],[15,20,28,2],[22,22,16,1]]);
+      patch('#58402a', [[12,3,14,2],[31,3,15,2],[8,6,10,3],[40,5,12,3],[3,9,11,5],[46,8,9,7],[6,14,44,3],[11,17,37,2],[18,19,24,2]]);
+      patch('#88613a', [[11,4,11,1],[35,4,10,1],[6,7,8,1],[41,7,12,1],[3,11,8,1],[8,13,9,2],[15,15,15,2],[29,16,13,2],[41,13,12,2],[12,18,11,1],[25,19,12,1],[47,10,8,1]]);
+      patch('#b68b51', [[8,8,5,1],[42,6,5,1],[4,12,5,1],[16,15,7,1],[29,17,7,1],[43,14,8,1],[48,11,5,1]]);
+      // Broken twigs cross the rim and expose lighter ends beside the hollow.
+      patch('#68482d', [[17,4,4,1],[21,5,4,1],[25,6,3,1],[33,3,4,1],[30,4,4,1],
+        [8,11,4,1],[12,12,4,1],[20,14,4,1],[24,13,5,1],[29,12,4,1],
+        [39,11,4,1],[43,10,4,1],[45,15,6,1],[12,17,4,1],[17,18,3,1]]);
+      patch('#c39b60', [[19,4,2,1],[44,7,2,1],[24,13,2,1],[9,12,2,1],[51,11,2,1]]);
+      patch('#68613b', [[11,16,5,1],[20,19,7,1],[35,18,6,1],[45,15,5,1]]);
+      // Olive moss collects on the shaded side of the woven rim.
+      patch('#414831', [[7,14,6,1],[9,15,6,1],[33,19,9,1],[45,14,6,1]]);
+      patch('#73794a', [[7,13,4,1],[10,14,3,1],[35,18,5,1],[46,13,4,1]]);
+      patch('#a5a263', [[8,13,2,1],[36,18,2,1],[47,13,2,1]]);
+      patch('#a09755', [[13,16,3,1],[36,18,3,1],[46,15,2,1]]);
+    }
+    c.save();
+    c.imageSmoothingEnabled = false;
+    c.drawImage(raster, Math.round((x-anchorX)*2)/2, Math.round((y-anchorY)*2)/2, width,height);
+    c.restore();
+  }
+  return {draw};
+})();
+
+let griffinNestTerrainDepth;
+function griffinNestDrawDepth(g) {
+  const depth = g.ny + 0.05;
+  if (typeof MOUNTS === "undefined" || !fyIsRock(g.nx, g.ny)) return depth;
+  const cached = griffinNestTerrainDepth;
+  if (cached?.mounts === MOUNTS && cached.nx === g.nx && cached.ny === g.ny) return cached.depth;
+  const px = (g.nx + 0.5) * TILE, py = (g.ny + 0.5) * TILE + 6;
+  let front = depth;
+  for (const mount of MOUNTS) {
+    const {w,h} = MT_SIZES[mount.size];
+    if (Math.abs(px - mount.x) > w / 2 + 14.5 || py + 4 < mount.y - h + 9 || py - 8 > mount.y + 9) continue;
+    // The usual mountain layer is y/TILE + .12. A nest on this rocky ledge sits just above it.
+    front = Math.max(front, mount.y / TILE + 0.13);
+  }
+  griffinNestTerrainDepth = {mounts: MOUNTS, nx: g.nx, ny: g.ny, depth: front};
+  return front;
+}
+
 function griffinDraw(list, c, F, x0, y0, x1, y1) {
   const g = F.gr;
   if (!g) return;
+  const nestDepth = griffinNestDrawDepth(g);
   if (FY_SEE(g.nx, g.ny, x0, y0, x1, y1) && g.st !== 'gone' && g.st !== 'dying') {       // сокровище в гнезде
-    list.push([g.ny + 0.05, () => { const px = (g.nx + 0.5) * TILE, py = (g.ny + 0.5) * TILE + 6; c.fillStyle = 'rgba(40,24,8,0.55)'; c.beginPath(); c.ellipse(px, py, 11, 4, 0, 0, 7); c.fill(); for (let i = 0; i < Math.min(5, g.tr); i++) { c.save(); c.translate(px - 8 + i * 4, py - 2 - (i & 1)); c.scale(0.4, 0.4); drawLoad(c, 'gold'); c.restore(); } if (Math.floor(Game.time * 2) % 3 === 0) { c.fillStyle = '#fff6b0'; c.fillRect(Math.round(px + Math.sin(Game.time) * 8), Math.round(py - 6), 1, 1); } }]);
+    list.push([nestDepth, () => { const px = (g.nx + 0.5) * TILE, py = (g.ny + 0.5) * TILE + 6; c.fillStyle = 'rgba(40,24,8,0.55)'; c.beginPath(); c.ellipse(px, py, 11, 4, 0, 0, 7); c.fill(); GriffinNest.draw(c, px, py); for (let i = 0; i < Math.min(5, g.tr); i++) { c.save(); c.translate(px - 8 + i * 4, py - 2 - (i & 1)); c.scale(0.4, 0.4); drawLoad(c, 'gold'); c.restore(); } if (Math.floor(Game.time * 2) % 3 === 0) { c.fillStyle = '#fff6b0'; c.fillRect(Math.round(px + Math.sin(Game.time) * 8), Math.round(py - 6), 1, 1); } }]);
   }
   if (g.st === 'gone' || !FY_SEE(g.x, g.y, x0, y0, x1, y1)) return;
-  list.push([g.y + 0.3, () => {
+  const nearNest = (g.perch || g.tk > 0) && Math.hypot(g.x - g.nx - 0.5, g.y - g.ny - 0.5) < 0.8;
+  const actorDepth = nearNest && g.st !== "dying" ? Math.max(g.y + 0.3, nestDepth + 0.25) : g.y + 0.3;
+  list.push([actorDepth, () => {
     const px = g.x * TILE, py = g.y * TILE + 4, air = g.z > 1;
     fyShadow(c, px, py, air ? 8 : 12, air ? 0.16 : 0.3);
     let pose, fr, al = 1;
