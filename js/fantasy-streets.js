@@ -199,8 +199,26 @@
   const output=fine.map((cv,i)=>{contexts[i].putImageData(images[i],0,0);const out=mkCanvas(S,S),c=out.getContext('2d');c.imageSmoothingEnabled=false;c.drawImage(cv,0,0,S,S);return out;});cache.set(key,output);if(cache.size>384)cache.delete(cache.keys().next().value);return output;
  }
  roadMaskCanvas=function(x,y,grow,cobbles){return pair(x,y)[cobbles?1:0];};
- // Keep native dirty regions/rver/lazy state; replace only its dithered paint.
- drawRoadTile=function(x,y){const result=native.tile(x,y);if(!TERR.ready||(!World.road[idx(x,y)]&&!diagBands(x,y).length&&!roadChamfers(x,y).length))return result;const bi=Math.floor(y/TBAND),b=TERR.rb[bi];if(!b)return result;const c=b.cv.getContext('2d'),px=x*TILE,py=y*TILE-b.y0;c.save();c.beginPath();c.rect(px,py,TILE,TILE);c.clip();c.clearRect(px,py,TILE,TILE);const p=pair(x,y);c.imageSmoothingEnabled=false;c.drawImage(p[0],px-ROAD_M,py-ROAD_M);c.drawImage(p[1],px-ROAD_M,py-ROAD_M);c.restore();return result;};
+ // The native renderer still owns road invalidation and canvas allocation.
+ function paintRoadTile(c,x,y,px,py){
+  c.save();
+  try{
+   c.beginPath();c.rect(px,py,TILE,TILE);c.clip();c.clearRect(px,py,TILE,TILE);
+   const p=pair(x,y);
+   c.imageSmoothingEnabled=false;
+   c.drawImage(p[0],px-ROAD_M,py-ROAD_M);c.drawImage(p[1],px-ROAD_M,py-ROAD_M);
+  }finally{c.restore();}
+  return true;
+ }
+ drawRoadTile=function(x,y){
+  if(native.tile.length>=3)return native.tile(x,y,(c,px,py)=>paintRoadTile(c,x,y,px,py));
+  // A previously cached terrain.js does not accept a replacement painter.
+  const result=native.tile(x,y);
+  if(!TERR.ready||(!World.road[idx(x,y)]&&!diagBands(x,y).length&&!roadChamfers(x,y).length))return result;
+  const band=TERR.rb[Math.floor(y/TBAND)];
+  if(!band)return result;
+  return paintRoadTile(band.cv.getContext('2d'),x,y,x*TILE,y*TILE-band.y0);
+ };
  api.sample=(x,y,v)=>pair(x,y,v);api.clear=()=>cache.clear();
  // Pixel grid, seed material and edge colors are shared with the main road.
  function* paintApproachRows(points, obstacles) {

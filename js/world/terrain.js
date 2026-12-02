@@ -223,17 +223,31 @@ function terrStep(budget) {
 function terrKick() {
   if (TERR.kick || typeof requestAnimationFrame !== 'function') return;
   TERR.kick = true;
+  let idleDue = 0;
   function schedule() {
-    if (TERR.lazy && typeof requestIdleCallback === 'function') requestIdleCallback(tick, {timeout: 100});
-    else requestAnimationFrame(() => tick());
+    if (!TERR.job) { TERR.kick = false; return; }
+    if (typeof requestIdleCallback === 'function') {
+      const now = performance.now();
+      if (!idleDue) idleDue = now + 100;
+      requestIdleCallback(tick, {timeout: Math.max(1, Math.ceil(idleDue - now))});
+    } else requestAnimationFrame(() => tick());
   }
   function tick(deadline) {
     if (!TERR.job) { TERR.kick = false; return; }
-    if (typeof R === 'undefined' || !(R.zoomPending > performance.now())) {
-      // On phones, a terrain slice should not take the time reserved for the
-      // next foreground frame. A timed-out slice still makes slow progress.
-      const budget = deadline ? (deadline.didTimeout ? 1 : Math.min(4, deadline.timeRemaining() - 3)) : 4;
-      if (budget > 0) terrStep(budget);
+    const now = performance.now();
+    const zoomUntil = typeof R !== 'undefined' ? R.zoomPending : 0;
+    if (zoomUntil > now) {
+      idleDue = zoomUntil + 100;
+      if (deadline && typeof setTimeout === 'function') setTimeout(schedule, Math.ceil(zoomUntil - now));
+      else schedule();
+      return;
+    }
+    // Reserve foreground time even on desktop. Short idle slots must not
+    // restart the wait; after the deadline, take just one small slice.
+    const budget = deadline ? (deadline.didTimeout || now >= idleDue ? 1 : Math.min(4, deadline.timeRemaining() - 3)) : 4;
+    if (budget > 0) {
+      idleDue = 0;
+      terrStep(budget);
     }
     schedule();
   }
@@ -466,8 +480,10 @@ function buildTerrain(seed) {
   mctx.drawImage(cv, 0, bty0 * 3, MAP_W * 3, (bty1 - bty0) * 3);
   if (TERR.lazy && !(typeof R !== 'undefined' && R.zoomCacheIdleAfter > performance.now())) { const [w0, w1] = terrWindow(1); if (bi < w0 || bi > w1) { terrFreeBand(bi, true); return; } }   // миникарта уже нарисована — полоса вне кадра не нужна
   for (let y = bty0; y < bty1; y++) {
-    for (let x = 0; x < MAP_W; x++) drawRoadTile(x, y);
-    yield;
+    for (let x = 0; x < MAP_W; x++) {
+      // Rasterising a cold road tile may take longer than scanning empty cells.
+      if (drawRoadTile(x, y) || (x & 15) === 15) yield;
+    }
   }
   };
   buildMountains(seed);
@@ -744,23 +760,27 @@ function roadMaskCanvas(x, y, grow, cobbles) {
   return b;
 }
 
-function drawRoadTile(x, y) {
-  if (!TERR.ready) return;
+function drawRoadTile(x, y, paint) {
+  if (!TERR.ready) return false;
   const px = x * TILE, py = y * TILE, bi = Math.floor(y / TBAND);
   TERR.rver = (TERR.rver | 0) + 1;   // сбрасывает кэш зимних плиток дороги (snow.js)
-  if (!TERR.bands[bi]) return;   // полоса ещё строится — её дороги нарисуются, когда она будет готова
-  const bands = diagBands(x, y), chamf = roadChamfers(x, y);
-  const has = World.road[idx(x, y)] || bands.length || chamf.length;
+  if (!TERR.bands[bi]) return false;   // полоса ещё строится — её дороги нарисуются, когда она будет готова
+  const has = World.road[idx(x, y)] || diagBands(x, y).length || roadChamfers(x, y).length;
   let rb = TERR.rb[bi];
   if (!rb) {
-    if (!has) return;
+    if (!has) return false;
     const b = TERR.bands[bi];
     rb = TERR.rb[bi] = { cv: mkCanvas(b.cv.width, b.h), y0: b.y0 };
   }
   const c = rb.cv.getContext('2d', { willReadFrequently: true }), ly = py - rb.y0;
+  if (has && paint) {
+    // The active road renderer owns this tile's clear and final pixels.
+    paint(c, px, ly);
+    return true;
+  }
   c.save(); c.translate(0, -rb.y0);   // рисуем в мировых координатах: булыжник и фаски без швов между полосами
   c.clearRect(px, py, TILE, TILE);
-  if (!has) { c.restore(); return; }
+  if (!has) { c.restore(); return false; }
   const r = mulberry32(idx(x, y) * 131 + 7);
   // бордюр из тёмного камня и сплошная мостовая; контуры сглажены (см. roadMaskCanvas): повороты и диагональные стыки скруглены
   c.save();
@@ -776,6 +796,7 @@ function drawRoadTile(x, y) {
   for (let i = 3; i < d.length; i += 4) d[i] = d[i] >= 100 ? 255 : 0;
   quantizeData(d, TILE, TILE, 8, px, py);
   c.putImageData(img, px, ly);
+  return true;
 }
 
 // Булыжная мостовая в мировых координатах — без швов между клетками.
