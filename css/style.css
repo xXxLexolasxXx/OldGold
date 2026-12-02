@@ -414,18 +414,8 @@ body.mobile .tbtn .q { font-size: 14px; top: 2px; right: 5px; }
   --wax: #b3261e; --wax-hi: #e8624f; --wax-lo: #5e100b; --ribbon: #8c2a1c; --mark: '✦';
   position: relative; box-sizing: border-box; pointer-events: auto; cursor: pointer; transform-origin: 50% 0;
   background:
-    radial-gradient(circle at 9% 78%, #1d0e05 0 2.2px, #6a3310 3px, rgba(120,60,18,0.55) 4.8px, transparent 6.5px),
-    radial-gradient(circle at 93% 24%, #1d0e05 0 1.6px, #6a3310 2.4px, rgba(120,60,18,0.5) 4px, transparent 5.5px),
-    radial-gradient(ellipse at 3% 3%, rgba(70,28,6,0.75), transparent 38%),
-    radial-gradient(ellipse at 97% 100%, rgba(70,28,6,0.8), transparent 40%),
-    radial-gradient(ellipse at 100% 0%, rgba(90,40,10,0.45), transparent 30%),
-    radial-gradient(ellipse at 0% 100%, rgba(90,40,10,0.45), transparent 30%),
-    radial-gradient(ellipse 22px 9px at 62% 30%, rgba(150,100,40,0.22), transparent),
-    radial-gradient(ellipse 30px 10px at 34% 74%, rgba(140,90,30,0.2), transparent),
-    linear-gradient(97deg, transparent 41%, rgba(120,80,30,0.16) 42%, transparent 44%),
-    linear-gradient(172deg, transparent 58%, rgba(120,80,30,0.13) 59%, transparent 61%),
-    linear-gradient(90deg, var(--ribbon) 0 100%) 0 0 / 100% 3px no-repeat,
-    radial-gradient(ellipse at 50% 45%, #f1deaa 0%, #e6cd92 60%, #cfae6c 100%);
+    linear-gradient(var(--ribbon), var(--ribbon)) 0 0 / 100% 3px no-repeat,
+    url("../assets/ui/parchment-toast.png") center / 100% 100% no-repeat #e6cd92;
   box-shadow: inset 0 0 0 4px #24110a, inset 0 0 0 5px rgba(150,70,20,0.7), inset 0 0 14px 6px rgba(80,32,8,0.78), inset 0 0 26px 8px rgba(120,70,20,0.28);
   clip-path: var(--c0);
   color: #2a1608; text-shadow: 0 0 1px rgba(255,238,190,0.55);
@@ -453,12 +443,12 @@ body.mobile .tbtn .q { font-size: 14px; top: 2px; right: 5px; }
 .toast.link:hover { filter: none; box-shadow: inset 0 0 0 4px #24110a, inset 0 0 0 5px #e4b434, inset 0 0 14px 6px rgba(80,32,8,0.78); }
 .toast:active, .ach-toast:active { transform: scale(0.98); }
 @keyframes pUnfold { 0% { opacity: 0; transform: translateY(-8px) scaleY(0.25); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
-@keyframes pBurn { 0% { clip-path: var(--c0); opacity: 1; } 100% { clip-path: var(--c1); opacity: 0; } }
+@keyframes pBurn { from { opacity: 1; } to { opacity: 0; } }
 @keyframes pChar { 0% { opacity: 0; } 100% { opacity: 0.95; } }
 @media (prefers-reduced-motion: reduce) { .toast, .ach-toast { animation-duration: 0.01s, 0.3s; } }
-.toast.v0, .ach-toast.v0 { --c0: polygon(0% 5px, 11.1% 0px, 22.2% 2.2px, 33.3% 2.4px, 44.4% 2.6px, 55.6% 3.1px, 66.7% 3.8px, 77.8% 0.2px, 88.9% 3.5px, 100% 5px, calc(100% - 1.2px) 33.3%, calc(100% - 2.8px) 66.7%, 100% calc(100% - 5px), 88.9% calc(100% - 2px), 77.8% calc(100% - 1.7px), 66.7% calc(100% - 3.9px), 55.6% calc(100% - 2.3px), 44.4% calc(100% - 1.8px), 33.3% calc(100% - 2.8px), 22.2% calc(100% - 0.6px), 11.1% calc(100% - 2.8px), 0% calc(100% - 5px), 1.7px 66.7%, 3.4px 33.3%); --c1: polygon(calc(0% + 10px) 16px, calc(11.1% + 10px) 11px, calc(22.2% + 10px) 13.2px, calc(33.3% + 10px) 13.4px, calc(44.4% + 10px) 13.6px, calc(55.6% + -10px) 14.1px, calc(66.7% + -10px) 14.8px, calc(77.8% + -10px) 11.2px, calc(88.9% + -10px) 14.5px, calc(100% + -10px) 16px, calc(100% - 17.2px) calc(33.3% + 6px), calc(100% - 18.8px) calc(66.7% + -6px), calc(100% + -10px) calc(100% - 16.0px), calc(88.9% + -10px) calc(100% - 13.0px), calc(77.8% + -10px) calc(100% - 12.7px), calc(66.7% + -10px) calc(100% - 14.9px), calc(55.6% + -10px) calc(100% - 13.3px), calc(44.4% + 10px) calc(100% - 12.8px), calc(33.3% + 10px) calc(100% - 13.8px), calc(22.2% + 10px) calc(100% - 11.6px), calc(11.1% + 10px) calc(100% - 13.8px), calc(0% + 10px) calc(100% - 16.0px), 17.7px calc(66.7% + -6px), 19.4px calc(33.3% + 6px)); }
-.toast.v1, .ach-toast.v1 { --c0: polygon(0% 5px, 11.1% 0px, 22.2% 2.7px, 33.3% 3.1px, 44.4% 3.9px, 55.6% 3.2px, 66.7% 3.3px, 77.8% 2.7px, 88.9% 0.5px, 100% 5px, calc(100% - 2.4px) 33.3%, calc(100% - 2.7px) 66.7%, 100% calc(100% - 5px), 88.9% calc(100% - 0.1px), 77.8% calc(100% - 1.6px), 66.7% calc(100% - 3.8px), 55.6% calc(100% - 0.9px), 44.4% calc(100% - 2.3px), 33.3% calc(100% - 1.9px), 22.2% calc(100% - 3.3px), 11.1% calc(100% - 1.2px), 0% calc(100% - 5px), 3.8px 66.7%, 4px 33.3%); --c1: polygon(calc(0% + 10px) 16px, calc(11.1% + 10px) 11px, calc(22.2% + 10px) 13.7px, calc(33.3% + 10px) 14.1px, calc(44.4% + 10px) 14.9px, calc(55.6% + -10px) 14.2px, calc(66.7% + -10px) 14.3px, calc(77.8% + -10px) 13.7px, calc(88.9% + -10px) 11.5px, calc(100% + -10px) 16px, calc(100% - 18.4px) calc(33.3% + 6px), calc(100% - 18.7px) calc(66.7% + -6px), calc(100% + -10px) calc(100% - 16.0px), calc(88.9% + -10px) calc(100% - 11.1px), calc(77.8% + -10px) calc(100% - 12.6px), calc(66.7% + -10px) calc(100% - 14.8px), calc(55.6% + -10px) calc(100% - 11.9px), calc(44.4% + 10px) calc(100% - 13.3px), calc(33.3% + 10px) calc(100% - 12.9px), calc(22.2% + 10px) calc(100% - 14.3px), calc(11.1% + 10px) calc(100% - 12.2px), calc(0% + 10px) calc(100% - 16.0px), 19.8px calc(66.7% + -6px), 20px calc(33.3% + 6px)); }
-.toast.v2, .ach-toast.v2 { --c0: polygon(0% 5px, 11.1% 0px, 22.2% 3.2px, 33.3% 3.9px, 44.4% 1.1px, 55.6% 3.3px, 66.7% 2.7px, 77.8% 1.2px, 88.9% 1.6px, 100% 5px, calc(100% - 3.6px) 33.3%, calc(100% - 2.5px) 66.7%, 100% calc(100% - 5px), 88.9% calc(100% - 2.2px), 77.8% calc(100% - 1.6px), 66.7% calc(100% - 3.7px), 55.6% calc(100% - 3.6px), 44.4% calc(100% - 2.8px), 33.3% calc(100% - 1.1px), 22.2% calc(100% - 2px), 11.1% calc(100% - 3.5px), 0% calc(100% - 5px), 1.8px 66.7%, 0.5px 33.3%); --c1: polygon(calc(0% + 10px) 16px, calc(11.1% + 10px) 11px, calc(22.2% + 10px) 14.2px, calc(33.3% + 10px) 14.9px, calc(44.4% + 10px) 12.1px, calc(55.6% + -10px) 14.3px, calc(66.7% + -10px) 13.7px, calc(77.8% + -10px) 12.2px, calc(88.9% + -10px) 12.6px, calc(100% + -10px) 16px, calc(100% - 19.6px) calc(33.3% + 6px), calc(100% - 18.5px) calc(66.7% + -6px), calc(100% + -10px) calc(100% - 16.0px), calc(88.9% + -10px) calc(100% - 13.2px), calc(77.8% + -10px) calc(100% - 12.6px), calc(66.7% + -10px) calc(100% - 14.7px), calc(55.6% + -10px) calc(100% - 14.6px), calc(44.4% + 10px) calc(100% - 13.8px), calc(33.3% + 10px) calc(100% - 12.1px), calc(22.2% + 10px) calc(100% - 13.0px), calc(11.1% + 10px) calc(100% - 14.5px), calc(0% + 10px) calc(100% - 16.0px), 17.8px calc(66.7% + -6px), 16.5px calc(33.3% + 6px)); }
+.toast.v0, .ach-toast.v0 { --c0: polygon(0% 5px, 11.1% 0px, 22.2% 2.2px, 33.3% 2.4px, 44.4% 2.6px, 55.6% 3.1px, 66.7% 3.8px, 77.8% 0.2px, 88.9% 3.5px, 100% 5px, calc(100% - 1.2px) 33.3%, calc(100% - 2.8px) 66.7%, 100% calc(100% - 5px), 88.9% calc(100% - 2px), 77.8% calc(100% - 1.7px), 66.7% calc(100% - 3.9px), 55.6% calc(100% - 2.3px), 44.4% calc(100% - 1.8px), 33.3% calc(100% - 2.8px), 22.2% calc(100% - 0.6px), 11.1% calc(100% - 2.8px), 0% calc(100% - 5px), 1.7px 66.7%, 3.4px 33.3%); }
+.toast.v1, .ach-toast.v1 { --c0: polygon(0% 5px, 11.1% 0px, 22.2% 2.7px, 33.3% 3.1px, 44.4% 3.9px, 55.6% 3.2px, 66.7% 3.3px, 77.8% 2.7px, 88.9% 0.5px, 100% 5px, calc(100% - 2.4px) 33.3%, calc(100% - 2.7px) 66.7%, 100% calc(100% - 5px), 88.9% calc(100% - 0.1px), 77.8% calc(100% - 1.6px), 66.7% calc(100% - 3.8px), 55.6% calc(100% - 0.9px), 44.4% calc(100% - 2.3px), 33.3% calc(100% - 1.9px), 22.2% calc(100% - 3.3px), 11.1% calc(100% - 1.2px), 0% calc(100% - 5px), 3.8px 66.7%, 4px 33.3%); }
+.toast.v2, .ach-toast.v2 { --c0: polygon(0% 5px, 11.1% 0px, 22.2% 3.2px, 33.3% 3.9px, 44.4% 1.1px, 55.6% 3.3px, 66.7% 2.7px, 77.8% 1.2px, 88.9% 1.6px, 100% 5px, calc(100% - 3.6px) 33.3%, calc(100% - 2.5px) 66.7%, 100% calc(100% - 5px), 88.9% calc(100% - 2.2px), 77.8% calc(100% - 1.6px), 66.7% calc(100% - 3.7px), 55.6% calc(100% - 3.6px), 44.4% calc(100% - 2.8px), 33.3% calc(100% - 1.1px), 22.2% calc(100% - 2px), 11.1% calc(100% - 3.5px), 0% calc(100% - 5px), 1.8px 66.7%, 0.5px 33.3%); }
 
 
 #help {
@@ -1055,3 +1045,7 @@ body.mobile #view #hero-card:not(.mini) {
 #wait-joke s { color: #9a8a68; text-decoration-thickness: 2px; }
 #wait-joke b { color: #f0cf6a; }
 #wait-joke.out { opacity: 0; }
+
+/* Keep transient parchment paint on its own small composited surface. */
+#toasts, #ach-toasts { will-change: transform; }
+.toast, .ach-toast { contain: paint; will-change: opacity, transform; }
