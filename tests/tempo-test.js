@@ -49,10 +49,12 @@ async function login(port, nick, xff) {
 }
 
 (async () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'oldgold-tempo-'));
+  const tmp = fs.realpathSync(os.tmpdir());
+  const data = fs.mkdtempSync(path.join(tmp, 'oldgold-tempo-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const ch = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], {
     env: { ...process.env, OLDGOLD_DATA: data, PORT: String(port), HOST: '127.0.0.1', OLDGOLD_CHILD: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = new Promise(resolve => ch.once('close', resolve));
   let out = ''; ch.stdout.on('data', d => out += d); ch.stderr.on('data', d => out += d);
   try {
     for (let i = 0; i < 200; i++) { try { const s = net.connect(port, '127.0.0.1'); await new Promise((r, j) => { s.on('connect', r); s.on('error', j); }); s.destroy(); break; } catch (e) { await sleep(300); } }
@@ -89,7 +91,13 @@ async function login(port, nick, xff) {
     host.c.close(); late.c.close();
     await sleep(800);
   } catch (e) { fails.push('исключение теста: ' + (e && e.stack || e)); }
-  finally { ch.kill(); }
+  finally {
+    ch.kill();
+    await closed;
+    if (path.dirname(fs.realpathSync(data)) === tmp) {
+      fs.rmSync(data, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }
   if (fails.length) console.log(out.slice(-800));
   console.log(fails.length ? `Провалено: ${fails.length}` : 'Кооп-время и приоритеты: OK');
   process.exit(fails.length ? 1 : 0);
