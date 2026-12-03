@@ -127,7 +127,6 @@ async function openGame(browser, base, size, lang, errors) {
       throw new Error('не дождались: ' + what);
     },
     click: sel => page.evaluate(s => { const b = document.querySelector(s); if (!b) throw new Error('нет ' + s); b.click(); }, sel),
-    clickText: re => page.evaluate(r => { const b = [...document.querySelectorAll('button')].find(x => x.offsetWidth && new RegExp(r).test(x.textContent)); if (b) b.click(); return !!b; }, re),
   };
   await page.goto(base + '?lang=' + lang, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts && document.fonts.ready); await settle();
@@ -146,8 +145,10 @@ async function startFree(S) {
   if (await S.page.$('#start-menu [data-sm="map-go"]')) { await S.click('#start-menu [data-sm="map-go"]'); await S.adv(1500); }
   if (await S.page.$('#start-menu [data-sm="diff:normal"]')) { await S.click('#start-menu [data-sm="diff:normal"]'); await S.adv(1500); }
   await S.adv(4000);
-  if (await S.clickText('В путь|Set off|On the road|Go')) await S.adv(2000);
-  await S.until(() => typeof Game !== 'undefined' && Game.units && Game.units.length > 0 && document.getElementById('loading').classList.contains('hidden'), 'начало игры');
+  const confirm = '#ha-editor [data-ha="ok"], #hn-ok';
+  await S.until(sel => document.querySelector(sel)?.offsetWidth > 0, 'кнопка подтверждения героя', 60000, confirm);
+  await S.click(confirm); await S.adv(2000);
+  await S.until(sel => !document.querySelector(sel)?.offsetWidth && !StartMenu.open && Game.hero && Game.units.length > 0 && document.getElementById('loading').classList.contains('hidden'), 'начало игры', 60000, confirm);
   await S.adv(5000);
 }
 

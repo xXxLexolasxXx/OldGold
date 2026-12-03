@@ -118,6 +118,7 @@ function serializeGame() {
     v: 2, sv: SAVE_REV, gv: typeof GAME_VERSION === 'undefined' ? undefined : GAME_VERSION, df: Game.diff, mw: MAP_W, mh: MAP_H, bi: MapOpt.biome || undefined, seed: Game.seed, time: Game.time, nextId: Game.nextId, speed: Game.speed,   // sv/gv — ревизия формата и версия игры в начале файла: saveRawGv читает их, не разбирая весь текст
     storeBlock: Game.storeBlock, unlocked: Object.keys(Game.unlocked), lost: Game.lostGnomes || 0, ch: serializeChests(), fy: serializeFairy1(), f2: serializeFairy(), fs: Game.faunaStat && Object.keys(Game.faunaStat).length ? Game.faunaStat : undefined, be: serializeBeasts(), sl: typeof serializeSeaLife === 'function' ? serializeSeaLife() : undefined, produced: nz(Game.produced),
     cam: { x: R.cam.x, y: R.cam.y, z: R.cam.z },
+    spireGo: Game.spireGo ? { prov: Game.spireGo.prov, t: Game.spireGo.t } : undefined,
     obj, road, dfn: defSave(),
     mined: [...ROCKMINE.mined], rockHp: [...ROCKMINE.hp],
     buildings: Game.buildings.map(b => serializeBuilding(b)),
@@ -129,6 +130,8 @@ function serializeGame() {
       dead: u.dead || undefined,   // между гибелью и обычной уборкой сохраняем также исходный индекс жителя
       type: u.type, x: u.x, y: u.y, food: u.food, look: u.look, home: u.home ? u.home.id : 0,
       homePen: u.homePen || 0, homeStable: u.homeStable || 0, smoker: u.smoker, xp: u.xp || undefined,
+      spireCamp: u.hero ? u._spireCamp : undefined,
+      spireTarget: u.hero && u.cmd && u.cmd.spire ? [u.cmd.tx, u.cmd.ty] : undefined,
       h: u.hero || undefined, tm: u.teamOf && Game.units.some(x => x.id === u.teamOf) ? Game.units.findIndex(x => x.id === u.teamOf) : undefined,   // герой и его напарник; напарник того, кого уже нет в списке, не пишется как -1 (иначе сейв после загрузки отличался)
     })),
   };
@@ -171,6 +174,9 @@ function applySave(s) {
   resetGameState();
   Game.seed = s.seed;
   Game.diff = diffKey(s.df);   // старые сохранения без сложности — «Обычный» (прежний баланс)
+  if (s.spireGo && typeof SPIRE_FOOD !== 'undefined' && Number.isInteger(s.spireGo.prov) && s.spireGo.prov >= 0 && s.spireGo.prov <= SPIRE_FOOD) {
+    Game.spireGo = { prov: s.spireGo.prov, t: Number.isFinite(s.spireGo.t) ? s.spireGo.t : s.time };
+  }
   genWorld(s.seed);
   for (const i of s.mined || []) { World.terrain[i] = T_GRASS; World.crystal[i] = 0; ROCKMINE.mined.add(i); }
   for (const [i, n] of s.rockHp || []) ROCKMINE.hp.set(i, n);
@@ -242,6 +248,11 @@ function applySave(s) {
     const home = byId.get(d.home);
     if (home) { u.home = home; if (!(home.worker && home.worker.home === home)) home.worker = u; }   // второй работник (ур.3) первого не вытесняет
     if (d.h) { u.hero = d.h; if (u.type === 'hero') { Game.hero = u; u.smoker = false; } }
+    if (u.hero && Number.isSafeInteger(d.spireCamp)) u._spireCamp = d.spireCamp;
+    if (u.hero && Game.spireGo && Array.isArray(d.spireTarget)) {
+      const [x, y] = d.spireTarget;
+      if (Number.isInteger(x) && Number.isInteger(y) && inb(x, y)) u.cmd = spireMarchOrder(x, y);
+    }
     Game.units.push(u);
     Game.unitMap.set(u.id, u);
   }
@@ -379,7 +390,12 @@ function saveGame(slot = 'manual') {
     const data = JSON.stringify(obj);
     if (slot === 'auto') saveBackup(slot);
     if (!saveStore(SAVE_KEY + slot, data)) throw new Error('нет места в хранилище браузера');
-    localStorage.setItem(SAVE_KEY + slot + '.meta', JSON.stringify({ at: Date.now(), time: Game.time, people: Game.units.length, df: Game.diff, gv: obj.gv }));
+    try {
+      localStorage.setItem(SAVE_KEY + slot + '.meta', JSON.stringify({ at: Date.now(), time: Game.time, people: Game.units.length, df: Game.diff, gv: obj.gv }));
+    } catch (e) {
+      // The world was written successfully. Rebuild the slot label from that world.
+      localStorage.removeItem(SAVE_KEY + slot + '.meta');
+    }
     return true;
   } catch (e) {
     console.warn('save failed', e);
@@ -398,10 +414,10 @@ function saveBackup(slot) {
     if (!cur) return;
     try { JSON.parse(cur); } catch (e) { return; }   // битый сейв в копию не кладём
     localStorage.setItem(SAVE_KEY + slot + '.bak', cur);
-    localStorage.setItem(SAVE_KEY + slot + '.bak.meta', localStorage.getItem(SAVE_KEY + slot + '.meta') || JSON.stringify({ at: Date.now() }));
-  } catch (e) {
-    try { localStorage.removeItem(SAVE_KEY + slot + '.bak'); localStorage.removeItem(SAVE_KEY + slot + '.bak.meta'); } catch (x) { /* ничего */ }
-  }
+    try {
+      localStorage.setItem(SAVE_KEY + slot + '.bak.meta', localStorage.getItem(SAVE_KEY + slot + '.meta') || JSON.stringify({ at: Date.now() }));
+    } catch (e) { localStorage.removeItem(SAVE_KEY + slot + '.bak.meta'); }
+  } catch (e) { /* A failed replacement leaves the previous backup intact. */ }
 }
 
 // Копия «до обновления» (slot.pre): первая загрузка сейва, записанного другой версией игры, откладывает его файл как есть.

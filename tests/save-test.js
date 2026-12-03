@@ -348,6 +348,11 @@ section = 'мир коопа';
   { const w = mk(); fs.writeFileSync(w.W, t0.slice(0, 4000)); fs.writeFileSync(w.W + '.bak', t0);
     const r = w.io.load();
     ok(r.ok && r.from === 'world.json.bak', `откат на .bak: ${JSON.stringify(r)}`);
+    const resumed = w.sim.h.run('JSON.stringify(serializeGame())');
+    w.io.write(resumed);
+    ok(fs.readFileSync(w.W + '.bak', 'utf8') === t0, 'после восстановления первый автосейв заменил рабочую .bak повреждённым миром');
+    w.io.write(resumed);
+    ok(fs.readFileSync(w.W + '.bak', 'utf8') === resumed, 'не возобновилась ротация копий после восстановления');
     ok(fs.readdirSync(w.dir).some(x => x.startsWith('world-broken-')), 'нечитаемый world.json не сохранён');
     rm(w.dir); }
   // в) оба повреждены → снимок

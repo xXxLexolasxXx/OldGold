@@ -186,7 +186,7 @@ function spireRouteState(h) {
   if (p) {
     // привал: первая клетка пути ближе SPIRE_CAMP к Малгору
     const hx = fr[0] + 0.5, hy = fr[1] - 0.8;
-    let camp = p[p.length - 1];
+    let camp = home;
     for (const c of p) if (Math.hypot(c[0] - hx, c[1] - hy) < SPIRE_CAMP) { camp = c; break; }
     Spire.path.camp = camp;
   } else Spire.path.why = Game.spireWhy || 'путь перекрыт — нажмите «Выступить», гномы попробуют прорубить тропу';
@@ -225,6 +225,9 @@ function spireShow() {
 }
 
 // поход: отряд за героем, провиант, герой идёт на привал у подножия
+function spireMarchOrder(x, y) {
+  return { kind: 'move', spire: true, x, y, tx: x, ty: y, label: 'Поход к Чёрному шпилю' };
+}
 function spireGo() {
   const F = Game.foe, h = Game.hero;
   if (!F || F.defeated) return;
@@ -245,7 +248,8 @@ function spireGo() {
   if (typeof heroAbility === 'function' && spireSquad(h) > 0) heroAbility('g_follow');
   // провиант
   if (!coop) {
-    let need = SPIRE_FOOD, got = 0;
+    let got = Game.spireGo ? Game.spireGo.prov : 0;
+    let need = h._spireCamp === F.tx * 1000 + F.ty ? 0 : SPIRE_FOOD - got;
     for (const g of ['bread', 'sausage']) for (const b of Game.buildings) {
       if (!need || !(b.isStore && b.isStore())) continue;
       const t = Math.min(need, Math.max(0, Math.floor(b.offer(g))));
@@ -255,7 +259,7 @@ function spireGo() {
     toast(got >= SPIRE_FOOD ? `Поход к Чёрному шпилю! Провиант взят (${got}). Привал — у подножия.` : `Поход к Чёрному шпилю! Провианта мало (${got}/${SPIRE_FOOD}) — привал вылечит не до конца.`);
   } else { Game.spireGo = { prov: SPIRE_FOOD, t: Game.time }; toast('Поход к Чёрному шпилю! Отряд идёт за героем.'); }
   F.known = true;
-  issueCmd(h, { kind: 'move', x: R.camp[0], y: R.camp[1], tx: R.camp[0], ty: R.camp[1], label: 'Поход к Чёрному шпилю' });
+  issueCmd(h, spireMarchOrder(...R.camp));
   logEvent('night', `${H.name} выступил в поход к Чёрному шпилю`, h.x, h.y);
 }
 
@@ -323,7 +327,7 @@ function spireCampTick() {
     spireCampTick();
   };
   const _reset = resetGameState;
-  resetGameState = function () { _reset(); Game.spireGo = null; Game.spireWhy = ''; Game.spireCv = null; Game.spireCvRev = 0; Spire.path = null; Spire.pathT = -99; Spire.rvIn = undefined; };
+  resetGameState = function () { _reset(); Game.spireGo = null; Game.spireWhy = ''; Game.spireCv = null; Game.spireCvRev = 0; Spire.path = null; Spire.pathT = -99; Spire.prep = null; Spire.rvIn = undefined; };
 }
 
 // ---------- Панель целей: чек-лист главы 6 ----------

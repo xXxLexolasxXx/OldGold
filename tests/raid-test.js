@@ -98,6 +98,21 @@ function browserSim(seed) {
   // днём курган снова закрыт, клик объясняет
   toDay(srv); L.stepN(srv, 30); sync();
   ok(J(cli, 'return Game.raid.st') !== 'omen' && !J(cli, 'return !!Game.raid.f'), 'кооп: на рассвете князь не ушёл');
+  // Сильный жрец снимает оба оберега одной способностью и получает свой титул, даже отступив к моменту победы.
+  const wards = J(srv, `const priest = coop.players.get('a'), tank = coop.players.get('b'), H = priest.hero;
+    H.clsKey = 'priest'; H.cls = GCLS.priest.name; H.level = 15; H.mastery = 3; H.rs = abResMax(H);
+    H.hp = H.maxhp; H.downT = 0; H.abCd = {}; H.abT = {};
+    const site = Game.raid.site; priest.x = tank.x = site.x; priest.y = tank.y = site.y;
+    const boss = raidStart('kurgan', site.x, site.y + 1.2), fight = Game.raid.f;
+    const other = raidMake('kost', site.x, site.y, 30);
+    Game.neutrals.push(other);
+    const cast = heroAbilityFor(priest, heroAbils(H).findIndex(a => a.k === 'turn'));
+    raidFightTick(.05, Game.raid, fight);
+    const remaining = Game.neutrals.filter(n => fight.adds.includes(n.id) && n.st !== 'die').length;
+    priest.x = boss.x + 19; neuKill(boss, tank);
+    return { cast, remaining, other: other.hp, shield: fight.sh, broken: fight.wards[H.name], title: H.titles.includes('Ломатель оберегов') };`);
+  ok(wards.cast && !wards.remaining && wards.other === 30 && !wards.shield && wards.broken === 2 && wards.title,
+    'Изгнание жреца, костяной щит и титул за два оберега: ' + JSON.stringify(wards));
   for (const e of srv.errors) ok(false, 'сервер: ' + e);
   for (const e of cli.errors) ok(false, 'клиент: ' + e);
 }

@@ -43,6 +43,12 @@ for (const seed of SEEDS) {
   const food0 = J('return spireFoodStock()');
   J('spireGo(); return 1;');
   ok(J('return !!Game.spireGo && !!Game.hero.cmd') && food0 - J('return spireFoodStock()') === 10, `сид ${seed}: поход не начался или провиант не взят`);
+  J('spireGo(); return 1;');
+  ok(food0 - J('return spireFoodStock()') === 10, `сид ${seed}: повторный приказ дважды списал провиант`);
+  const atFoot = J(`const foot = spireNearWalk(...spireFront(Game.foe)); Spire.pathT = -99;
+    const route = spireRouteState({ x: foot[0] + .5, y: foot[1] + .5 }); Spire.pathT = -99;
+    return route.ok && !route.len && route.camp && route.camp[0] === foot[0] && route.camp[1] === foot[1];`);
+  ok(atFoot, `сид ${seed}: герой уже у подножия, но приказ не находит место привала`);
   let camp = false, won = false, phases = new Set(), t = 0, gmax = 0, midSave = null;
   const tiers = J('const T = Game.foe.tiers; return T ? { n: T.n, tw: T.towers.length } : null');
   ok(tiers && tiers.n >= 3 && tiers.tw >= 4, `сид ${seed}: ярусы шпиля не поднялись ${JSON.stringify(tiers)}`);
@@ -89,6 +95,30 @@ for (const seed of SEEDS) {
   ok(!sim.errors.length, `сид ${seed}: исключения: ` + sim.errors.slice(0, 3).join(' | '));
   const inv = S.checkInvariants(sim, 'шпиль'); for (const p of inv.problems) ok(false, `сид ${seed}: ` + p);
   console.log(`сид ${seed}: ярусов ${tiers && tiers.n}, стражей ${gmax}, тропа ${carve.carved} кл., привал ${camp}, фазы ${[...phases]}, победа ${won} за ${t} с`);
+}
+
+// Прерванный поход продолжает идти с тем же запасом. Уже полученный привал после загрузки не лечит повторно.
+{
+  const sim = S.newSim(11);
+  S.stepN(sim, 30);
+  const state = JSON.parse(sim.h.run(`JSON.stringify((() => {
+    const stock = () => Game.buildings.filter(b => b.isStore()).reduce((n, b) => n + b.stock.bread + b.stock.sausage, 0);
+    const reload = () => applySave(JSON.parse(JSON.stringify(serializeGame())));
+    Game.buildings.find(b => b.isStore()).stock.bread = 50;
+    spireGo();
+    const packed = Game.spireGo.prov, remaining = stock(), target = [Game.hero.cmd.tx, Game.hero.cmd.ty];
+    reload();
+    const cmd = Game.hero.cmd, resumed = cmd && cmd.spire && cmd.tx === target[0] && cmd.ty === target[1];
+    const same = Game.spireGo && Game.spireGo.prov === packed && stock() === remaining;
+    spireGo();
+    const chargedOnce = stock() === remaining;
+    const h = Game.hero, foot = spireNearWalk(...spireFront(Game.foe));
+    h.x = foot[0] + .5; h.y = foot[1] + .5; heroStopUnit(h); spireCampTick();
+    const rested = h._spireCamp;
+    h.hero.hp = 5; reload(); spireCampTick();
+    return { resumed: !!resumed, same: !!same, chargedOnce, once: rested != null && Game.hero._spireCamp === rested && Game.hero.hero.hp === 5 && !Game.hero.cmd };
+  })())`));
+  ok(state.resumed && state.same && state.chargedOnce && state.once, 'сохранение похода и привала: ' + JSON.stringify(state));
 }
 
 // ---------- Этап 2: Фонарщик, пленные, сделки с Малгором (js/world/ascent.js) ----------

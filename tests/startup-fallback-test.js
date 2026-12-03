@@ -73,7 +73,7 @@ test('Touch PWA defaults to silent and respects saved music preferences', () => 
 });
 
 const origin = 'https://oldgold.example';
-function fetchThroughWorker({ status, entries = {}, pathname = '/index.html', mode = 'navigate', method = 'GET' }) {
+function fetchThroughWorker({ status, entries = {}, pathname = '/index.html', mode = 'navigate', method = 'GET', cacheUnavailable = false, headers }) {
   const writes = [], reads = [];
   let fetchHandler, result;
   load('sw.js', {
@@ -81,9 +81,9 @@ function fetchThroughWorker({ status, entries = {}, pathname = '/index.html', mo
     location: { origin }, URL, Response, AbortController, setTimeout, clearTimeout,
     fetch: async () => {
       if (status === undefined) throw new TypeError('Offline');
-      return new Response('network', { status });
+      return new Response('network', { status, headers });
     },
-    caches: { open: async () => ({
+    caches: { open: async () => cacheUnavailable ? Promise.reject(new Error('storage unavailable')) : ({
       put: async (request, response) => writes.push(response.status),
       match: async request => {
         const key = typeof request === 'string' ? request : new URL(request.url).pathname;
@@ -94,6 +94,7 @@ function fetchThroughWorker({ status, entries = {}, pathname = '/index.html', mo
   });
   fetchHandler({
     request: { url: origin + pathname, method, mode },
+    waitUntil() {},
     respondWith: response => { result = response; },
   });
   return { result, writes, reads };
@@ -123,6 +124,45 @@ test('Service worker keeps network success, client errors and co-op requests on 
     assert.deepEqual(writes, status === 200 ? [200] : []);
     assert.deepEqual(reads, []);
   }
-  for (const pathname of ['/e', '/coop-info', '/coop']) assert.equal(fetchThroughWorker({ pathname }).result, undefined);
+  for (const pathname of ['/e', '/coop-info', '/coop', '/stats', '/runs/board']) assert.equal(fetchThroughWorker({ pathname }).result, undefined);
   assert.equal(fetchThroughWorker({ method: 'POST' }).result, undefined);
+});
+
+test('network startup survives unavailable cache storage and respects no-store', async () => {
+  const online = fetchThroughWorker({status: 200, cacheUnavailable: true});
+  assert.equal(await (await online.result).text(), 'network');
+  const privateData = fetchThroughWorker({status: 200, headers: {'cache-control':'no-store'}});
+  assert.equal(await (await privateData.result).text(), 'network');
+  assert.deepEqual(privateData.writes, []);
+});
+
+test('install includes all local entry scripts and activates only after the shell succeeds', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  for (const missing of [null, 'js/main.js']) {
+    let install, pending, activated = false;
+    const core = new Set(), extras = new Set();
+    const cache = {
+      addAll: async requests => {
+        for (const r of requests) core.add(r.url);
+        if (core.has(missing)) throw Error('missing script');
+      },
+      put: async key => core.add(key),
+      add: async r => extras.add(r.url),
+    };
+    load('sw.js', {
+      self: { addEventListener(type, cb) { if (type === 'install') install = cb; }, skipWaiting() { activated = true; } },
+      caches: {open: async () => cache},
+      fetch: async url => new Response(url === 'index.html' ? html : '[]'),
+      Request: class { constructor(url) { this.url = url; } },
+    });
+    install({waitUntil(p) { pending = p; }});
+    if (missing) await assert.rejects(pending);
+    else await pending;
+    assert.equal(activated, !missing);
+    assert.ok(core.has('assets/fantasy/roster-v4/frog-troll-artwork.js'));
+    if (!missing) {
+      assert.ok(core.has('index.html') && core.has('./'));
+      assert.ok(extras.has('assets/fantasy/roster-v4/native-keys/goblin-v10.png'));
+    }
+  }
 });

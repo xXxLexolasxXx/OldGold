@@ -15,13 +15,13 @@ const CPU = +arg('cpu', 0), PRIVATE = arg('private', '0') === '1', NOFILTER = ar
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' };
 function serve() {
-  return new Promise(res => {
+  return new Promise((res, reject) => {
     const s = http.createServer((q, r) => {
       let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
       const f = path.join(ROOT, p);
       if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end('no'); }
       r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r);
-    }).listen(0, '127.0.0.1', () => res(s));
+    }).once('error', reject).listen(0, '127.0.0.1', () => res(s));
   });
 }
 
@@ -54,10 +54,15 @@ async function launch() {
 }
 
 async function runProfile(browser, base, p) {
-  const res = { profile: p.name, engine: ENGINE, cpu: CPU || p.cpu, private: PRIVATE, steps: {}, errors: [], warns: [], failedReq: [] };
   const ctxOpts = { viewport: p.viewport, deviceScaleFactor: p.dpr, hasTouch: p.mobile };
   if (ENGINE !== 'firefox') ctxOpts.isMobile = p.mobile;
   const ctx = await browser.newContext(ctxOpts);
+  try { return await inspectProfile(ctx, base, p); }
+  finally { await ctx.close(); }
+}
+
+async function inspectProfile(ctx, base, p) {
+  const res = { profile: p.name, engine: ENGINE, cpu: CPU || p.cpu, private: PRIVATE, steps: {}, errors: [], warns: [], failedReq: [] };
   if (PRIVATE) await ctx.addInitScript(() => {   // как приватный режим Safari: хранилище бросает при записи
     const boom = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
     Storage.prototype.setItem = boom;
@@ -103,11 +108,13 @@ async function runProfile(browser, base, p) {
     return { buildings: await page.evaluate(() => Game.buildings.length), units: await page.evaluate(() => Game.units.length) };
   });
   await step('hero-name', async () => {
-    const vis = await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetWidth && !x.id.startsWith('sm-')); return !!i; });
-    if (vis) { await shot('3b-hero'); await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetWidth && /В путь/.test(x.textContent)); if (b) b.click(); }); await page.waitForTimeout(1200); }
-    // подсказки обучения могут перекрыть экран — закрываем тапом по «Понятно/Дальше/Пропустить», если есть
-    await page.waitForTimeout(500);
-    await shot('4-game'); return { dialog: vis };
+    const confirm = page.locator('#ha-editor [data-ha="ok"], #hn-ok').first();
+    await confirm.waitFor({ state: 'visible' });
+    await shot('3b-hero');
+    await confirm.click();
+    await confirm.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !StartMenu.open && document.querySelector('#loading').classList.contains('hidden') && Game.hero && Game.units.length > 0);
+    await shot('4-game'); return { dialog: true };
   });
   await step('game-fps', async () => {
     const t = stats(await page.evaluate(`(${sampler})(${QUICK ? 4000 : 8000})`));
@@ -129,9 +136,11 @@ async function runProfile(browser, base, p) {
       await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       for (let i = 1; i <= 8; i++) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - i * 10, y: y - i * 5 }] });
       await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    } else { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x - 80, y - 40, { steps: 6 }); await page.mouse.up(); }
+    } else { await page.mouse.move(x, y); await page.mouse.down({ button: 'right' }); await page.mouse.move(x - 80, y - 40, { steps: 6 }); await page.mouse.up({ button: 'right' }); }
     await page.waitForTimeout(300);
-    return { cam0: c0, cam1: await cam() };
+    const c1 = await cam();
+    if (c1.x === c0.x && c1.y === c0.y) throw Error('Камера не сдвинулась после перетаскивания карты');
+    return { cam0: c0, cam1: c1 };
   });
   await step('audio', async () => {
     await page.mouse.click(10, 10); await page.waitForTimeout(800);
@@ -174,24 +183,28 @@ async function runProfile(browser, base, p) {
     return { samples: out, fps: stats(await page.evaluate(`(${sampler})(3000)`)) };
   });
   res.errors = [...new Set(res.errors)].slice(0, 12); res.warns = [...new Set(res.warns)].slice(0, 5); res.failedReq = [...new Set(res.failedReq)].slice(0, 8);
-  await ctx.close();
   return res;
 }
 
 (async () => {
   const srv = await serve(); const base = `http://127.0.0.1:${srv.address().port}/`;
-  const browser = await launch();
   const all = [];
-  for (const p of PROFILES) {
-    if (ONLY && !p.name.includes(ONLY)) continue;
-    process.stderr.write(`>> ${ENGINE} ${p.name}\n`);
-    try { const r = await runProfile(browser, base, p); all.push(r); console.log(JSON.stringify(r)); } catch (e) { all.push({ profile: p.name, fatal: String(e.message), errors: ['pageerror: профиль упал: ' + String(e.message)] }); console.log(JSON.stringify({ profile: p.name, fatal: String(e.message) })); }
+  let browser;
+  try {
+    browser = await launch();
+    for (const p of PROFILES) {
+      if (ONLY && !p.name.includes(ONLY)) continue;
+      process.stderr.write(`>> ${ENGINE} ${p.name}\n`);
+      try { const r = await runProfile(browser, base, p); all.push(r); console.log(JSON.stringify(r)); } catch (e) { all.push({ profile: p.name, fatal: String(e.message), errors: ['pageerror: профиль упал: ' + String(e.message)] }); console.log(JSON.stringify({ profile: p.name, fatal: String(e.message) })); }
+    }
+    fs.writeFileSync(path.join(OUT, `results-${ENGINE}${PRIVATE ? '-priv' : ''}.json`), JSON.stringify(all, null, 1));
+  } finally {
+    try { if (browser) await browser.close(); }
+    finally { await new Promise(resolve => srv.close(resolve)); }
   }
-  fs.writeFileSync(path.join(OUT, `results-${ENGINE}${PRIVATE ? '-priv' : ''}.json`), JSON.stringify(all, null, 1));
-  await browser.close(); srv.close();
   // --strict 1 (CI): код выхода 1, если профиль упал, на странице было исключение (pageerror) или не прошёл ключевой шаг
   if (arg('strict', '0') === '1') {
-    const KEY = ['load', 'new-game', 'save-load'];
+    const KEY = ['load', 'new-game', 'hero-name', 'tap-and-drag', 'save-load'];
     const why = r => [...(r.errors || []).filter(e => e.startsWith('pageerror')),
       ...KEY.filter(k => r.steps && r.steps[k] && !r.steps[k].ok).map(k => `шаг ${k}: ${r.steps[k].err}`)];
     const bad = all.length ? all.filter(r => why(r).length) : [{ profile: '(ни одного профиля)', errors: ['pageerror: не запустился'] }];

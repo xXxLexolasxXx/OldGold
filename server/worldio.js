@@ -19,6 +19,7 @@ function createWorldIO({ host, dir, file, log = () => {} }) {
   const base = path.basename(WORLD, '.json');
   const run = code => host.run(code);
   let lastSnap = 0;
+  let previousWorld = WORLD;
 
   const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
   const snaps = () => fs.readdirSync(dir).filter(f => f.startsWith(base + '-snap-') && f.endsWith('.json')).sort().reverse().map(f => path.join(dir, f));
@@ -46,6 +47,7 @@ function createWorldIO({ host, dir, file, log = () => {} }) {
   // { ok, from, migratedFrom, fatal } — fatal: 'newer', если мир записан более новой игрой (сервер откатили назад):
   // такой мир нельзя ни читать, ни затирать, пусть хозяин решает
   function load() {
+    previousWorld = null;
     const out = { ok: false, from: null, migratedFrom: null, fatal: null, tried: [] };
     for (const f of candidates()) {
       if (!fs.existsSync(f)) continue;
@@ -54,6 +56,7 @@ function createWorldIO({ host, dir, file, log = () => {} }) {
       const gv = gvOf(text), now = current();
       const err = apply(text);
       if (!err) {
+        previousWorld = f;
         out.ok = true; out.from = path.basename(f);
         // копия «до обновления»: файл записан другой версией игры — откладываем его как есть, пока новая версия его не перезаписала
         // (apply файл не меняет, так что копия остаётся точной и после успешной загрузки)
@@ -78,8 +81,13 @@ function createWorldIO({ host, dir, file, log = () => {} }) {
   function write(text) {
     const tmp = WORLD + '.tmp';
     fs.writeFileSync(tmp, text);
-    if (fs.existsSync(WORLD)) fs.copyFileSync(WORLD, WORLD + '.bak');
+    const backup = WORLD + '.bak';
+    if (previousWorld && previousWorld !== backup && fs.existsSync(previousWorld)) {
+      fs.copyFileSync(previousWorld, backup + '.tmp');
+      fs.renameSync(backup + '.tmp', backup);
+    }
     fs.renameSync(tmp, WORLD);
+    previousWorld = WORLD;
     const t = Date.now();
     if (t - lastSnap >= SNAP_EVERY) {
       lastSnap = t;

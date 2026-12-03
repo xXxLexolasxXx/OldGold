@@ -68,6 +68,8 @@ function raidMake(k, x, y, mhp) {
 }
 
 function raidBoss() { const F = Game.raid && Game.raid.f; return F ? Game.neutrals.find(N => N.id === F.nid) || null : null; }
+const raidMember = (F, N) => !!N.raid && (N.id === F.nid || F.adds.includes(N.id));
+const raidWards = F => Game.neutrals.filter(N => N.k === 'kost' && N.st !== 'die' && raidMember(F, N));
 
 function raidPhase(N, F, ph) {
   if (F.ph === ph) return;
@@ -85,7 +87,7 @@ function raidEnd(why) {
   const S = Game.raid, F = S && S.f;
   if (!F) return;
   const K = RAID_KINDS[F.k];
-  for (let i = Game.neutrals.length - 1; i >= 0; i--) { const N = Game.neutrals[i]; if (N.raid) Game.neutrals.splice(i, 1); }
+  for (let i = Game.neutrals.length - 1; i >= 0; i--) { if (raidMember(F, Game.neutrals[i])) Game.neutrals.splice(i, 1); }
   S.f = null;
   if (why === 'dawn') { rdSay(`Рассвет: ${K.name} уходит в ${K.lair || 'логово'}. Ещё вернётся`); logEvent('animal', `${K.name} ушёл на рассвете`, S.site ? S.site.x : undefined, S.site ? S.site.y : undefined); }
 }
@@ -96,7 +98,7 @@ function raidVictory(N) {
   const blade = best(F.dmg), shield = best(F.taken), breaker = best(F.wards);
   // награда — всем, кто бился (даже если сейчас лежит) или стоит рядом
   const all = rdServer() ? [...coop.players.values()] : Game.hero ? [Game.hero] : [];
-  const hs = all.filter(h => !h.dead && h.hero && (Math.hypot(h.x - N.x, h.y - N.y) <= 16 || F.dmg[h.hero.name] || F.taken[h.hero.name]));
+  const hs = all.filter(h => !h.dead && h.hero && (Math.hypot(h.x - N.x, h.y - N.y) <= 16 || F.dmg[h.hero.name] || F.taken[h.hero.name] || F.wards[h.hero.name]));
   for (const h of hs) {
     const H = h.hero, nm = H.name, ts = [K.title];
     if (nm === blade) ts.push('Клинок отряда');
@@ -120,7 +122,7 @@ function raidVictory(N) {
   rdSay(`${K.name} повержен! ${blade ? `Клинок отряда — ${blade}. ` : ''}${shield ? `Щит отряда — ${shield}. ` : ''}Добыча — на земле у кургана`);
   logEvent('animal', `${K.name} повержен${hs.length ? ': ' + hs.map(h => h.hero.name).join(', ') : ''}`, N.x, N.y);
   if (K.win) K.win(N, F);
-  for (let i = Game.neutrals.length - 1; i >= 0; i--) { const M = Game.neutrals[i]; if (M.raid && M !== N && M.st !== 'die') { M.st = 'die'; M.dt = 0; M.hp = 0; } }
+  for (let i = Game.neutrals.length - 1; i >= 0; i--) { const M = Game.neutrals[i]; if (raidMember(F, M) && M !== N && M.st !== 'die') { M.st = 'die'; M.dt = 0; M.hp = 0; } }
   S.f = null;
   if (typeof festivalStart === 'function' && !Game.festWish) Game.festWish = true;   // утром — праздник победы (festival.js)
 }
@@ -197,7 +199,7 @@ function raidFightTick(dt, S, F) {
   if (!N) { S.f = null; return; }
   if (N.st === 'die') return;
   N.prov = Game.time;
-  for (const M of Game.neutrals) if (M.raid) M.prov = Game.time;
+  for (const M of Game.neutrals) if (raidMember(F, M)) M.prov = Game.time;
   const r = N.hp / N.mhp;
   const want = r > 0.66 ? 1 : r > 0.33 ? 2 : 3;
   if (want > F.ph) raidPhase(N, F, want);
@@ -244,13 +246,13 @@ const KURGAN = {
     F.nextAdd = Game.time + 8; F.nextMark = Game.time + 6;
   },
   tick(N, F, dt) {
-    const wards = Game.neutrals.filter(M => M.k === 'kost' && M.st !== 'die');
+    const wards = raidWards(F);
     F.sh = wards.length && F.ph === 1 ? 1 : 0;
     // жрец: «Изгнание нежити» рядом с оберегом ломает его сразу
     for (const h of raidHeroes(N.x, N.y, 16)) {
       if (!h.abbu || h.abbu.k !== 'turn' || Game.time - h.abbu.s > 0.6 || h._rdTurn === h.abbu.s) continue;
       h._rdTurn = h.abbu.s;
-      for (const W of wards) if (Math.hypot(W.x - h.x, W.y - h.y) < 6.5) { F.wards[rdKey(h)] = (F.wards[rdKey(h)] || 0) + 1; neuHit(W, h, W.hp + 1); }
+      for (const W of wards) if (W.st !== 'die' && Math.hypot(W.x - h.x, W.y - h.y) < 6.5) neuKill(W, h);
     }
     // фаза I: скелеты из земли
     if (F.ph === 1 && Game.time >= F.nextAdd && typeof skelRise === 'function') {
@@ -296,15 +298,13 @@ raidRegister('kurgan', KURGAN);
   const _hit = neuHit;
   neuHit = function (N, u, dmg) {
     const F = Game.raid && Game.raid.f;
-    if (!N || !N.raid || !F) return _hit(N, u, dmg);
+    if (!N || !F || !raidMember(F, N)) return _hit(N, u, dmg);
     const key = rdKey(u), C = typeof GCLS !== 'undefined' && GCLS[unitCls(u)];
     if (N.k === 'kost') {
       if (C && C.shot) dmg *= 2;
-      const was = N.hp, ox = N.x, oy = N.y;
+      const ox = N.x, oy = N.y;
       _hit(N, u, dmg);
       N.x = ox; N.y = oy;                                   // оберег врыт в землю — от ударов не отъезжает
-      if (was > 0 && N.hp <= 0 && key) F.wards[key] = (F.wards[key] || 0) + 1;
-      if (N.hp <= 0 && !Game.neutrals.some(M => M.k === 'kost' && M.st !== 'die' && M !== N)) rdSay('Обереги разбиты — щит князя пал!');
       return;
     }
     if (F.sh) { dmg *= 0.25; if (Math.random() < 0.3) floater(N.x, N.y - 3.8, 'Щит оберегов!', '#9ae0ff'); }
@@ -316,12 +316,22 @@ raidRegister('kurgan', KURGAN);
   const _kill = neuKill;
   neuKill = function (N, killer) {
     if (N.raid && N.k !== 'kost' && Game.raid && Game.raid.f && Game.raid.f.nid === N.id) { _kill(N, killer); raidVictory(N); return; }
+    const F = Game.raid && Game.raid.f;
+    const wardFight = N.k === 'kost' && N.st !== 'die' && F && raidMember(F, N);
     _kill(N, killer);
+    if (wardFight) {
+      const key = rdKey(killer);
+      if (key) F.wards[key] = (F.wards[key] || 0) + 1;
+      if (!raidWards(F).length) {
+        F.sh = 0;
+        rdSay('Обереги разбиты — щит князя пал!');
+      }
+    }
   };
   const _ns = neuStrike;
   neuStrike = function (N, tg) {
     const F = Game.raid && Game.raid.f;
-    if (!N.raid || !F) return _ns(N, tg);
+    if (!F || !raidMember(F, N)) return _ns(N, tg);
     const was = tg.hero ? tg.hero.hp : 0;
     _ns(N, tg);
     if (tg.hero) {

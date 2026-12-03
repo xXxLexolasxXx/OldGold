@@ -19,6 +19,26 @@ function profLoad() {
 function profSave() { try { localStorage.setItem(PROF_KEY, JSON.stringify(Prof)); } catch (e) { /* нет доступа к хранилищу */ } }
 function profCur() { if (!Prof) profLoad(); return Prof.list[Prof.cur]; }
 function slotKey(n, id = Prof.cur) { return `${id}_${n}`; }
+function profNextId() {
+  const used = new Set(Object.keys(Prof.list));
+  // Older versions could leave recovery slots behind after deleting a profile.
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const m = /^feod\.save\.(p\d+)_\d+(?:\.|$)/.exec(localStorage.key(i));
+      if (m) used.add(m[1]);
+    }
+  } catch (e) { /* storage may be unavailable in private mode */ }
+  let i = 1;
+  while (used.has('p' + i)) i++;
+  return 'p' + i;
+}
+
+function profDeleteSlot(key) {
+  for (const suffix of ['', '.bak', '.pre', '.broken']) {
+    localStorage.removeItem(SAVE_KEY + key + suffix);
+    localStorage.removeItem(SAVE_KEY + key + suffix + '.meta');
+  }
+}
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- Ачивки ----------
@@ -199,7 +219,8 @@ function profClose() { document.getElementById('prof-win').classList.add('hidden
 
 function slotLine(label, key, opts) {
   const m = saveAvailableMeta(key);
-  const info = m ? `${new Date(m.at).toLocaleString(I18N.locale())} · ${Math.floor(m.time / 60)} мин · ${m.people} жит.` : 'пусто';
+  const date = m?.at ? new Date(m.at).toLocaleString(I18N.locale()) + ' · ' : '';
+  const info = m ? `${date}${Math.floor(m.time / 60)} мин · ${m.people} жит.` : 'пусто';
   return `<div class="prof-slot${m ? '' : ' empty'}"><div class="ps-t"><b>${label}</b><small>${info}</small></div>` +
     `<div class="ps-b">${opts.save ? `<button data-pa="save" data-k="${key}">Сохранить</button>` : ''}` +
     `<button data-pa="load" data-k="${key}"${m ? '' : ' disabled'}>Загрузить</button>` +
@@ -268,29 +289,30 @@ function profAction(a, k) {
   if (a.startsWith('lg-') && typeof lgAction === 'function') { profMsg = lgAction(a, k); return profRefresh(); }
   if (a === 'save') {
     if (typeof StartMenu !== 'undefined' && StartMenu.open) profMsg = 'Сохранять можно только во время игры';
-    else if (saveMeta(k) && !confirm('Перезаписать это сохранение?')) return;
+    else if (saveAvailableMeta(k) && !confirm('Перезаписать это сохранение?')) return;
     else profMsg = saveGame(k) ? 'Сохранено' : 'Не удалось сохранить: нет места или доступа к хранилищу';
   } else if (a === 'load') {
     if (Game.units && Game.units.length && !(typeof StartMenu !== 'undefined' && StartMenu.open) && !confirm('Загрузить сохранение? Несохранённый прогресс пропадёт.')) return;
     return profLoadSlot(k);
   } else if (a === 'del') {
     if (!confirm('Удалить это сохранение насовсем?')) return;
-    try { localStorage.removeItem(SAVE_KEY + k); localStorage.removeItem(SAVE_KEY + k + '.meta'); } catch (e) { /* ничего */ }
+    try { profDeleteSlot(k); } catch (e) { profMsg = 'Не удалось удалить сохранение'; }
   } else if (a === 'rename') {
     const n = profCheckName(win.querySelector('#prof-name').value, Prof.cur);
     if (n) { profCur().name = n; profSave(); profMsg = 'Готово'; profBtnLabel(); }
   } else if (a === 'create') {
     const n = profCheckName(win.querySelector('#prof-new').value);
     if (n) {
-      let i = 1; while (Prof.list['p' + i]) i++;
-      Prof.list['p' + i] = { name: n, created: Date.now(), ach: {}, st: {} };
-      Prof.cur = 'p' + i; profSave(); profMsg = `Игрок «${n}» создан`; profBtnLabel();
+      const id = profNextId();
+      Prof.list[id] = { name: n, created: Date.now(), ach: {}, st: {} };
+      Prof.cur = id; profSave(); profMsg = `Игрок «${n}» создан`; profBtnLabel();
     }
   } else if (a === 'switch') {
     if (Prof.list[k]) { Prof.cur = k; profSave(); profMsg = `Играет: ${profCur().name}`; profBtnLabel(); }
   } else if (a === 'delp') {
     if (Object.keys(Prof.list).length < 2 || !confirm(`Удалить игрока «${profCur().name}», его слоты и ачивки насовсем?`)) return;
-    for (let n = 1; n <= PROF_SLOTS; n++) { const key = slotKey(n); try { localStorage.removeItem(SAVE_KEY + key); localStorage.removeItem(SAVE_KEY + key + '.meta'); } catch (e) { /* ничего */ } }
+    try { for (let n = 1; n <= PROF_SLOTS; n++) profDeleteSlot(slotKey(n)); }
+    catch (e) { profMsg = 'Не удалось удалить слоты игрока'; return profRefresh(); }
     delete Prof.list[Prof.cur]; Prof.cur = Object.keys(Prof.list)[0]; profSave(); profBtnLabel();
   } else if (a === 'export') {
     return profExport();
@@ -317,26 +339,45 @@ function profExport() {
 function profImport(file) {
   const rd = new FileReader();
   rd.onload = () => {
+    const written = [];
     try {
       const o = JSON.parse(rd.result);
       if (!o || o.feodProfile !== 1 || !o.profile || typeof o.profile.name !== 'string') throw new Error('bad');
-      let name = String(o.profile.name).slice(0, 20) || 'Импорт';
-      while (Object.values(Prof.list).some(q => q.name.toLowerCase() === name.toLowerCase())) name = name.slice(0, 17) + ' +';
-      let i = 1; while (Prof.list['p' + i]) i++;
-      const id = 'p' + i;
-      Prof.list[id] = { name, created: o.profile.created || Date.now(), ach: o.profile.ach && typeof o.profile.ach === 'object' ? o.profile.ach : {}, st: o.profile.st && typeof o.profile.st === 'object' ? o.profile.st : {}, meta: o.profile.meta && typeof o.profile.meta === 'object' ? o.profile.meta : undefined };
-      for (const n in o.slots || {}) {
-        if (!(n >= 1 && n <= PROF_SLOTS)) continue;
-        const s = o.slots[n];
-        JSON.parse(s.data);   // не принимаем мусор
-        localStorage.setItem(SAVE_KEY + slotKey(n, id), s.data);
-        if (s.meta) localStorage.setItem(SAVE_KEY + slotKey(n, id) + '.meta', s.meta);
+      const base = o.profile.name.trim().slice(0, 20) || 'Импорт';
+      const names = new Set(Object.values(Prof.list).map(p => p.name.toLowerCase()));
+      let name = base;
+      for (let i = 2; names.has(name.toLowerCase()); i++) {
+        const suffix = ' (' + i + ')';
+        name = base.slice(0, 20 - suffix.length) + suffix;
       }
-      Prof.cur = id; profSave(); profBtnLabel();
+      const id = profNextId();
+      const profile = { name, created: o.profile.created || Date.now(), ach: o.profile.ach && typeof o.profile.ach === 'object' ? o.profile.ach : {}, st: o.profile.st && typeof o.profile.st === 'object' ? o.profile.st : {}, meta: o.profile.meta && typeof o.profile.meta === 'object' ? o.profile.meta : undefined };
+      const next = { ...Prof, cur: id, list: { ...Prof.list, [id]: profile } };
+      const slots = [];
+      for (let n = 1; n <= PROF_SLOTS; n++) {
+        const s = o.slots?.[n];
+        if (s === undefined) continue;
+        if (!s || saveCheckText(s.data)) throw new Error('bad slot');
+        const key = SAVE_KEY + slotKey(n, id);
+        slots.push([key, s.data]);
+        if (s.meta) slots.push([key + '.meta', s.meta]);
+      }
+      for (const [key, data] of slots) {
+        localStorage.setItem(key, data);
+        written.push(key);
+      }
+      localStorage.setItem(PROF_KEY, JSON.stringify(next));
+      Prof = next;
+      written.length = 0;
+      profBtnLabel();
       profMsg = `Игрок «${name}» загружен из файла`;
-    } catch (e) { profMsg = 'Файл не похож на профиль OldGold'; }
+    } catch (e) {
+      for (const key of written) localStorage.removeItem(key);
+      profMsg = /quota|storage/i.test(e.name + ' ' + e.message) ? 'Не удалось записать профиль в хранилище браузера' : 'Файл не похож на профиль OldGold';
+    }
     profRefresh();
   };
+  rd.onerror = () => { profMsg = 'Не удалось прочитать файл профиля'; profRefresh(); };
   rd.readAsText(file);
 }
 

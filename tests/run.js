@@ -74,6 +74,8 @@ const scriptTest = (name, file, args = [], ms = 180000) => test(name, r => {
   if (p.status !== 0 && !r.fails.length) r.fails.push(out.trim().slice(0, 500) || 'код выхода ' + p.status);
 });
 scriptTest('load: скрипты, пути, синтаксис', 'check-load.js');
+scriptTest('startup-recovery: меню и офлайн после сбоя сети', 'startup-fallback-test.js');
+scriptTest('profile-recovery: импорт профилей, слоты и резервные копии', 'profile-recovery-test.js');
 scriptTest('savefile: золотые сейвы всех версий, битые и огромные файлы, копии, импорт/экспорт, мир коопа и откат', 'save-test.js', ['3'], 480000);
 scriptTest('server: раздача файлов, /err, /e, /t, /report, /stats', 'server-test.js');
 scriptTest('fuzz-server: злонамеренные запросы и сообщения не роняют и не портят сервер', 'fuzz-server-test.js');
