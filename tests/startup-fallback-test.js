@@ -11,6 +11,31 @@ function load(file, globals) {
   return context;
 }
 
+test('dwarf starting projections preserve the DMB1 native tiles and regenerate deterministically', () => {
+  const file = path.join(__dirname, '../assets/fantasy/dwarf-mask-bank-v1.bin.gz');
+  const compressed = fs.readFileSync(file);
+  const bytes = require('node:zlib').gunzipSync(compressed);
+  assert.equal(bytes.toString('ascii', 0, 4), 'DMB1');
+  const offset = 8 + bytes.readUInt32LE(4);
+  const manifest = JSON.parse(bytes.toString('utf8', 8, offset));
+  const tileSize = manifest.w * manifest.h * 4;
+  assert.equal(bytes.length - offset, manifest.count * tileSize);
+  const fingerprints = new Set();
+  for (const [key, index] of manifest.entries) {
+    let hash = 0x811c9dc5;
+    for (const pixel of bytes.subarray(offset + index * tileSize, offset + (index + 1) * tileSize))
+      hash = Math.imul(hash ^ pixel, 16777619) >>> 0;
+    fingerprints.add(key.split('|')[0] + '|' + hash);
+  }
+  const directions = Object.keys(manifest.assets).flatMap(atlas => ['S', 'E', 'N'].map(view => atlas + '|' + view));
+  assert.deepEqual(manifest.starts.map(s => s.key).sort(), directions.sort());
+  for (const entry of manifest.starts) {
+    assert.ok(fingerprints.has(entry.key.split('|')[0] + '|' + entry.pixelHash), entry.key);
+  }
+  const extend = require('../tools/art/bake-dwarf-world-starts.cjs');
+  assert.deepEqual(extend(compressed, manifest.starts.slice().reverse()), compressed);
+});
+
 function testMenu() {
   const actions = [];
   let keydown, panel = 'main';
