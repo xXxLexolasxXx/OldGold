@@ -163,6 +163,8 @@ test('install includes all local entry scripts and activates only after the shel
     if (!missing) {
       assert.ok(core.has('index.html') && core.has('./'));
       assert.ok(extras.has('assets/fantasy/roster-v4/native-keys/goblin-v10.png'));
+      assert.ok(extras.has('assets/fantasy/dwarf-mask-bank-v1.bin.gz'));
+      assert.ok(extras.has('assets/fantasy/forest-neutrals-v4/fairy-motion-v1.webp'));
     }
   }
 });

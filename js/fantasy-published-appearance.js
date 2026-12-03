@@ -351,6 +351,11 @@
   if(manifest.w!==PW*K||manifest.h!==PH*K||!Array.isArray(manifest.entries)||manifest.entries.length>150||!Number.isInteger(manifest.count)||manifest.count>manifest.entries.length||manifest.count<1)return;
   const tileSize=manifest.w*manifest.h*4;
   if(bytes.length!==metaEnd+manifest.count*tileSize)return;
+  if(Array.isArray(manifest.starts)&&manifest.starts.length===9){
+   for(const entry of manifest.starts)if(typeof entry?.key==='string')worldDescriptors.set(entry.key,entry);
+   startWorldPreparation();
+  }
+  await api.ready;
   const verified=await Promise.all(bodyMaskAtlasKeys.map(async atlas=>{
    const asset=FantasyArt.images[atlas]?.image;
    if(!asset||!manifest.assets?.[atlas])return null;
@@ -373,7 +378,7 @@
  }
  // Asset loading and hash verification are opportunistic. A cold early
  // frame and all unlisted native actions retain the unchanged renderer.
- api.maskBankReady=api.ready.then(openBodyMaskBank).catch(()=>{});
+ api.maskBankReady=Promise.resolve().then(openBodyMaskBank).catch(()=>{}).finally(startWorldPreparation);
  api.maskBankStats=()=>({masks:exactBodyMasks?.size||0,hits:maskBankHits});
  function* cachedMask(q,G,view){
   let masks=bodyMasks.get(G.art);
@@ -393,23 +398,71 @@
  // bodies use the approved atlas, selected by sex, projection and appearance.
  // Cargo and tools retain the native posed silhouette (including its grip).
  const worldStarts=new Map(),worldBases=new Map(),worldCaps=new Map(),worldBaseTimes=[],worldBaseErrors=[];
+ const worldDescriptors=new Map(),worldPending=new Map();let worldPreparing=false,bankChecked=false,restoredViews=0;
  function worldRestKey(q,view,pose,opt){
   if((pose!=='idle'&&pose!=='walk')||q.holder.carry||opt.gest||opt.wpn)return null;
   return 'rest:'+JSON.stringify([q.holder.type,q.look,q.sex,view,!!opt.nohat,opt.posedWorkwearShoulder,q.holder.injury,dwarfGuildCacheKey(q.guild)]);
  }
  // Build one shared neutral cell per native projection when its PNG arrives.
  // All pixel reads and semantic scans take place here, outside world drawing.
+ function startWorldPreparation(){
+  bankChecked=true;
+  for(const atlas of bodyMaskAtlasKeys)prepareWorldBases(atlas);
+ }
  function prepareWorldBases(atlas){
-  if(!bodyMaskAtlasKeys.includes(atlas))return;
+  if(!bankChecked||!bodyMaskAtlasKeys.includes(atlas)||!FantasyArt.images[atlas]?.frames)return;
+  for(const view of ['S','E','N']){
+   const key=atlas+'|'+view;
+   if(!worldBases.has(key))worldPending.set(key,[atlas,view]);
+  }
+  if(!worldPreparing&&worldPending.size){worldPreparing=true;scheduleWorldProjection();}
+ }
+ function scheduleWorldProjection(){
+  const next=()=>{
+   const item=worldPending.entries().next().value;
+   if(item){worldPending.delete(item[0]);loadWorldBase(...item[1]);}
+   if(worldPending.size)scheduleWorldProjection();else worldPreparing=false;
+  };
+  if(typeof requestIdleCallback==='function')requestIdleCallback(next,{timeout:250});
+  else setTimeout(next,0);
+ }
+ // The packed data contains palette ramps and rig masks only. Validate it
+ // against the neutral cell actually decoded for this device and art scale.
+ function restoreWorldBase(entry,key,G,raw,w,h){
+  if(!entry||entry.geometry?.[0]!==G.dw||entry.geometry[1]!==G.dh)return null;
+  let hash=0x811c9dc5;
+  for(let i=0;i<raw.length;i++)hash=Math.imul(hash^raw[i],16777619)>>>0;
+  if(hash!==entry.pixelHash)return null;
+  const bytes=s=>Uint8Array.fromBase64?Uint8Array.fromBase64(s):Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const shorts=s=>new Uint16Array(bytes(s).buffer);
+  const bits=bytes(entry.bits);
+  if(bits.length!==w*h)return null;
+  const M={face:bits.map(v=>v&1),skin:bits.map(v=>(v>>1)&1),hair:bits.map(v=>(v>>2)&1),beard:bits.map(v=>(v>>3)&1),cap:bits.map(v=>(v>>4)&1)};
+  const info={w,h,raw,M,pos:i=>({x:i%w/K,y:Math.floor(i/w)/K}),capCloth:bits.map(v=>(v>>5)&1)};
+  const uniform=maskCanvas(info,bits.map((v,i)=>raw[i*4+3]&&!(v&31)?1:0));
+  const protectedInk=maskCanvas(info,bits.map(v=>v&31?1:0)),basePixels=new Uint8ClampedArray(raw);
+  for(let i=0;i<bits.length;i++)if(bits[i]&16)basePixels[i*4+3]=0;
+  const ramps=entry.ramps.map(([tone,factor,s])=>({tone,factor,indices:shorts(s)}));
+  const armMasks={work:shorts(entry.arms.work),smoke:shorts(entry.arms.smoke)};
+  return {key,G,info,basePixels,ramps,capInk:shorts(entry.capInk),bounds:entry.bounds,uniform,protectedInk,armMasks};
+ }
+ function loadWorldBase(atlas,view){
   const u={type:atlas==='gnome-child'?'kid':'serf',sx:atlas==='gnome-woman-walk'?'f':'m',look:0};
   const q={holder:u,sex:u.sx==='f'?'f':''};
-  for(const view of ['S','E','N']){
    const key=atlas+'|'+view,G=geometry(q,view,'idle',0);
-   if(!G||worldBases.has(key))continue;
+   if(!G||worldBases.has(key))return worldBases.get(key);
+   worldPending.delete(key);
    const started=performance.now();
    try{
-   const body=bodyTemplate(G),w=body.width,h=body.height,c=body.getContext('2d',{willReadFrequently:true});
-   const raw=c.getImageData(0,0,w,h).data,info=maskInfo(q,G,view,w,h,raw);
+   const w=PW*K,h=PH*K,verified=exactBodyMasks?.get(atlas+'|'+bodyMaskKey(G));
+   let body=verified?null:bodyTemplate(G);
+   const raw=verified||body.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
+   let restored=null;
+   try{restored=restoreWorldBase(worldDescriptors.get(key),key,G,raw,w,h);}catch(error){worldBaseErrors.push(key+': '+error.message);}
+   worldDescriptors.delete(key);
+   if(restored){worldBases.set(key,restored);worldBaseTimes.push(performance.now()-started);restoredViews++;return restored;}
+   body??=mkCanvas(w,h);
+   const c=body.getContext('2d',{willReadFrequently:true}),info=maskInfo(q,G,view,w,h,raw);
    info.capCloth=info.M.cap.map((v,i)=>v&&info.pos(i).y<G.capY-.8?1:0);
    // Each pixel either keeps its atlas RGB or takes one native palette ramp.
    // Class 6 is the waistcoat panel only on uniforms which actually have one.
@@ -453,7 +506,7 @@
    worldBases.set(key,{key,G,info,basePixels,ramps,capInk,bounds,uniform,protectedInk,armMasks});
    worldBaseTimes.push(performance.now()-started);
    }catch(error){worldBaseErrors.push(key+': '+error.message);}
-  }
+   return worldBases.get(key);
  }
  api.prepareWorldBases=prepareWorldBases;
  api.worldStartStats=()=>{
@@ -463,7 +516,7 @@
    baseBytes+=arrays.reduce((total,a)=>total+a.byteLength,0)+2*info.w*info.h*4;
   }
   const capBytes=Array.from(worldCaps.values()).reduce((sum,t)=>sum+t.cv.width*t.cv.height*4,0);
-  return {views:worldBases.size,bodies:worldStarts.size,baseBytes,capBytes,bodyBytes:worldStarts.size*PW*PH*K*K*4,
+  return {views:worldBases.size,restoredViews,bodies:worldStarts.size,baseBytes,capBytes,bodyBytes:worldStarts.size*PW*PH*K*K*4,
    prepareMs:worldBaseTimes.slice(),errors:worldBaseErrors.slice()};
  };
  for(const atlas of bodyMaskAtlasKeys)prepareWorldBases(atlas);
@@ -487,7 +540,7 @@
  }
  function worldStart(actor,q,view,pose,frame,opt,key){
   if(worldStarts.has(key))return worldStarts.get(key);
-  const u=q.holder,base=worldBases.get(bodyMaskAtlas(q)+'|'+view);
+  const u=q.holder,atlas=bodyMaskAtlas(q),base=worldBases.get(atlas+'|'+view)||loadWorldBase(atlas,view);
   if(!base)return previous({...actor,_spr:null},view,pose,frame,opt);
   const {G,info,basePixels,ramps,uniform,protectedInk,armMasks}=base,H=capLayout(q,G,view);
   const cv=mkCanvas(info.w,info.h),c=cv.getContext('2d'),im=new ImageData(new Uint8ClampedArray(basePixels),info.w,info.h);

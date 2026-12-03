@@ -44,6 +44,25 @@
    const wingTops=wings?.map(image=>{const data=image.getContext('2d').getImageData(0,0,image.width,image.height).data;for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++)if(data[(y*image.width+x)*4+3])return y;return 0;});models[kind][view]={kind,Q,p,src,body,wings,wingTops,head,hat,foot,footY,limbs,legs,sockets};
   });
  }
+ // Lossless, unscaled crops of the authored 2x fairy idle and walk frames.
+ let fairyMotionAtlas=null;
+ function loadFairyMotion(){
+  const image=new Image();
+  if(typeof image.decode!=="function")return;
+  image.src=new URL("fairy-motion-v1.webp",base).href;
+  Promise.all([image.decode(),A.readyPromise]).then(()=>{
+   const cost=image.width*image.height*4;
+   if(image.width===1152&&image.height===904&&staticBytes+cost<=MAX_STATIC){fairyMotionAtlas=image;staticBytes+=cost;}
+  }).catch(()=>{}); // The original rig also serves missing or unsupported images.
+ }
+ function fairyMotionFrame(spec,dir,fr){
+  const i=Number(fr.slice(1))+(fr[0]==="w"?12:0);
+  const out=cv(spec.w*2,spec.h*2),context=out.getContext('2d');
+  context.imageSmoothingEnabled=false;
+  context.drawImage(fairyMotionAtlas,i*48,dirs.indexOf(dir)*113,48,113,196,128,48,113);
+  out.fine=2;
+  return {...spec,cv:out,pixelRatio:2};
+ }
  function brownieReady(){return !!brownieAtlas||brownieSourceReady;}
  function loadBrownieSource(){
   if(brownieSourceReady)return Promise.resolve(true);
@@ -192,6 +211,7 @@
   if((!baked&&!models[kind])||!A.ready)return null;const mirror=['SW','W','NW'].includes(dir),view=({SW:'SE',W:'E',NW:'NE'})[dir]||dir;if(baked&&!dirs.includes(dir)||!baked&&!models[kind][view])return frame(kind,fr,'E',carry,nativeFlip);const peek=kind==='brownie'&&/^peek[0-8]$/.test(fr)?+fr.slice(4):null;fr=peek!==null?fr:kind==='leprechaun'?canonicalLep(fr):validNa.has(fr)?fr:'i0';const P=peek!==null?{...naPose('i0'),browniePeek:peek/8}:kind==='leprechaun'?lepPose(fr):naPose(fr),S=kind==='leprechaun'?LEP_SPEC:kind==='enderman'?{w:carry?84:40,h:carry?100:62,ax:carry?42:20,ay:carry?100:62}:kind==='brownie'?{w:40,h:48,ax:20,ay:48}:NA_SPEC[kind],pad=kind==='fairy'||kind==='leshy'?48:kind==='brownie'?4:0,spec={w:S.w+pad*2,h:S.h+pad*2,ax:S.ax+pad,ay:S.ay+pad};
   const key=(kind==='brownie'&&!baked?'source|':'')+[kind,fr,dir,carry,+nativeFlip].join('|');if(nativeFlip)return put(key,()=>{const original=frame(kind,fr,dir,carry,false),out=cv(original.cv.width,original.cv.height),c=out.getContext('2d');c.imageSmoothingEnabled=false;c.translate(out.width,0);c.scale(-1,1);c.drawImage(original.cv,0,0);out.fine=2;return {...original,ax:original.w-original.ax,cv:out};});
   if(baked)return put(key,()=>brownieBakedFrame(spec,dir,fr));
+  if(kind==='fairy'&&!carry&&fairyMotionAtlas&&/^[iw](?:[0-9]|1[01])$/.test(fr))return put(key,()=>fairyMotionFrame(spec,dir,fr));
   return put(key,()=>raster(spec,c=>{if(mirror)c.scale(-1,1);paint(c,kind,P,view,carry);},P.fade,P.hurt,kind==='brownie'));}
  const visibleFrames=new Map();
  function visibleFrame(kind,fr,dir){
@@ -261,5 +281,5 @@
  sprEnder=function(carry){return A.ready?natural('enderman',carry,active?.dir||'E',!!active?.flip):old.sprEnder(carry);};
  endermanDraw=function(list,c,F,...bounds){if(!A.ready)return old.endermanDraw(list,c,F,...bounds);const local=[];old.endermanDraw(local,c,F,...bounds);for(const [z,draw]of local)list.push([z,()=>{const o=F.end;if(!o)return;const t=o.st==='carry'?o.dest:o.st==='goto'||o.st==='dig'?o.tg:o.go,before=active;active={dir:heading(o,Array.isArray(t)?t:t?[t.x,t.y]:null),flip:o.face<0};try{draw();}finally{active=before;}}]);};
  Object.assign(A,{frame,brownieDoorAnchor,loadBrownieSource,brownieSourceFrame,brownieAtlasStats,portrait:kind=>frame(kind,'i0','S'),models,stoneFrame,stones,headings:dirs,views,cfg,originals:old,nativeArm:(kind,P,near)=>kind==='fairy'?fairyArm(P,near):barkArm(P,near),stats:()=>({entries:cache.size,rgbaBytes:bytes,maxEntries:MAX_ENTRIES,maxRgbaBytes:MAX_BYTES,staticBytes,maxStaticBytes:MAX_STATIC,hits,misses}),clear:()=>{cache.clear();bytes=0;}});
- const ordinaryRoster=Object.keys(cfg).filter(kind=>kind!=='brownie').concat('gargoyles').map(kind=>new Promise(resolve=>{const im=new Image();im.onload=()=>{try{kind==='gargoyles'?buildStones(im):build(kind,im);}catch(e){A.assetErrors.push(e.message);}resolve();};im.onerror=()=>{A.assetErrors.push(kind+' asset');resolve();};im.src=new URL(kind==='fairy'?'fairy-rig-source-v2.png':kind+'-pixel.png',base).href;}));A.readyPromise=Promise.all([...ordinaryRoster,loadBrownieAtlas()]).then(()=>{A.ready=!A.assetErrors.length;return A;});
+ const ordinaryRoster=Object.keys(cfg).filter(kind=>kind!=='brownie').concat('gargoyles').map(kind=>new Promise(resolve=>{const im=new Image();im.onload=()=>{try{kind==='gargoyles'?buildStones(im):build(kind,im);}catch(e){A.assetErrors.push(e.message);}resolve();};im.onerror=()=>{A.assetErrors.push(kind+' asset');resolve();};im.src=new URL(kind==='fairy'?'fairy-rig-source-v2.png':kind+'-pixel.png',base).href;}));A.readyPromise=Promise.all([...ordinaryRoster,loadBrownieAtlas()]).then(()=>{A.ready=!A.assetErrors.length;return A;});loadFairyMotion();
 })();
