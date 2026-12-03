@@ -1378,11 +1378,10 @@ function rowcPush(list, c, x0, y0, x1, y1) {
 
 // A cold overview otherwise paints every uncached tree individually while
 // waiting for its row. Build the same row canvases incrementally at rest.
-function requestOverviewRows() {
+function requestOverviewRows(frameStart) {
   if (!R.cam || !R.canvas || typeof requestIdleCallback !== 'function' ||
-      typeof Fps === 'undefined' || !Fps.eco || R.noFarCache || R.cam.z < 1 || R.zoomPending > performance.now()) return;
+      typeof Fps === 'undefined' || !Fps.eco || R.noFarCache || R.cam.z < 1) return;
   rowcSyncWorld();
-  if (overviewRowIdle) return;
   const k = .5 * screenDPR(), cw = Math.round(16 / k);
   const width = R.canvas.width / k, height = R.canvas.height / k;
   const scale = devScale();
@@ -1403,16 +1402,13 @@ function requestOverviewRows() {
   }
   const job = overviewRows;
   if (job.row > last) return;
-  overviewRowIdle = true;
-  requestIdleCallback(deadline => {
-    overviewRowIdle = false;
+  const warm = end => {
     if (document.hidden || R.cam.z < 1 || job !== overviewRows || ROWC.world !== World.terrain ||
-        ROWC.trees !== SPR.trees || !Fps.eco || R.noFarCache || R.zoomPending > performance.now()) return;
+        ROWC.trees !== SPR.trees || !Fps.eco || R.noFarCache) return;
     const mode = typeof seaVisMode === 'function' ? seaVisMode() : 'base';
     if (window.FantasyTreesPolish && !window.FantasyTreesPolish.cache[mode]) return;
-    const end = performance.now() + 2;
     while (job.row <= last && ROWC.px + chunkPixels <= maxPixels &&
-           performance.now() < end && (deadline.didTimeout || deadline.timeRemaining() >= 1)) {
+           performance.now() < end) {
       const row = job.row, chunk = job.chunk;
       if (++job.chunk > b) { job.chunk = a; job.row++; }
       const id = rowcKey(row, chunk, k);
@@ -1426,10 +1422,24 @@ function requestOverviewRows() {
         ROWC.map.set(id, entry);
       }
     }
-  }, {timeout:80});
+  };
+  // Browsers need not deliver idle time between successive zoom steps. Use
+  // spare frame time only following zoom input; ordinary views warm at idle.
+  const now = performance.now();
+  if ((R.zoomPending > now || R.zoomCacheIdleAfter > now) && now < frameStart + 14) {
+    warm(Math.min(now + 3, frameStart + 14));
+  }
+  if (overviewRowIdle || job.row > last) return;
+  overviewRowIdle = true;
+  requestIdleCallback(deadline => {
+    overviewRowIdle = false;
+    const spare = deadline.didTimeout ? 1 : Math.min(5, deadline.timeRemaining() - 2);
+    if (spare > 0) warm(performance.now() + spare);
+  }, {timeout:40});
 }
 
 function render() {
+  const frameStart = performance.now();
   R.newSprites = 0;
   if (typeof spriteQueueRun === 'function') spriteQueueRun();   // новые кадры гномов — до рисования (people.js)
   R.inFrame = true;
@@ -1564,7 +1574,7 @@ function render() {
   drawTutMarks(c);
   drawOverlay(c);
   window.FantasyDoorApproaches?.warmOverview?.();
-  requestOverviewRows();
+  requestOverviewRows(frameStart);
 
   R.inFrame = false;
 }

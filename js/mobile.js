@@ -98,16 +98,22 @@ function initTouch() {
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+  const clearToolDrag = () => {
+    R.roadDrag = null; Input.roadStart = null;
+    R.fortDrag = null; Input.fortStart = null;
+    Input.lastEraseTile = null;
+  };
   const startPinch = e => {
     const a = local(e.touches[0]), b = local(e.touches[1]);
     const m = mid(a, b);
     T.mode = 'pinch';
     T.pinch = { d: dist(a, b), z: R.cam.z, w: screenToWorld(m[0], m[1]) };
-    R.roadDrag = null; Input.roadStart = null;
+    // Reserve the first gesture frame before the browser delivers touchmove.
+    R.zoomPending = performance.now() + 250;
+    clearToolDrag();
   };
 
   cv.addEventListener('touchstart', e => {
-    e.preventDefault();
     if (e.touches.length >= 2) { startPinch(e); return; }
     const tut = document.getElementById('tut');   // касание карты сворачивает обучение, чтобы не закрывало вид
     if (tut && !tut.classList.contains('hidden')) tut.classList.add('min');
@@ -125,10 +131,9 @@ function initTouch() {
     else if (tool && tool.kind === 'road') { T.mode = 'road'; Input.roadStart = t; R.roadDrag = [t]; R.hover = t; }
     else if (tool && tool.kind === 'erase') { T.mode = 'erase'; Input.lastEraseTile = t.join(); }
     else if (tool && tool.kind === 'fort' && typeof defToolDown === 'function' && defToolDown(t)) { T.mode = 'fort'; R.hover = t; }
-  }, { passive: false });
+  }, { passive: true });
 
   cv.addEventListener('touchmove', e => {
-    e.preventDefault();
     if (T.mode === 'pinch' && e.touches.length >= 2) {
       const a = local(e.touches[0]), b = local(e.touches[1]);
       const m = mid(a, b);
@@ -160,10 +165,15 @@ function initTouch() {
       R.cam.y = T.cy - dy / s;
       clampCam();
     }
-  }, { passive: false });
+  }, { passive: true }); // #game uses touch-action: none; touchend suppresses compatibility mouse events.
 
   const end = e => {
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
+    if (e.type === 'touchcancel') {
+      T.mode = null;
+      T.pinch = null;
+      clearToolDrag();
+    }
     if (e.touches.length >= 2) { startPinch(e); return; }
     if (e.touches.length === 1) {
       // после щипка остался один палец — продолжаем просто тянуть карту

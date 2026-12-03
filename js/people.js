@@ -1733,6 +1733,9 @@ function spriteQueueRun() {
   R.inFrame = false;
   if (!SPR_QUEUE.size || spriteAsyncKey !== null) return;
   if (R.cam.z <= 1) { scheduleSpriteQueueIdle(); return; }
+  // The close view still draws every actor below. Postpone jobs that already
+  // have a display fallback while the player is starting or changing a zoom.
+  if (R.zoomPending > performance.now()) return;
   const t0 = performance.now();
   let n = 0;
   for (const [key, build] of SPR_QUEUE) {
