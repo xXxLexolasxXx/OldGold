@@ -148,18 +148,22 @@
     const roadStamp = FantasyRoadArt.entranceStamp?.(building.doorX, building.doorY);
     return [Game.seed, building.x, building.y, building.doorX, building.doorY, roadStamp].join(':');
   }
-  function getEntry(building, sprite, deferred) {
+  function getEntry(building, sprite) {
     const key = approachKey(building);
     let entry = cache.get(building);
     if (entry?.key !== key || entry.sprite !== sprite) {
       const layout = plan(building, sprite);
       entry = { key, sprite };
       if (layout.route && FantasyRoadArt.paintApproachRows) {
+        const xs = layout.route.map(([x]) => x), ys = layout.route.map(([,y]) => y);
+        const radius = FantasyRoadArt.paintedWidth / 2;
+        // The raster includes the full stroke and rounds its edges outwards.
+        entry.bounds = [Math.floor(Math.min(...xs) - radius), Math.floor(Math.min(...ys) - radius),
+          Math.ceil(Math.max(...xs) + radius), Math.ceil(Math.max(...ys) + radius)];
         entry.paint = FantasyRoadArt.paintApproachRows(layout.route, layout.boxes);
       } else if (layout.route) entry.art = FantasyRoadArt.paintApproach(layout.route, layout.boxes);
       cache.set(building, entry);
     }
-    if (!deferred) while (entry.paint) paintNext(entry);
     return entry;
   }
   function paintNext(entry) {
@@ -211,7 +215,7 @@
         cache.delete(warmingBuilding);
       }
       warmingBuilding = building;
-      const entry = getEntry(building, sprite, true);
+      const entry = getEntry(building, sprite);
       const end = Math.min(now + 4, performance.now() + deadline.timeRemaining() - 3);
       while (entry.paint && performance.now() < end) paintNext(entry);
       if (!entry.paint) warmingBuilding = null;
@@ -222,7 +226,8 @@
     if (!window.FantasyRoadArt?.paintApproach || !canDrawApproach(building)) return;
     const sprite = approachSprite(building);
     if (!sprite._artBox) return;
-    if (context === R.ctx && R.inFrame) {
+    const worldView = context === R.ctx && R.inFrame;
+    if (worldView) {
       const {x,y,w,h,doorX,doorY} = building;
       const [artX,artY,artW,artH] = sprite._artBox;
       const left = x*TILE-sprite.padx+artX, top = y*TILE-sprite.top+artY;
@@ -233,7 +238,9 @@
           Math.max((x+w)*TILE,(doorX+1)*TILE,left+artW)+24,
           Math.max((y+h)*TILE,(doorY+1)*TILE,top+artH)+24)) return;
     }
-    const entry = getEntry(building, sprite, false);
+    const entry = getEntry(building, sprite);
+    if (worldView && entry.bounds && outsideWorldView(...entry.bounds)) return;
+    while (entry.paint) paintNext(entry);
     if (!entry.art) return;
     const { canvas, x, y, width, height } = entry.art;
     context.save();
