@@ -216,6 +216,7 @@ function scenes(size, lang) {
   add('building-' + size.id, async S => { await openBuilding(S, 'plain'); return null; });
   add('hire-' + size.id, async S => { await openBuilding(S, 'hire'); return null; });
   add('sound-' + size.id, async S => {
+    if (size.id === 'port') await S.page.evaluate(require('./visual/world-actors'));
     await S.page.evaluate(() => { if (typeof mobileSheet === 'function' && document.body.classList.contains('mobile')) mobileSheet(null); selectBuilding(null); document.querySelectorAll('.dd').forEach(d => d.classList.remove('open')); document.getElementById('dd-snd').classList.add('open'); });
     await S.adv(600); await calm(S); return null;
   });

@@ -68,7 +68,7 @@
  }
  function rect(c,x,y,w,h,col){c.fillStyle=col;c.fillRect(Math.round(x*2)/2,Math.round(y*2)/2,Math.round(w*2)/2,Math.round(h*2)/2);}
  function oval(c,x,y,rx,ry,col){c.fillStyle=col;for(let yy=Math.floor((y-ry)*2)/2;yy<y+ry;yy+=.5){const q=(yy+.25-y)/ry;if(Math.abs(q)>=1)continue;const z=Math.sqrt(1-q*q)*rx,a=Math.ceil((x-z)*2)/2,b=Math.floor((x+z)*2)/2;if(b>a)c.fillRect(a,yy,b-a,.5);}}
- function shape(c,p,col){c.fillStyle=col;for(let y=Math.floor(Math.min(...p.map(a=>a[1]))*2)/2;y<Math.max(...p.map(a=>a[1]));y+=.5){const hits=[];for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],q=y+.25;if((a[1]<=q&&b[1]>q)||(b[1]<=q&&a[1]>q))hits.push(a[0]+(q-a[1])*(b[0]-a[0])/(b[1]-a[1]));}hits.sort((a,b)=>a-b);for(let i=0;i+1<hits.length;i+=2){const x=Math.ceil(hits[i]*2)/2,z=Math.ceil(hits[i+1]*2)/2;if(z>x)c.fillRect(x,y,z-x,.5);}}}
+ function shape(c,p,col){c.fillStyle=col;const ys=p.map(a=>a[1]),end=Math.max(...ys);for(let y=Math.floor(Math.min(...ys)*2)/2;y<end;y+=.5){const hits=[];for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],q=y+.25;if((a[1]<=q&&b[1]>q)||(b[1]<=q&&a[1]>q))hits.push(a[0]+(q-a[1])*(b[0]-a[0])/(b[1]-a[1]));}hits.sort((a,b)=>a-b);for(let i=0;i+1<hits.length;i+=2){const x=Math.ceil(hits[i]*2)/2,z=Math.ceil(hits[i+1]*2)/2;if(z>x)c.fillRect(x,y,z-x,.5);}}}
  function rgb(s,fallback='#66834e'){return hexToRgb(typeof s==='string'&&/^#[0-9a-f]{3,6}$/i.test(s)?s:fallback);}
  function resolve(u){let holder=u,app=typeof haOf==='function'?haOf(u):null;if(!app&&u.type.includes('~')){const tail=u.type.slice(u.type.indexOf('~')+1).split('.').map(Number);if(tail.length===HA_MAX.length&&tail.every(Number.isInteger))app=haClean(tail);}if(u.type==='hero'){const t=app?haType(haBase(u),app):haBase(u);holder={...u,type:t,sx:personSex(u)};}const O=OUTFIT[holder.type]||OUTFIT.serf,sex=personSex(holder)==='f'||O.fem||holder.type==='waitress'?'f':'';const look=(holder.look>>>0)>=0x20000?holder.look:LOOK_POOL[(holder.look>>>0)%LOOK_POOL.length];holder={...holder,look,sx:sex};const L=lookOf(holder);const cap=O.cap==='serf'?L.serfCap:O.cap==='wizard'?'#6b527c':O.cap==='baker'?'#eee5d1':O.cap==='waitress'?'#efe8d9':typeof O.cap==='string'&&O.cap.startsWith('cls:')?O.tint||HA_CLS_CAP[O.cap.slice(4)]||'#9a9c99':O.cap;
   const guild=dwarfGuildWear(holder),nativeCoat=O.robe?O.robeCol||O.coat||L.green:O.coat||L.green;
@@ -389,6 +389,154 @@
   return info;
  }
  const pendingDecorativeSprite=mkCanvas(1,1);pendingDecorativeSprite._pendingSprite=true;
+ // A world actor stays visible while its exact animation is queued. Resting
+ // bodies use the approved atlas, selected by sex, projection and appearance.
+ // Cargo and tools retain the native posed silhouette (including its grip).
+ const worldStarts=new Map(),worldBases=new Map(),worldCaps=new Map(),worldBaseTimes=[],worldBaseErrors=[];
+ function worldRestKey(q,view,pose,opt){
+  if((pose!=='idle'&&pose!=='walk')||q.holder.carry||opt.gest||opt.wpn)return null;
+  return 'rest:'+JSON.stringify([q.holder.type,q.look,q.sex,view,!!opt.nohat,opt.posedWorkwearShoulder,q.holder.injury,dwarfGuildCacheKey(q.guild)]);
+ }
+ // Build one shared neutral cell per native projection when its PNG arrives.
+ // All pixel reads and semantic scans take place here, outside world drawing.
+ function prepareWorldBases(atlas){
+  if(!bodyMaskAtlasKeys.includes(atlas))return;
+  const u={type:atlas==='gnome-child'?'kid':'serf',sx:atlas==='gnome-woman-walk'?'f':'m',look:0};
+  const q={holder:u,sex:u.sx==='f'?'f':''};
+  for(const view of ['S','E','N']){
+   const key=atlas+'|'+view,G=geometry(q,view,'idle',0);
+   if(!G||worldBases.has(key))continue;
+   const started=performance.now();
+   try{
+   const body=bodyTemplate(G),w=body.width,h=body.height,c=body.getContext('2d',{willReadFrequently:true});
+   const raw=c.getImageData(0,0,w,h).data,info=maskInfo(q,G,view,w,h,raw);
+   info.capCloth=info.M.cap.map((v,i)=>v&&info.pos(i).y<G.capY-.8?1:0);
+   // Each pixel either keeps its atlas RGB or takes one native palette ramp.
+   // Class 6 is the waistcoat panel only on uniforms which actually have one.
+   const kind=new Uint8Array(w*h),level=new Float32Array(w*h),{M}=info;
+   for(let i=0;i<kind.length;i++){
+    const j=i*4,r=raw[j],g=raw[j+1],b=raw[j+2],lum=(r+g+b)/3,{x,y}=info.pos(i);
+    if(!raw[j+3]||lum<48)continue;
+    if(M.skin[i]||M.face[i]&&skinSeed(r,g,b)){kind[i]=1;level[i]=Math.max(.64,Math.min(1.15,lum/190));}
+    else if(M.beard[i]){kind[i]=2;level[i]=Math.max(.25,Math.min(1.15,lum/211));}
+    else if(M.hair[i]){kind[i]=3;level[i]=Math.max(.3,Math.min(1.38,lum/110));}
+    else if(M.cap[i]){kind[i]=4;level[i]=Math.max(.28,Math.min(1.35,Math.max(r,g,b)/(q.sex==='f'?225:135)));}
+    else if(r<=185&&b<=110&&g>r*.83&&g>b*1.35&&y>G.capY+1){kind[i]=q.sex==='f'?7:view!=='N'&&Math.abs(x-PFX)<6&&y>PFY-16&&y<PFY-7?6:5;level[i]=Math.max(.3,Math.min(1.35,g/119));}
+    else if(q.sex==='f'&&y>PFY-13&&y<PFY-2&&r>g*1.15&&g>b*1.2){kind[i]=8;level[i]=Math.max(.3,Math.min(1.3,lum/94));}
+   }
+   const uniform=maskCanvas(info,kind.map((v,i)=>raw[i*4+3]&&!M.skin[i]&&!M.face[i]&&!M.cap[i]&&!M.beard[i]&&!M.hair[i]?1:0));
+   const protectedInk=maskCanvas(info,kind.map((v,i)=>M.skin[i]||M.face[i]||M.cap[i]||M.beard[i]||M.hair[i]));
+   const armMasks={};
+   for(const action of ['work','smoke']){
+    c.putImageData(new ImageData(new Uint8ClampedArray(raw),w,h),0,0);
+    fpaCleanAtlasArms(body,u,view,action,action==='work'?{anim:'mine',f:0}:0,{},G);
+    const changed=c.getImageData(0,0,w,h).data,edits=[];
+    for(let i=0;i<kind.length;i++){const j=i*4;if(changed[j+3]!==raw[j+3]||changed[j]!==raw[j]||changed[j+1]!==raw[j+1]||changed[j+2]!==raw[j+2])edits.push(i);}
+    armMasks[action]=Uint16Array.from(edits);
+   }
+   const basePixels=new Uint8ClampedArray(raw),shades=new Map(),capPoints=[];
+   let left=w,top=h,right=-1,bottom=-1;
+   for(let i=0;i<kind.length;i++){
+    if(info.capCloth[i]){
+     capPoints.push(i);
+     const x=i%w,y=Math.floor(i/w);left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
+    }
+    if(M.cap[i]){basePixels[i*4+3]=0;continue;}
+    if(!kind[i])continue;
+    const code=kind[i]+'|'+level[i];
+    if(!shades.has(code))shades.set(code,{tone:kind[i],factor:level[i],indices:[]});
+    shades.get(code).indices.push(i);
+   }
+   const ramps=Array.from(shades.values(),group=>({...group,indices:Uint16Array.from(group.indices)}));
+   const bounds=right<0?null:[left,top,right-left+1,bottom-top+1];
+   const capInk=Uint16Array.from(capPoints);
+   worldBases.set(key,{key,G,info,basePixels,ramps,capInk,bounds,uniform,protectedInk,armMasks});
+   worldBaseTimes.push(performance.now()-started);
+   }catch(error){worldBaseErrors.push(key+': '+error.message);}
+  }
+ }
+ api.prepareWorldBases=prepareWorldBases;
+ api.worldStartStats=()=>{
+  let baseBytes=0;
+  for(const {info,basePixels,ramps,capInk,armMasks} of worldBases.values()){
+   const arrays=[info.raw,info.capCloth,basePixels,capInk,...ramps.map(r=>r.indices),...Object.values(info.M),...Object.values(armMasks)];
+   baseBytes+=arrays.reduce((total,a)=>total+a.byteLength,0)+2*info.w*info.h*4;
+  }
+  const capBytes=Array.from(worldCaps.values()).reduce((sum,t)=>sum+t.cv.width*t.cv.height*4,0);
+  return {views:worldBases.size,bodies:worldStarts.size,baseBytes,capBytes,bodyBytes:worldStarts.size*PW*PH*K*K*4,
+   prepareMs:worldBaseTimes.slice(),errors:worldBaseErrors.slice()};
+ };
+ for(const atlas of bodyMaskAtlasKeys)prepareWorldBases(atlas);
+ function worldCapTexture(base,q){
+  if(!base.bounds)return null;
+  const key=base.key+'|'+q.cap;
+  if(worldCaps.has(key))return worldCaps.get(key);
+  const [x,y,w,h]=base.bounds,cv=mkCanvas(w,h),c=cv.getContext('2d'),im=c.createImageData(w,h);
+  const {raw}=base.info,col=rgb(q.cap);
+  for(const p of base.capInk){
+   const i=p*4,j=((Math.floor(p/base.info.w)-y)*w+p%base.info.w-x)*4;
+   const r=raw[i],g=raw[i+1],b=raw[i+2],s=Math.max(.28,Math.min(1.35,Math.max(r,g,b)/(q.sex==='f'?225:135)));
+   if((r+g+b)/3<48)im.data.set(raw.subarray(i,i+3),j);
+   else for(let k=0;k<3;k++)im.data[j+k]=Math.round(col[k]*s);
+   im.data[j+3]=raw[i+3];
+  }
+  c.putImageData(im,0,0);
+  const texture={cv,bounds:[0,0,w,h]};worldCaps.set(key,texture);
+  if(worldCaps.size>64)worldCaps.delete(worldCaps.keys().next().value);
+  return texture;
+ }
+ function worldStart(actor,q,view,pose,frame,opt,key){
+  if(worldStarts.has(key))return worldStarts.get(key);
+  const u=q.holder,base=worldBases.get(bodyMaskAtlas(q)+'|'+view);
+  if(!base)return previous({...actor,_spr:null},view,pose,frame,opt);
+  const {G,info,basePixels,ramps,uniform,protectedInk,armMasks}=base,H=capLayout(q,G,view);
+  const cv=mkCanvas(info.w,info.h),c=cv.getContext('2d'),im=new ImageData(new Uint8ClampedArray(basePixels),info.w,info.h);
+  const d=im.data,palette=[null,rgb(SKINS[q.L.skin%3][0]),rgb(q.beardTone),rgb(q.hair),rgb(q.cap),rgb(q.coat),rgb(q.O.vest||q.coat),rgb(q.O.vest||q.coat),rgb(q.O.skirt||q.coat)];
+  for(const {tone,factor,indices} of ramps){
+   const col=palette[tone],r=Math.round(col[0]*factor),g=Math.round(col[1]*factor),b=Math.round(col[2]*factor);
+   for(let n=0;n<indices.length;n++){const j=indices[n]*4;d[j]=r;d[j+1]=g;d[j+2]=b;}
+  }
+  const paint={cv,data:im,fore:emptyForeground};
+  const customHair=q.sex==='f'&&q.app?.[11]>=0,customBeard=q.sex!=='f'&&!q.L.noBeard&&[3,4,5,13].some(i=>q.app?.[i]>=0);
+  if(customBeard){q.beardTexture=texture(info,paint,info.M.beard);clearComponent(paint,info,info.M.beard,true);}
+  if(customHair)clearComponent(paint,info,info.M.hair.map((v,i)=>v&&info.pos(i).y>G.headY+5.2?1:0),true,q);
+  if(!opt.nohat)q.capTexture=worldCapTexture(base,q);
+  const activeArms=pose==='work'||fpaCropGrip(u,pose)||fpaBoxGrip(u,pose)||fpaTrayGrip(u,pose)||(opt.wpn&&wpnParse(opt.wpn).out)||['clap','stretch','panic','five','six7'].includes(opt.gest);
+  const removed=activeArms?armMasks.work:opt.gest?armMasks.smoke:null;
+  if(removed)for(const i of removed)d[i*4+3]=0;
+  c.putImageData(im,0,0);c.save();c.scale(K,K);c.imageSmoothingEnabled=false;
+  const workwear=dwarfWorkwear(u);
+  if(workwear){
+   const garment=mkCanvas(info.w,info.h),g=garment.getContext('2d');g.scale(K,K);
+   paintDwarfWorkwear(g,q,view,shape,rect);
+   g.globalCompositeOperation='destination-in';g.drawImage(uniform,0,0,PW,PH);
+   g.globalCompositeOperation='source-over';paintDwarfWorkwear(g,q,view,shape,rect,true,workwearPoseShoulder(u,view,pose,frame,opt));
+   g.globalCompositeOperation='destination-out';g.drawImage(protectedInk,0,0,PW,PH);c.drawImage(garment,0,0,PW,PH);
+  }
+  if(opt.nohat)bareCrown(c,q,G,view);
+  if(workwear&&q.sex!=='f'&&!q.L.noBeard&&!customBeard)paintWorkwearBeard(c,G,view,shape,q.beardTone);
+  if(customHair)hair(c,q,G,view);
+  if(customBeard){beard(c,q,G,view);moustache(c,q,G,view);}
+  drawFaceUnderBrim(c,q,G,view);
+  if(!opt.nohat){
+   c.save();c.beginPath();c.rect(-PW,-PH,PW*3,PH+H.bottom+.5);c.clip();
+   if(!guildHat(c,q,G,H)){cap(c,q,{...G,capY:H.anchor},H.view,0);lowBrim(c,q,G,view);}
+   c.restore();if(G.child)childCapNose(c,q,G,view);
+  }
+  if(q.app?.[14]>=0){
+   c.save();if(view!=='N')c.globalCompositeOperation='destination-over';
+   c.translate(PFX,PFY);c.scale(view==='N'?1.6:1.75,1);skinCape(c,q.O.skCape,view,-13,-6,view==='N');c.restore();
+  }
+  // Body and props share one neutral root. Keep the requested work/gesture
+  // phase for its native grip, and the actual item count on the backpack.
+  if(u.carry)fpaCarryLoad(c,u,view,pose,opt,pose==='work'?frame:0);
+  if(pose==='work'&&!opt.externalWorkTool)fpaDrawWorkTool(c,u,view,frame,opt);
+  if(opt.gest||opt.wpn)fpaAction(c,u,view,pose,frame,opt);
+  c.restore();cv._fantasyAppearance=true;cv._fpaNoHat=!!opt.nohat;cv._fpaStart=true;
+  worldStarts.set(key,cv);
+  if(worldStarts.size>64)worldStarts.delete(worldStarts.keys().next().value);
+  return cv;
+ }
  // Add the intermediate weight shifts at the final raster scale. The atlas
  // keeps both boots and the coat hem together, including carried objects.
  const WALK_WEIGHT = [
@@ -474,12 +622,19 @@
   // Timing-sensitive external props (the thrown object, pipe, and combat FX)
   // are drawn after this sprite and must use the exact native frame.
   const canDefer=pose==='idle'||pose==='walk'||(pose==='work'&&frame.anim!=='toss'&&frame.f<8);
-  const fallback=canDefer?cache.get(lastFrame.get(motion)):null;
+  const restKey=canDefer?worldRestKey(q,view,pose,opt):null;
+  const own=u._spr;
+  const known=own&&(own._fpaMotion===motion||(restKey&&own._fpaRest===restKey))?own:null;
+  const fallback=canDefer?(cache.get(lastFrame.get(motion))||(restKey&&cache.get(lastFrame.get(restKey)))||known):null;
   // A queued frame can reuse another phase of the same action and costume.
   // It never substitutes idle for a swing or a different tool/view.
   if(R.inFrame&&!u._exactYardPose&&(fallback||u._decorativeSprite||(R.cam.z<=1&&canDefer&&!fpaTrunkGrip(q.holder,pose)))){
    const snapshot={...u,_spr:null};
-   if(spriteDefer('fpa:'+key,()=>render(snapshot,view,pose,frame,opt,true)))return fallback||pendingDecorativeSprite;
+   if(spriteDefer('fpa:'+key,()=>render(snapshot,view,pose,frame,opt,true))){
+    if(fallback){u._spr=fallback;return fallback;}
+    if(u._decorativeSprite)return pendingDecorativeSprite;
+    return worldStart(u,q,view,pose,frame,opt,restKey||motion);
+   }
   }
   if(R.inFrame)spriteBudgetOk(false);
   const t0=performance.now();
@@ -512,11 +667,16 @@
   if(pose==='walk')out=walkWeight(out,q,view,frame,opt);
   if(cache.has(key)){const existing=cache.get(key);u._spr=existing;return existing;}
   out._fantasyAppearance=true;out._fpaNoHat=!!opt.nohat;out._fpaColourOnly=!special;cache.set(key,out);if(cache.size>800)cache.delete(cache.keys().next().value);
-  lastFrame.delete(motion);lastFrame.set(motion,key);if(lastFrame.size>800)lastFrame.delete(lastFrame.keys().next().value);
+  out._fpaMotion=motion;out._fpaRest=worldRestKey(q,view,pose,opt);
+  for(const id of [motion,out._fpaRest]){
+   if(!id)continue;
+   lastFrame.delete(id);lastFrame.set(id,key);
+   if(lastFrame.size>800)lastFrame.delete(lastFrame.keys().next().value);
+  }
   if(R.inFrame)spriteSpent(t0);
   u._spr=out;return out;
  }
  personSprite=render;
- portraitURL=function(type,look=3,sx=''){if(!OUTFIT[type]||(UNIT_TYPES[type]&&UNIT_TYPES[type].animal))return previousPortrait(type,look,sx);const me=type==='hero'?(Game.hero?.look===look?Game.hero:Game.units.find(u=>u.type==='hero'&&u.look===look)):null,u=me||{type,look,sx},q=resolve(u),key=JSON.stringify([q.holder.type,q.look,q.sex]);if(portraitCache.has(key))return portraitCache.get(key);const s=render(u,'S','idle',0,{});if(s._pendingSprite)return fpaWaitingDwarf().toDataURL();const cv=mkCanvas(48,48),c=cv.getContext('2d');c.fillStyle='#263929';c.fillRect(0,0,48,48);c.imageSmoothingEnabled=false;c.drawImage(s,2,0,48,48,0,0,48,48);const url=cv.toDataURL();portraitCache.set(key,url);if(portraitCache.size>500)portraitCache.delete(portraitCache.keys().next().value);return url;};
- api.ready.then(()=>{cache.clear();portraitCache.clear();if(typeof PORTRAIT_CACHE!=='undefined')PORTRAIT_CACHE.clear();if(window.FantasyPublishedPortraits)FantasyPublishedPortraits.cache.clear();});
+ portraitURL=function(type,look=3,sx=''){if(!OUTFIT[type]||(UNIT_TYPES[type]&&UNIT_TYPES[type].animal))return previousPortrait(type,look,sx);const me=type==='hero'?(Game.hero?.look===look?Game.hero:Game.units.find(u=>u.type==='hero'&&u.look===look)):null,u=me||{type,look,sx},q=resolve(u),key=JSON.stringify([q.holder.type,q.look,q.sex]);if(portraitCache.has(key))return portraitCache.get(key);const s=render(u,'S','idle',0,{});if(s._pendingSprite)return fpaWaitingDwarf().toDataURL();const cv=mkCanvas(48,48),c=cv.getContext('2d');c.fillStyle='#263929';c.fillRect(0,0,48,48);c.imageSmoothingEnabled=false;c.drawImage(s,2,0,48,48,0,0,48,48);const url=cv.toDataURL();if(s._fpaStart)return url;portraitCache.set(key,url);if(portraitCache.size>500)portraitCache.delete(portraitCache.keys().next().value);return url;};
+ api.ready.then(()=>{cache.clear();lastFrame.clear();worldStarts.clear();portraitCache.clear();if(typeof PORTRAIT_CACHE!=='undefined')PORTRAIT_CACHE.clear();if(window.FantasyPublishedPortraits)FantasyPublishedPortraits.cache.clear();});
 })();
