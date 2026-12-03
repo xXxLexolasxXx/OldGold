@@ -109,21 +109,22 @@ function camp3KvRoutes(C) {
   Object.assign(CAMP3_KV, { C, n: homes.length, list });
   return list;
 }
-// где кремнёвец сейчас: [x, y, фаза шага, идёт влево] — время раскладывается на стоянку и ходьбу по отрезкам пути
+// Положение, фаза, отражение, ракурс и движение для текущего отрезка или стоянки у дома.
 function camp3KvAt(r) {
   let t = (Game.time + r.off) % r.T;
   for (const p of r.segs) {
-    if (t < CAMP3_KV_STAY) return [p[0][0], p[0][1], 0, r.v % 2 === 1];
+    if (t < CAMP3_KV_STAY) return [p[0][0], p[0][1], Math.floor((t+r.v)*4)%IDLE_FRAMES, false, 'S', false];
     t -= CAMP3_KV_STAY;
     const len = (p.length - 1) / CAMP3_KV_SPD;
     if (t < len) {
       const q = t * CAMP3_KV_SPD, i = Math.min(p.length - 2, q | 0), f = q - i, a = p[i], b = p[i + 1];
-      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, (q * 4 | 0) & 3, b[0] < a[0] || (b[0] === a[0] && r.v % 2 === 1)];
+      const dx=b[0]-a[0], dy=b[1]-a[1], view=Math.abs(dy)>Math.abs(dx)?(dy>0?'S':'N'):'E';
+      return [a[0]+dx*f, a[1]+dy*f, Math.floor(q*WALK_FRAMES)%WALK_FRAMES, view==='E'&&dx<0, view, true];
     }
     t -= len;
   }
   const e = r.segs[0][0];
-  return [e[0], e[1], 0, false];
+  return [e[0], e[1], 0, false, 'S', false];
 }
 
 // беглецы: сколько дошло до перевала в акте 2 (наследие), кузнец Васька — если спасли
@@ -138,7 +139,7 @@ function camp3People(C) {
     if (u.type !== 'serf') continue;
     Game.units.splice(i, 1); Game.unitMap.delete(u.id); if (u.releaseOcc) u.releaseOcc();
   }
-  if (leg.vaska) { const s = randomFreeNear(sx + 3, sy + 2, 0, 6); if (s) { const u = spawnUnit('smelter', s[0], s[1]); if (u) u.cname = 'Васька'; } }
+  if (leg.vaska) { const s = randomFreeNear(sx + 3, sy + 2, 0, 6); if(s)campSpawnVaska(...s); }
 }
 
 // ресурсов в обрез: ровно на сценарную стройку и чуть сверху; хлеб — что донесли из Подгорья
@@ -156,7 +157,7 @@ const camp3Night = () => isNightNow() || isEveningNow();
 // Кремень-младший: дуэль до «сдаюсь» — бьёт только героя
 if (typeof FSPEC !== 'undefined') {
   FSPEC.kremen = { name: 'Кремень-младший', mhp: 140, dmg: [2, 4], cd: 1.6, rng: 1.4, spd: 2.1, parry: 0.15, xp: 60, sz: 10, drop: [],
-    draw: (c, N) => { if (typeof campNpcSprite === 'function') { const s = campNpcSprite('kremen', 0); c.drawImage(s, -20, -44); } },
+    draw: (c,N) => campDrawDuelist(c,N),
     ai(N, dt) { const h = campHero(); if (h && !h.dead) { N.tg = h.id; N.hunt = true; N.prov = Game.time; } rdMelee(N, dt); } };
 }
 
@@ -211,8 +212,8 @@ CAMP_ACTS[3] = {
     // хозяева ходят по деревне днём; вечером и ночью сидят по домам
     if (typeof campDrawKvAt === 'function' && !camp3Night() && Math.abs(CAMP3.krem[0] - (x0 + x1) / 2) < (x1 - x0) / 2 + 20)
       for (const r of camp3KvRoutes(C)) {
-        const [x, y, ph, flip] = camp3KvAt(r);
-        if (x > x0 - 2 && x < x1 + 2 && y > y0 - 2 && y < y1 + 3) list.push([y + 0.9, () => campDrawKvAt(c, r.v, ph, x, y, flip)]);
+        const [x,y,ph,flip,view,moving] = camp3KvAt(r);
+        if (x > x0 - 2 && x < x1 + 2 && y > y0 - 2 && y < y1 + 3) list.push([y + 0.9, () => campDrawKvAt(c,r.v,ph,x,y,flip,view,moving)]);
       }
   },
   steps: [
@@ -234,7 +235,7 @@ CAMP_ACTS[3] = {
       text: 'У Кремня-старшего пропал гребень для бороды — серебряный, дедовский. Видели, как наш трудяга крутился у их бани.',
       opts: [
         { t: 'Устроить честный розыск', fx: C => camp3Resp(C, 1), out: 'Гребень нашёлся… в бороде у самого Кремня-старшего. Все неловко посмеялись, Кремнёвка оттаяла.' },
-        { t: 'Откупиться: 5 золота', fx: C => { const s = Game.buildings.find(b => b.type === 'storehouse' && !b.foreign); if (s) s.stock.gold = Math.max(0, (s.stock.gold || 0) - 5); camp3Resp(C, 1); }, out: 'Жмыха взяла золото и сказала, что гребень, конечно, найдётся. Нашёлся. Сразу.' },
+        { t: 'Откупиться: 5 золота', cost: { gold: 5 }, fx: C => camp3Resp(C, 1), out: 'Жмыха взяла золото и сказала, что гребень, конечно, найдётся. Нашёлся. Сразу.' },
         { t: 'Мы не брали — и точка', def: 1, fx: C => camp3Resp(C, -1), out: 'Кремнёвцы обиделись. Гребень потом нашёлся, но осадочек остался.' },
       ] },
     { k: 'wait', label: 'День первый: до вечера', until: () => camp3Night() },
@@ -292,7 +293,7 @@ CAMP_ACTS[3] = {
     { k: 'choice', id: 'zhab', who: 'zhab', t: 'Жабьен просится в колонну', when: C => !!C.flags.zbMet,
       text: 'Жабьен разглядывает ваш обоз так, будто это болото на колёсах. «Возьмёте — буду метать дротики в гоблинов. Не возьмёте — буду метать в вас. Шутка. Ква. Почти.»',
       opts: [
-        { t: 'Взять с собой и накормить (−2 хлеба)', fx: C => { campZbFeed(2); campZbJoin(C, CAMP3.reeds[0], CAMP3.reeds[1]); },
+        { t: 'Взять с собой и накормить (−2 хлеба)', cost: { bread: 2 }, fx: C => campZbJoin(C, CAMP3.reeds[0], CAMP3.reeds[1]),
           out: 'Жабьен съел хлеб, понюхал второй и спрятал его за щеку «на потом». Теперь в колонне есть охотник — с колчаном и с обидой.' },
         { t: 'Взять, но пусть сам ловит мух', fx: C => campZbJoin(C, CAMP3.reeds[0], CAMP3.reeds[1]),
           out: '«Мухи — тоже еда, просто летучая», — пожал плечами Жабьен и запрыгал за героем.' },

@@ -17,7 +17,7 @@ function campLegacyApply() {
   store.stock.gold = (store.stock.gold || 0) + 10;
   if (a2.vaska) {
     const s = randomFreeNear(store.doorX + 2, store.doorY + 3, 1, 6);
-    if (s) { const u = spawnUnit('smelter', s[0], s[1]); if (u) u.cname = 'Васька'; }
+    if(s)campSpawnVaska(...s);
     store.stock.iron = (store.stock.iron || 0) + 6; store.stock.sword = (store.stock.sword || 0) + 2;
   }
   Game.campLeg = { from: 1, extra, vaska: !!a2.vaska, trade: !!gift.trade, hero: campProg().hero || null };

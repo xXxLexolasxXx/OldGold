@@ -128,7 +128,7 @@
       if (!contact && rig && actor.st === 'atk' && actor.tg && actor.hit) {
         const target = neuUnit(actor.tg);
         if (target) {
-          const scale = n2Sz(actor), facing = opposite[direction] ? -1 : 1;
+          const scale = active.campaign ? 1 : n2Sz(actor), facing = opposite[direction] ? -1 : 1;
           const x = target.x * TILE - Math.round(actor.x * TILE);
           const y = target.y * TILE - 18 - Math.round(actor.y * TILE + 6);
           contact = { direction, aim: [
@@ -160,6 +160,36 @@
       active = previous;
     }
   };
+
+  // Campaign raiders have already been translated and mirrored by foeDrawRaider.
+  // Use the same directional body and contact rig as the forest encounter.
+  if (typeof FSPEC !== 'undefined' && FSPEC.campTroll) {
+    const nativeCampaign = FSPEC.campTroll.draw;
+    FSPEC.campTroll.draw = function (context, actor) {
+      if (!pack) return nativeCampaign(context, actor);
+      if (actor.st !== 'atk' || !actor.hit) contacts.delete(actor);
+      const direction = contacts.get(actor)?.direction || heading(actor);
+      const previous = active;
+      active = { actor, direction, campaign: true };
+      context.save();
+      try {
+        let phase;
+        if (actor.st === 'die') {
+          context.translate(0, -Math.min(6, actor.dt * 12));
+          context.rotate(-Math.min(1.45, actor.dt * 4));
+          phase = naDieFr(actor.dt);
+        } else if (Game.time - (actor.hurtT ?? -9) < .3) phase = naHurtFr(Game.time - actor.hurtT);
+        else if (actor.st === 'atk') phase = naAtkFr(actor.atkT);
+        else if (actor.st === 'chase') phase = naWalkFr((actor.ph || 0) * 1.2);
+        else phase = naIdleFr(Game.time, actor.id);
+        const sprite = naFrame('troll', phase);
+        blitFine(context, sprite.cv, -sprite.ax, -sprite.ay);
+      } finally {
+        context.restore();
+        active = previous;
+      }
+    };
+  }
 
   const ready = Promise.all([
     fetch(new URL('frames.json', assets)).then(response => {

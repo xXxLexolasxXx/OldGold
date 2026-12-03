@@ -1288,13 +1288,13 @@ function fpaPoseShoulder(c,u,project){
  if(wear)paintWorkwearShoulder(wear,project,(points,color)=>fpaSowPolygon(c,points,color));
 }
 const FPA_STORY_BODIES=new Map();
-function fpaDrawStoryDwarf(c,u,paint){
+function fpaDrawStoryDwarf(c,u,paint,scene){
  if(!OUTFIT[u.type])return false;
  const moving=!!(u.action?.walk&&u.action.path&&!(u.action.block>0&&!u.action.squeeze)&&!(u.pauseUntil>Game.time));
  const view=moving?(u.vdir||'E'):'S',profile=view==='E'||view==='W',face=profile?(u.face<0?-1:1):1;
- const frame=moving?Math.floor((u.walkPhase||0)/(1.1*8/WALK_FRAMES))%WALK_FRAMES:0;
+ const frame=scene?.frame??(moving?Math.floor((u.walkPhase||0)/(1.1*8/WALK_FRAMES))%WALK_FRAMES:0);
  const source=personSprite({...u,carry:null,_spr:null,_exactYardPose:true},profile?'E':view,moving?'walk':'idle',frame);
- if(!source||source._pendingSprite||!source._fantasyAppearance)return true;
+ if(!source||source._pendingSprite||!source._fantasyAppearance)return !scene?.fallback;
  let body=FPA_STORY_BODIES.get(source);
  if(!body){
   body=mkCanvas(source.width,source.height);const b=body.getContext('2d');b.drawImage(source,0,0);

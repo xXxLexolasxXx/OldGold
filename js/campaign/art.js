@@ -139,7 +139,95 @@ function campDrawKremen(c, f) {
   ellipse(c, -11, -14, 3.2, 3, '#e8b890'); ellipse(c, 11, -14, 3.2, 3, '#e8b890');   // кулаки
   naLimb(c, -8, -24, -11, -15, 3, '#b07a5a'); naLimb(c, 8, -24, 11, -15, 3, '#b07a5a');
 }
+// Campaign-only equipment uses the same shoulder, hand and pixel grid as the
+// scribe's book on the mountain. Feet stay on the original scene anchor.
+function campStoryProp(c, item, hand) {
+  c.save(); c.translate(...hand);
+  const band = (a, b, w, color) => fpaSowBand(c, a, b, w, color);
+  const shape = (points, color) => fpaSowPolygon(c, points, color);
+  const rect = (x, y, w, h, color) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
+  if (item === 'tan' || item === 'stick') {
+    band([0, item === 'tan' ? -19 : -4], [0, -hand[1]], 1.5, '#70503a');
+    if (item === 'tan') { rect(-2,-22,4,4,'#593e29'); rect(-1,-21,2,2,'#ffd870'); }
+  } else if (item === 'pim') {
+    shape([[-6,-4],[0,-3],[3,-4],[3,1],[0,2],[-6,1]], '#543826');
+    shape([[-5.5,-3.5],[0,-2.5],[2.5,-3.5],[2.5,.5],[0,1.5],[-5.5,.5]], '#dfcba2');
+    band([0,-2.5],[0,1],.5,'#906f49');
+  } else if (item === 'vaska' || item === 'pick') {
+    band([-1,4],[1,-5],1.5,'#845a33');
+    const head = item === 'pick' ? [[-5,-3],[-1,-6],[2,-6],[5,-4],[1,-4]] : [[-2,-7],[4,-6],[3.5,-3],[-2.5,-4]];
+    shape(head,'#626978'); band(head[0],head[1],1,'#acb0b4');
+  } else if (item === 'zhmykha') {
+    band([-.5,2],[1,-9],1,'#858893');
+    shape([[-1,-11],[2,-12],[4,-10.5],[3,-9],[.5,-8.5]],'#b2b5bc');
+  } else if (item === 'basket' || item === 'bucket') {
+    band([-2,2],[0,-1],.8,'#68553f'); band([0,-1],[2,2],.8,'#68553f');
+    shape([[-3,1],[3,1],[2,5],[-2,5]], item === 'basket' ? '#9a7046' : '#838b98');
+    rect(-2.5,1,5,1,item === 'basket' ? '#ce9e63' : '#8cc1ce');
+  } else if (item === 'sack' || item === 'stone') {
+    shape([[-2,-1],[1,-2],[3,0],[3,3],[1.5,5],[-2,4.5],[-3,2]],item === 'sack' ? '#ad9870' : '#8b8790');
+    band([-2,0],[0,-1],.7,item === 'sack' ? '#c2b085' : '#b0aaa8');
+  }
+  c.restore();
+}
+const CAMP_STORY_FRAMES = new Map();
+function campStoryFrame(u, item, view, moving, frame) {
+  if (typeof fpaDrawStoryDwarf !== 'function' || !u) return null;
+  const key = [u.type,item,view,moving,frame].join('|');
+  if (CAMP_STORY_FRAMES.has(key)) return CAMP_STORY_FRAMES.get(key);
+  const cv = mkCanvas(80, 96), c = cv.getContext('2d'); c.scale(2,2); c.translate(20,44);
+  const actor = {...u, x:0, y:-6/TILE, face:1, vdir:view, action:moving ? {walk:true,path:true} : null};
+  const ok = fpaDrawStoryDwarf(c,actor,({view,profile,skin,cloth,drawBody})=>{
+    const bob = moving ? Math.sin(frame/WALK_FRAMES*2*Math.PI)*.8 : Math.cos(frame/IDLE_FRAMES*2*Math.PI)*.35;
+    const far = [profile ? 1 : -6, -8-bob], grip = [profile ? 4 : 7, (item === 'pim' ? -13 : -11)+bob];
+    fpaPoseArm(c,profile?[1.5,-15]:[-4.2,-15],far,cloth,true,1,1);
+    fpaPoseHand(c,far,0,skin,true);
+    const near=()=>{
+      fpaPoseArm(c,profile?[-2.2,-15]:[4.2,-15],grip,cloth,false,1,profile?1:-1);
+      fpaPoseShoulder(c,actor,(x,y)=>[profile?-3.2-x:3.7+x,-15+y]);
+      campStoryProp(c,item,grip); fpaPoseHand(c,grip,0,skin);
+    };
+    if(view==='N')near();
+    drawBody();
+    if(view!=='N')near();
+    if(item==='pim') { fpaSowBand(c,[-4,-23],[-5,-29],1,'#eee4c5'); fpaSowBand(c,[-5,-28],[-6,-26],1,'#a5b88e'); }
+    if(item==='tan') { fpaSowBand(c,[-5,-25],[5,-25],1,'#d7ad52'); c.fillStyle='#be5c56'; c.fillRect(-.5,-25.5,1,1); }
+  },{frame,fallback:true});
+  if (!ok) return null;
+  CAMP_STORY_FRAMES.set(key,cv);
+  if (CAMP_STORY_FRAMES.size > 400) CAMP_STORY_FRAMES.delete(CAMP_STORY_FRAMES.keys().next().value);
+  return cv;
+}
+function campDrawDuelist(c, N) {
+  const u = globalThis.FantasyPublishedPortraits?.namedHolder('kremen');
+  if (u) {
+    let pose = 'fight', phase = 'ready';
+    if (Game.time - (N.hurtT ?? -9) < .25) phase = 'hurt';
+    else if (N.st === 'chase') {
+      pose = 'walk'; phase = Math.floor((N.ph || 0) * WALK_FRAMES / 4) % WALK_FRAMES;
+    } else if (N.st === 'atk') {
+      const t = N.atkT || 0;
+      if (t < .20) phase = 'windup';
+      else if (t < .32) phase = 'strike';
+      else if (t < .44) phase = 'follow';
+    }
+    const sp = personSprite(u,'E',pose,phase,{wpn:'fists||1'});
+    if (sp?._fantasyAppearance && !sp._pendingSprite) { c.drawImage(sp,-PFX,-PFY,PW,PH); return; }
+  }
+  c.drawImage(campNpcSprite('kremen',0),-20,-44);
+}
 function campDrawNpc(c, kind, x, y) {
+  const u = globalThis.FantasyPublishedPortraits?.namedHolder(kind);
+  const frame = Math.floor(Game.time*4+x)%IDLE_FRAMES;
+  if(u && kind==='kremen') {
+    const sp=personSprite(u,'S','idle',frame);
+    if(sp?._fantasyAppearance && !sp._pendingSprite) {
+      c.drawImage(sp,Math.round(x*TILE+16)-PFX,Math.round(y*TILE+26)-PFY,PW,PH); return;
+    }
+  } else if(u) {
+    const scene=campStoryFrame(u,kind,'S',false,frame);
+    if(scene) { c.drawImage(scene,Math.round(x*TILE+16)-20,Math.round(y*TILE+26)-44,40,48); return; }
+  }
   const t = Game.time, f = (t * 0.5 + x) % 6 < 0.15 ? 1 : 0;
   const s = campNpcSprite(kind, f), bob = Math.sin(t * 1.6 + x) > 0.6 ? -1 : 0;
   c.drawImage(s, Math.round(x * TILE + 16 - 20), Math.round(y * TILE + 26 - 44 + bob));

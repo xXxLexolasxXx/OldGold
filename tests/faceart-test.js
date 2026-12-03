@@ -93,5 +93,35 @@ const bare = vm.createContext({ console, Math, Object, Array, String, Map, JSON,
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'campaign', 'faces.js'), 'utf8') + ";globalThis.__r = campFaceUrl('grum', 0);", bare);
 check(bare.__r === '', 'без document портрет должен быть пустым');
 
+// Exercise the presentation adapter through the same entry points as dialogue
+// and the campaign duel, with a deliberately late artwork source.
+Object.assign(ctx, {
+  CAMP_VASKA_LOOK:0x30000,CAMP_VASKA_BASE_LOOK:36,OUTFIT:{},HA:{look:{}},
+  portraitURL:()=>'',pxfFaceUrl:()=>'',GoblinPolish:{enabled:true},
+  personSprite:(u,view,pose,frame,opt)=>{ctx.__body={u,view,pose,frame,opt};const cv=makeCanvas(52,76);cv._fantasyAppearance=true;return cv;},
+  OldGoldFrogTrollArtwork:{request:(kind,frame,view)=>{ctx.__wanted=[kind,frame,view];return ctx.__art;}},
+  PFX:13,PFY:35,PW:26,PH:38,WALK_FRAMES:12,IDLE_FRAMES:12
+});
+load('campaign/art.js');
+load('fantasy-published-portraits.js');
+check(run("FantasyPublishedPortraits.creatureSource('shnyr',0)")===null,'пустой атлас Шныря выдал готовый портрет');
+ctx.__art={cv:makeCanvas(192,192),w:96,h:96,ax:46,ay:80};
+check(run("FantasyPublishedPortraits.creatureSource('shnyr',1).sp")===ctx.__art &&
+  ctx.__wanted.join('/')==='shnyrKing/i8/S','в диалоге Шныря выбран чужой король, фаза или ракурс');
+run("campDrawDuelist(__mk(80,96).getContext('2d'),{st:'atk',atkT:.245,hurtT:-9})");
+check(ctx.__body?.u.type==='portrait_kremen'&&ctx.__body.pose==='fight'&&ctx.__body.frame==='strike'&&ctx.__body.opt.wpn==='fists||1',
+  'на контакте дуэли Кремень не получил свою модель с кулаками');
+ctx.__ready=false;ctx.__attempts=0;
+ctx.fpaDrawStoryDwarf=()=>{ctx.__attempts++;return ctx.__ready;};
+const story="campStoryFrame(FantasyPublishedPortraits.namedHolder('vaska'),'vaska','S',false,2)";
+check(run(story)===null,'холодное тело Васьки попало в кэш готовых сцен');
+ctx.__ready=true;
+const warm=run(story);
+check(warm&&run(story)===warm&&ctx.__attempts===2,'новое тело Васьки не заменило холодный кадр');
+run("personSprite({type:'smelter',look:CAMP_VASKA_LOOK,carry:'iron'},'E','walk',3,{})");
+check(ctx.__body.u.type==='portrait_vaska'&&ctx.__body.u.carry==='iron','спасённый кузнец потерял облик или груз');
+run("personSprite({type:'smelter',look:36,cname:'Васька'},'E','walk',3,{})");
+check(ctx.__body.u.type==='smelter','обычному кузнецу с тем же именем подменили облик');
+
 if (fails.length) { for (const f of fails) console.log('✗ ' + f); process.exit(1); }
-console.log('Портреты: 16 лиц × 2 кадра, 72×72, кэш 32 кадра — в порядке');
+console.log('Портреты: 16 лиц × 2 кадра; фронт Шныря, удар Кремня и холодный кадр Васьки — в порядке');

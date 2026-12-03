@@ -153,14 +153,31 @@ const BOT = `(function () {
       if (!end.open3) fail('после акта 2 не открылся акт 3');
     }
   }
-  if (waveMax < 80) {   // бот мог вывести всех раньше волны (зависит от сдвига генератора случайных) — тогда это не провал
+  if (waveMax < 80) {
     const msg = 'волна обвала не прошла город (y ' + waveMax.toFixed(0) + ')';
-    if (over && over.res === 'win' && !end.f.buried) warn(msg); else fail(msg);
+    if (over && over.res === 'win' && !end.f.buried && end.f.saved >= over.stats.alive && waveMax > h.run('CAMP2.waveY0')) {
+      console.log('Проверка: все жители ушли раньше волны обвала, фронт на y ' + waveMax.toFixed(0));
+    } else fail(msg);
   }
   if (!end.f.vaska) warn('кузнеца Ваську не откопали');
   const errs = errors.filter(e => !/предупрежд/i.test(e));
   if (errs.length) fail('акт 2, ошибки в логе: ' + errs.slice(0, 3).join(' | '));
   console.log(`Проверка: прогон акта 2 — ${((Date.now() - t0) / 1000).toFixed(0)} с`);
+}
+
+// Если колонна не эвакуировалась, фронт обрушивает город до конца, а акт засчитывает поражение.
+{
+  const { h } = host(777);
+  const collapse = JSON.parse(h.run(`JSON.stringify((() => {
+    campStart(2);
+    const C = Game.camp, A = CAMP_ACTS[2];
+    campEnter(C, A.steps.findIndex(s => s.label === 'Гора ложится'));
+    const city = Game.buildings.filter(b => !b.removed && b.y + b.h < CAMP2.waveEnd);
+    for (let k = 0; k < 5000 && C.flags.wave.y < CAMP2.waveEnd; k++) { Game.time += .05; camp2WaveTick(C, .05); }
+    return { full: C.flags.wave.y === CAMP2.waveEnd, lost: !!A.fail(C), buried: C.flags.buried || 0,
+      destroyed: city.length > 0 && city.every(b => b.removed) };
+  })())`));
+  if (!collapse.full || !collapse.lost || !collapse.buried || !collapse.destroyed) fail('акт 2 без эвакуации: ' + JSON.stringify(collapse));
 }
 
 // ---------- 1г. Устойчивость заданий (отзыв тестера 23.10): вожак волны акта 1, кузнец и завал акта 2 ----------
@@ -252,6 +269,16 @@ const BOT = `(function () {
   }
   if (workAbroad) fail(`наши работники ушли работать в Кремнёвку: ${workAbroad}`);
   if (!end.f.duelWon) fail('дуэль с Кремнем не состоялась');
+  const bribe = JSON.parse(h.run(`JSON.stringify((() => {
+    const C = { act: 3, i: CAMP_ACTS[3].steps.findIndex(s => s.id === 'comb'), st: { pick: -1 }, flags: { resp: 0 } };
+    const store = Game.buildings.find(b => b.isStore() && !b.foreign);
+    store.stock.gold = 6; store.reserved.gold = 2;
+    campChoose(C, 1);
+    const refused = C.st.pick === -1 && C.flags.resp === 0 && store.stock.gold === 6;
+    store.reserved.gold = 1; campChoose(C, 1); campChoose(C, 1);
+    return { refused, pick: C.st.pick, rep: C.flags.resp, gold: store.stock.gold };
+  })())`));
+  if (!bribe.refused || bribe.pick !== 1 || bribe.rep !== 1 || bribe.gold !== 1) fail('акт 3: плата за гребень — ' + JSON.stringify(bribe));
   const errs = errors.filter(e => !/предупрежд/i.test(e));
   if (errs.length) fail('акт 3, ошибки в логе: ' + errs.slice(0, 3).join(' | '));
   console.log(`Проверка: прогон акта 3 — ${((Date.now() - t0) / 1000).toFixed(0)} с`);
@@ -269,10 +296,17 @@ const BOT = `(function () {
   if (info.bread < 40) fail('дар Кремнёвки (хлеб) не попал в обоз');
   const seen = [];
   let lastI = -1, over = null, minX = 999, king = false, haltedAtBorder = 0;
+  let firstMarchAt = null, campTiles = null;
   for (let sec = 0; sec < 60 * 60; sec++) {
     try { h.run('for (let k = 0; k < 20; k++) step(0.05);'); h.run(BOT); } catch (e) { fail('акт 4, исключение на ' + sec + ' с: ' + String(e.stack || e).split('\n').slice(0, 3).join(' | ')); break; }
     if (sec % 2) continue;
     const s = JSON.parse(h.run('JSON.stringify({ i: Game.camp.i, k: (campStepNow(Game.camp) || {}).k, over: Game.camp.over, x: Math.min(...camp4Ppl().map(u => u.x)), king: campFoes("chase").some(N => N.k === "shnyr"), halt: campFoes("chase").filter(N => N.halt).length })'));
+    if (campTiles === null && h.run('Game.camp.flags.goal && Game.camp.flags.goal[0] === CAMP4.camps[0][0]')) {
+      if (firstMarchAt === null) firstMarchAt = sec;
+      if (sec - firstMarchAt >= 60) campTiles = h.run(`new Set(camp4Ppl()
+        .filter(u => !u.inside && Math.hypot(u.x - CAMP4.camps[0][0], u.y - CAMP4.camps[0][1]) < 7)
+        .map(u => [Math.floor(u.x), Math.floor(u.y)].join(','))).size`);
+    }
     if (s.i !== lastI) { seen.push(`${s.i}:${s.k}@${sec}`); lastI = s.i; }
     minX = Math.min(minX, s.x); king = king || s.king; haltedAtBorder = Math.max(haltedAtBorder, s.halt);
     if (s.over) { over = s.over; break; }
@@ -285,6 +319,7 @@ const BOT = `(function () {
     if (over.res !== 'win') fail('акт 4 не пройден: ' + over.why);
     else if (!end.prog.legacy.a4 || !end.open5) fail('наследие акта 4 не записано или сценарий не открылся');
   }
+  if (campTiles === null || campTiles < 5) fail('на первой стоянке колонна не рассредоточилась за минуту: клеток ' + campTiles);
   if (minX > h.run('CAMP4.border')) fail('колонна не дошла до межевого камня');
   if (!king) fail('король Шнырь так и не вышел на бой');
   if (Object.keys(end.f.traps).length < 4) fail('ловушки тролля на дороге не все сняты или сработали: ' + JSON.stringify(end.f.traps));

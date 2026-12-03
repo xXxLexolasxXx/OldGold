@@ -12,6 +12,7 @@
   yagla:{female:true,cap:'#b04a6a',coat:'#7a3a5a',hair:'#d8d4d0',mark:'glasses'},
   pim:{cap:'#2e5a22',coat:'#3a5a4a',hair:'#7a5a3a',mark:'feather'},
   tan:{cap:'#2a4a8a',coat:'#2a4a8a',hair:'#f2eee4',mark:'gem'},
+  vaska:{cap:'#5a3a24',coat:'#a04a2a',hair:'#3a2a20',mark:'hammer'},
   kremen:{cap:'#9a9aa6',coat:'#b07a5a',hair:'#c86a2a',mark:'scar'},
   zhmykha:{female:true,cap:'#9aaac6',coat:'#7a8aa6',hair:'#c8ccd4',mark:'pin'},
   elder:{cap:'#5a5a52',coat:'#5a5a52',hair:'#e4e2d4',mark:'elder'},
@@ -24,6 +25,7 @@
   yagla:{base:'serf',look:49,capStyle:0,hs:2},
   pim:{base:'herder',look:17,capStyle:3,beardStyle:2,deco:3},
   tan:{base:'enchanter',look:27,capStyle:1,beardStyle:0},
+  vaska:{base:'smelter',look:CAMP_VASKA_BASE_LOOK,capStyle:3,beardStyle:1},
   kremen:{base:'stonemason',look:41,capStyle:5,beardStyle:1},
   zhmykha:{base:'carter',look:53,capStyle:2,hs:4},
   elder:{base:'serf',look:63,capStyle:4,beardStyle:0},
@@ -33,11 +35,19 @@
  // Geometry, cap, hair, nose and all foregrounds still come from personSprite.
  function namedHolder(who){const r=roles[who],p=namedPresets[who];if(!r||!p)return null;
   if((who==='hero'||who==='heroF')&&Game.hero&&(personSex(Game.hero)==='f')===!!r.female)return Game.hero;
+  return outfitHolder(who,r,p);
+ }
+ function villagerHolder(v){
+  const R=CAMP_KV[v],base=['stonemason','farmer','serf','serf','brewer','builder'][v];
+  return outfitHolder('krem_'+v,{coat:R.coat,cap:R.coat2,hair:R.beard||'#8a7064',female:!R.beard},
+   {base,look:11+v*7,capStyle:[3,0,4,5,2,1][v],beardStyle:v%3,hs:v===1?2:4});
+ }
+ function outfitHolder(who,r,p){
   const type='portrait_'+who;
-  if(!OUTFIT[type]){OUTFIT[type]={...OUTFIT[p.base],cap:r.cap,coat:r.coat,robeCol:r.coat,fem:false,candle:!!p.candle};
+  if(!OUTFIT[type]){OUTFIT[type]={...OUTFIT[p.base],cap:r.cap,coat:r.coat,robeCol:r.coat,fem:false,candle:!!p.candle,storyHair:r.hair};
    if(typeof DWARF_WORKWEAR!=='undefined'&&DWARF_WORKWEAR[p.base])DWARF_WORKWEAR[type]=[r.cap,r.coat,...DWARF_WORKWEAR[p.base].slice(2)];
    HA.look[type]={bcol:r.hair,hair:r.hair,capStyle:p.capStyle,beardStyle:p.beardStyle||0,beardLen:who==='tan'||who==='elder'?2:1,deco:p.deco??5,skin:who==='elder'?1:0,noBeard:!!r.female,...(r.female?{fem:true,hs:p.hs||0}: {})};}
-  return{type,look:p.look,sx:r.female?'f':'',carry:null};
+  return{type,look:p.look,sx:r.female?'f':'m',carry:null,_exactYardPose:true};
  }
  function personCrop(u,f=0,n=72,background=false){
   // Low caps intentionally hide the eyes. Both UI frames are actual native idle
@@ -49,11 +59,30 @@
   const k=sp.width/PW;c.drawImage(sp,k,0,24*k,24*k,0,0,n,n);
   const url=cv.toDataURL();cache.set(key,url);if(cache.size>500)cache.delete(cache.keys().next().value);return url;
  }
+ // The rescued blacksmith keeps doing ordinary smelter work. Only the body
+ // handed to the renderer gets his story costume. His carried work is retained.
+ const worldPerson=personSprite;
+ personSprite=function(u,view,pose,frame,opt){
+  if(u.type!=='smelter'||u.look!==CAMP_VASKA_LOOK)return worldPerson(u,view,pose,frame,opt);
+  const story=namedHolder('vaska');
+  const body=worldPerson({...u,type:story.type,look:story.look,sx:story.sx,fam:null},view,pose,frame,opt);
+  u._spr=body;return body;
+ };
  function named(who,f){const u=namedHolder(who);return u?personCrop(u,f):'';}
- const goblins={gob:{kind:'goblin',hx:1.6,hy:-18.6},champ:{kind:'goblinChamp',hx:3.3,hy:-26},shnyr:{kind:'goblinKing',hx:2.1,hy:-19.7}};
- function goblinFace(who,f){const m=goblins[who];if(!m||!globalThis.GoblinPolish?.enabled)return '';const S=NA_SPEC[m.kind],sp=naFrame(m.kind,f?'i8':'i0'),sc=S.sc||1;return cached(sp,[S.ax+(m.hx-10)*sc,S.ay+(m.hy-12)*sc,22*sc,24*sc],'goblin|'+who+'|'+!!f);}
+ const goblins={gob:'goblin',champ:'goblinChamp',shnyr:'shnyrKing'};
+ function goblinSource(who,fr){
+  const kind=goblins[who];if(!kind||!globalThis.GoblinPolish?.enabled)return null;
+  const art=globalThis.OldGoldFrogTrollArtwork;
+  const sp=who==='champ'?globalThis.GoblinChampionDirections?.portrait(fr):art?.request(kind,fr,'S');
+  if(!sp)return null;
+  const sc=NA_SPEC[kind].sc||1;
+  const box=who==='shnyr'?[31,25,29,27.5]:who==='gob'?[21.5,20.5,13,13.5]:[sp.ax-11*sc,sp.ay-38*sc,22*sc,24*sc];
+  return{sp,box,renderer:who==='champ'?'GoblinChampionDirections.portrait':'OldGoldFrogTrollArtwork.request('+kind+',S)',frame:fr,direction:'S'};
+ }
  function creatureSource(who,f){
   const fr=f?'i8':'i0';
+  if(goblins[who])return goblinSource(who,fr);
+  if(who==='troll'){const sp=globalThis.ForestTrollCombat?.frame('S',fr);if(sp)return{sp,box:[sp.ax-16,sp.ay-67,33,34],renderer:'ForestTrollCombat.frame(S)',frame:fr,direction:'S'};}
   if(who==='troll'&&globalThis.FantasyPublishedForestfolk){const sp=naFrame('troll',fr),S=NA_SPEC.troll,P=naPose(fr),rig=FantasyPublishedForestfolk.trollRig(P,false),sq=P.sq||1,z=Math.sqrt(sq);return{sp,box:[sp.ax+(P.x||0)*S.sc+(rig.hx/3-18)/z,sp.ay+(P.y||0)*S.sc+(rig.hy/3-15)*sq,36/z,36*sq],renderer:'naFrame(troll)',frame:fr};}
   if(who==='zhab'&&globalThis.FantasyPublishedFrogs?.enabled){
    const frogs=globalThis.FrogDirections;
@@ -71,13 +100,29 @@
   return null;
  }
  function creatureFace(who,f){const s=creatureSource(who,f);return s?cached(s.sp,s.box,'creature|'+who+'|'+!!f):'';}
- campFaceUrl=function(who,f){return creatureFace(who,f)||goblinFace(who,f)||named(who,f)||oldFace(who,f);};
- pxfFaceUrl=function(who,f){return creatureFace(who,f)||goblinFace(who,f)||named(who,f)||oldPixel(who,f);};
+ campFaceUrl=function(who,f){return creatureFace(who,f)||named(who,f)||oldFace(who,f);};
+ pxfFaceUrl=function(who,f){return creatureFace(who,f)||named(who,f)||oldPixel(who,f);};
+ // The dialogue keeps its DOM between lines by one speaker. Replace its cold
+ // fallback once artwork arrives, even if the player leaves this line open.
+ if(typeof campSetFace==='function'){
+  const nativeSetFace=campSetFace;
+  campSetFace=function(E,w,who){
+   const el=E.dlg.querySelector('.cd-face');
+   if(el.dataset.who===who)return;
+   nativeSetFace(E,w,who);
+   let pending;
+   if((who==='gob'||who==='shnyr')&&!goblinSource(who,'i0'))pending=globalThis.OldGoldFrogTrollArtwork?.prepare(goblins[who],'S');
+   else if(who==='troll'&&!globalThis.ForestTrollCombat?.frame('S','i0'))pending=globalThis.ForestTrollCombat?.ready;
+   else if(roles[who]&&personSprite(namedHolder(who),'S','idle',0)?._pendingSprite)pending=api.ready;
+   pending?.then(ok=>{if(ok!==false&&el.dataset.who===who)el.innerHTML=campFace(w,who);});
+  };
+ }
  portraitURL=function(type,look=3,sx=''){
+  if(type==='smelter'&&look===CAMP_VASKA_LOOK)return personCrop(namedHolder('vaska'),0,48,true);
   if(!OUTFIT[type]||(UNIT_TYPES[type]&&UNIT_TYPES[type].animal))return oldPortrait(type,look,sx);
   const me=type==='hero'?(Game.hero?.look===look?Game.hero:Game.units.find(u=>u.type==='hero'&&u.look===look)):null;
   return personCrop(me||{type,look,sx,carry:null},0,48,true)||oldPortrait(type,look,sx);
  };
- const api=globalThis.FantasyPublishedPortraits={version:1,roles:[...Object.keys(roles),...Object.keys(goblins),'troll','zhab'],pendingRoles:['mrak','golem'],cache,namedHolder,personCrop,creatureSource,native:{camp:oldFace,pixel:oldPixel,portrait:oldPortrait}};
+ const api=globalThis.FantasyPublishedPortraits={version:1,roles:[...Object.keys(roles),...Object.keys(goblins),'troll','zhab'],pendingRoles:['mrak','golem'],cache,namedHolder,villagerHolder,personCrop,creatureSource,native:{camp:oldFace,pixel:oldPixel,portrait:oldPortrait}};
  api.ready=Promise.all([globalThis.FantasyPublishedArt?.ready,globalThis.FantasyPublishedAppearanceArt?.ready,globalThis.FantasyDarkCourtPolish?.ready]).then(()=>{for(const who of ['mrak','golem'])if(creatureSource(who,0)){api.roles.push(who);api.pendingRoles=api.pendingRoles.filter(x=>x!==who);}cache.clear();if(typeof PORTRAIT_CACHE!=='undefined')PORTRAIT_CACHE.clear();});
 })();

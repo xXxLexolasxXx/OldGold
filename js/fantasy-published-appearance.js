@@ -74,7 +74,7 @@
   const guild=dwarfGuildWear(holder),nativeCoat=O.robe?O.robeCol||O.coat||L.green:O.coat||L.green;
   const coat=guild&&!(app?.[7]>=0)?guild.style.coat:nativeCoat;
   const beard=app?.[2]>=0?HA_BEARD_COLS[app[2]]:L.bcol||BEARDS[L.beard%BEARDS.length];
-  const workwearDefault=!guild&&dwarfWorkwear(holder)&&!(app?.[2]>=0);
+  const workwearDefault=!guild&&dwarfWorkwear(holder)&&!O.storyHair&&!(app?.[2]>=0);
   return{holder,app,O,L,sex,look,cap,coat,guild,beard,beardTone:beardTone(workwearDefault?'#493326':beard),hair:O.fem?HAIR:L.hair||L.bcol||BEARDS[L.beard%BEARDS.length]};}
  function beardTone(colour){
   const channels=rgb(colour),peak=Math.max(...channels);

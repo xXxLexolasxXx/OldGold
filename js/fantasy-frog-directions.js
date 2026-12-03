@@ -27,6 +27,9 @@
  const redrawStartup=window.FrogRedrawStart;
  let redrawBytes=0;
  const startup=window.FrogStartFrames;
+ // Texel coordinates of the staff light on the five bundled ftR idle poses.
+ // These match ember[view].i0 in frogfolk-redraw/frames.json even before either request completes.
+ const startupEmbers={S:[116,84],SE:[119,85],E:[117,74],NE:[119,84],N:[119,84]};
  let frequent,rare,activeActor=null,proceduralBuilds=0,pendingHolds=0,fullMaterializations=0;
  const script=document.currentScript;
  const redrawReady=loadRedraw();
@@ -759,11 +762,13 @@
   const mirror=birthFrame!==undefined?(actor.face<0?-1:1):Math.abs(aimX)>.01?(aimX<0?-1:1):(actor.face<0?-1:1);
   const aimY=event.y-actor.y,view=views[(Math.round(Math.atan2(aimX,aimY)/(Math.PI/4))+8)%8];
   const frameKey=redraw?redrawPose(actor.k,view,fr):null;
-  const ember=redraw?.ember?.[view]?.[frameKey];
+  const ember=redraw?redraw.ember?.[view]?.[frameKey]:
+   useRedraw&&redrawStartup?.['ftR/'+view+'/i0']?startupEmbers[view]:null;
   const rank=typeof n2Sz==='function'?n2Sz(actor):1;
   let spotX=dx*size,spotY=dy*size;
   if(ember){
-   const [mx,my,rot]=redrawMotion(actor.k,fr,frameKey),cx=ember[0]/2-S.ax,cy=ember[1]/2-S.ay;
+   const [mx,my,rot]=redraw?redrawMotion(actor.k,fr,frameKey):[0,0,0];
+   const cx=ember[0]/2-S.ax,cy=ember[1]/2-S.ay;
    spotX=(Math.round(mx*2)/2+cx*Math.cos(rot)-cy*Math.sin(rot))*rank;
    spotY=(Math.round(my*2)/2+cx*Math.sin(rot)+cy*Math.cos(rot))*rank;
   }

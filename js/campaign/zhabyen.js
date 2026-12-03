@@ -18,16 +18,6 @@ function campZbJoin(C, x, y) {
   C.zb = { x: s[0] + 0.5, y: s[1] + 0.5, face: 1, mv: 0, ph: 0, cd: 1, said: 0 };
 }
 
-// угощение: хлеб со своих складов (сколько найдётся)
-function campZbFeed(n) {
-  for (const b of Game.buildings) {
-    if (n <= 0) break;
-    if (b.removed || b.foreign || !b.isStore || !b.isStore()) continue;
-    const k = Math.min(n, Math.max(0, b.stock.bread || 0));
-    b.stock.bread -= k; n -= k;
-  }
-}
-
 function campZbTick(C, dt) {
   const Z = C.zb;
   if (!Z || !dt) return;

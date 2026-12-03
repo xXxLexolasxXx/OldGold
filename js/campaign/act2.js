@@ -164,8 +164,7 @@ function camp2Vaska(C) {
   C.flags.vaska = 1;
   const [vx, vy] = CAMP2.vaska;
   for (let dy = -2; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) { const i = idx(vx + dx, vy + dy); if (inb(vx + dx, vy + dy) && World.obj[i] && World.obj[i].t === 'stone') World.obj[i] = null; }
-  const u = spawnUnit('smelter', vx, vy + 1);
-  if (u) u.cname = 'Васька';
+  campSpawnVaska(vx,vy+1);
   floater(vx, vy - 1, 'Васька спасён!', '#ffe080');
   fxBurst((vx + 0.5) * TILE, vy * TILE, 20, ['#8a7a6a', '#c8b898'], 80, 60, 1, 2.6, 160);
 }

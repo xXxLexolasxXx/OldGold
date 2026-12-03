@@ -200,6 +200,29 @@ function playAct(act, seed) {
     if (sc.mode !== 'scenario') fail(`${tag}: не сценарий «Тишина дороже золота»`);
     if (!sc.foe) fail(`${tag}: нет настоящего Малгора`);
     if (!sc.leg || !sc.vaska) fail(`${tag}: наследие не перешло`);
+    const smiths='Game.units.filter(u=>u.type==="smelter"&&u.look===CAMP_VASKA_LOOK)';
+    const identity=srvRun(smiths+'[0]?.id');
+    if(!identity||srvRun(smiths+'.length')!==1)fail(tag+': нет уникального облика Васьки');
+    srvRun("spawnUnit('smelter',Game.hero?.x||20,Game.hero?.y||20)");
+    srvRun('coopUnitsBuild()');
+    for(const [client,wire] of [[cli[0],srvRun('coopUnitsPacket()')],[cli[1],srvRun("coopUnitsFor('проверка-облика')")]]){
+      const row=JSON.parse(wire).units.find(u=>u.i===identity);
+      if(!row||row.t!=='smelter'||row.lk!==0x30000)fail(tag+': в пакете утрачен именной look');
+      deliver(client,wire);
+      if(client.h.run(smiths+'.length')!==1||client.h.run(smiths+'[0]?.id')!==identity)fail(tag+': зеркало сместило облик на другого жителя');
+    }
+    const restored=restartServer(srv,seed+20);
+    if(restored.err||restored.srv.h.run(smiths+'.length')!==1||restored.srv.h.run(smiths+'[0]?.cname')!=='Васька')
+      fail(tag+': имя или костюм Васьки потерялись после повторного открытия мира');
+    if(!restored.err){
+      const inherited=restored.srv.h.run(`(() => {
+        const dad=${smiths}[0],mom=Game.units.find(u=>u!==dad&&u.fam),old=Math.random;
+        try { Math.random=()=>.1; famBirth(mom,dad); } finally { Math.random=old; }
+        return Game.units[Game.units.length-1].look;
+      })()`);
+      if(inherited!==36)fail(tag+': ребёнок получил персональный костюм кузнеца');
+      console.log(`Проверка: Васька — облик ${srvRun(smiths+'[0]?.look')}, полный и дельта-пакеты, повторная загрузка; наследуемая внешность ребёнка ${inherited}`);
+    }
     const hh = srvRun('Game.units.filter(u => u.type === "hero" && u.owner).length');
     if (hh !== 2) fail(`${tag}: героев ${hh} из 2`);
     for (const [k, c] of cli.entries()) { const v = JSON.parse(c.h.run('JSON.stringify({ camp: !!Game.camp, mode: Game.goal && Game.goal.mode })')); if (v.camp) fail(`${tag}: клиент ${NICKS[k]} остался в зеркале кампании`); if (v.mode !== 'scenario') warn(`${tag}: у клиента ${NICKS[k]} цель сценария «${v.mode}»`); }

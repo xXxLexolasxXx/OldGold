@@ -37,6 +37,18 @@ const CAMP_WHO = {
 const CampBoot = { on: false };      // идёт сборка мира акта: Малгор не создаётся
 
 Game.camp = null;
+// Named world appearance. Random villagers use 0..999 and legacy costumes
+// occupy LG_SPECIAL_BASE + a small preset index. Saves and coop carry look.
+const CAMP_VASKA_LOOK = 0x30000, CAMP_VASKA_BASE_LOOK = 36;
+function campSpawnVaska(x,y) {
+  const u = spawnUnit('smelter',x,y);
+  if (u) {
+    u.look=CAMP_VASKA_LOOK;
+    u.cname='Васька';
+    if(u.fam)u.fam.n=u.cname;
+  }
+  return u;
+}
 
 // ---------- Прогресс кампании (у игрока, не у мира) ----------
 
@@ -157,7 +169,9 @@ function campMarch(units, x, y, spread = 3) {
 }
 function campMarchGo(u) {
   const [x, y, spread] = Game.camp.flags.march, k = u.marchK || 0;
-  const tx = Math.round(x + ((k * 7) % (spread * 2 + 1)) - spread), ty = Math.round(y + ((k * 3) % 3) - 1);
+  const width = spread * 2 + 1;
+  const tx = Math.round(x + (k % width) - spread);
+  const ty = Math.round(y + (Math.floor(k / width) % 3) - 1);
   u.action = null; u.brk = null;
   u.proc = u.marchProc = (function* () {
     while (Game.camp && Game.camp.flags.march) {
@@ -241,7 +255,12 @@ const CAMP_STEP = {
         }
         return s.done;
       }
-      if (!campHasUI() && s.pick < 0) { const pre = Game.__campPick && Game.__campPick[S.id]; campChoose(C, pre != null ? pre : Math.max(0, S.opts.findIndex(o => o.def))); s.done = true; }   // __campPick — ответы тестов
+      if (!campHasUI() && s.pick < 0) {
+        const pre = Game.__campPick && Game.__campPick[S.id];
+        if (pre != null) campChoose(C, pre);
+        if (s.pick < 0) campChoose(C, Math.max(0, S.opts.findIndex(o => o.def)));
+        s.done = s.pick >= 0;
+      }
       return s.done;
     },
   },
@@ -280,6 +299,15 @@ function campChoose(C, i) {
   if (!S || S.k !== 'choice' || s.pick >= 0) return;
   const o = S.opts[i];
   if (!o) return;
+  if (o.cost) {
+    if (!dilAfford(o.cost)) {
+      const text = 'Не хватает припасов для этого решения';
+      if (campSrv()) coop.out.push({ msg: { t: 'toast', text } });
+      else campSay(text);
+      return;
+    }
+    for (const [good, count] of Object.entries(o.cost)) dilTake(good, count);
+  }
   s.pick = i;
   (C.flags.choices || (C.flags.choices = {}))[S.id] = i;
   if (o.fx) o.fx(C);

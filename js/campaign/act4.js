@@ -256,7 +256,7 @@ CAMP_ACTS[4] = {
     const [sx, sy] = CAMP4.start, extra = ['serf', 'farmer', 'baker', 'builder', 'woodcutter', 'serf', 'brewer', 'stonemason'];
     for (let k = 0; campPeople() < want && k < 60; k++) { const s = randomFreeNear(sx, sy + 2, 1, 8); if (s) spawnUnit(extra[k % extra.length], s[0], s[1]); }
     for (let i = Game.units.length - 1; i >= 0 && campPeople() > want; i--) { const u = Game.units[i]; if (u.type === 'serf') { Game.units.splice(i, 1); Game.unitMap.delete(u.id); if (u.releaseOcc) u.releaseOcc(); } }
-    if (L.a2 && L.a2.vaska) { const s = randomFreeNear(sx + 2, sy, 0, 6); if (s) { const u = spawnUnit('smelter', s[0], s[1]); if (u) u.cname = 'Васька'; } }
+    if (L.a2 && L.a2.vaska) { const s = randomFreeNear(sx + 2, sy, 0, 6); if(s)campSpawnVaska(...s); }
     const store = Game.buildings.find(b => b.type === 'storehouse');
     const gift = (L.a3 && L.a3.gift) || {};
     Object.assign(store.stock, { bread: 20 + (gift.bread || 0), stone: 10 + (gift.stone || 0), timber: 10, sausage: 6 });

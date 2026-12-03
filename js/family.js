@@ -124,7 +124,8 @@ function famBirth(mom, dad) {
   const p = (typeof randomFreeNear === 'function' && randomFreeNear(Math.floor(mom.x), Math.floor(mom.y), 0, 2)) || [Math.floor(mom.x), Math.floor(mom.y)];
   const k = spawnUnit('kid', p[0], p[1]);
   const heir = Math.random() < 0.5 ? dad : mom;
-  k.look = heir.look;                                   // весь в отца (или в мать): колпак, борода, нос
+  // Дети наследуют черты кузнеца, его именной сюжетный костюм остаётся у него.
+  k.look = typeof CAMP_VASKA_LOOK !== 'undefined' && heir.look === CAMP_VASKA_LOOK ? CAMP_VASKA_BASE_LOOK : heir.look;
   const fem = Math.random() < 0.45;
   k.fam = { n: famPick(fem ? FAM_F : FAM_M), r: dad.fam.r, sx: fem ? 'f' : 'm', a: 0, sp: 0, pn: [dad.fam.n, mom.fam.n], kn: [], g: Math.max(dad.fam.g || 1, mom.fam.g || 1) + 1 };
   k.food = 1; k.cname = k.fam.n;

@@ -78,10 +78,13 @@ function campKvSprite(v, ph) {
   return (CAMP_PROP_SPR[key] = toPixelArt(cv, 3, { outline: true, outlineDark: 0.3, alphaCut: 100 }));
 }
 // x, y — клетка (как у campDrawNpc); flip — идёт влево
-function campDrawKvAt(c, v, ph, x, y, flip) {
-  const s = campKvSprite(v, ph), px = Math.round(x * TILE + 16), py = Math.round(y * TILE + 26 - 44);
-  if (!flip) { c.drawImage(s, px - 20, py); return; }
-  c.save(); c.translate(px, py); c.scale(-1, 1); c.drawImage(s, -20, 0); c.restore();
+function campDrawKvAt(c,v,ph,x,y,flip,view='E',moving=true) {
+  const holder = globalThis.FantasyPublishedPortraits?.villagerHolder(v);
+  const scene = holder && campStoryFrame(holder,CAMP_KV[v].item,view,moving,ph);
+  const spr = scene || campKvSprite(v,moving?Math.floor(ph*4/WALK_FRAMES)%4:0);
+  const px = Math.round(x*TILE+16), py = Math.round(y*TILE+26)-44;
+  c.save(); c.translate(px,py); if(flip)c.scale(-1,1);
+  c.drawImage(spr,-20,0,40,48); c.restore();
 }
 
 // ---------- Руины Подгорья (акт 2) ----------
@@ -126,19 +129,12 @@ function campDrawRuin(c, r) {
 }
 
 // ---------- Телеги обоза (акт 4): крытый воз, тянет горный козёл ----------
-// 8 кадров: ноги козла (4 фазы) × поворот спиц; смотрит вправо, влево — зеркалим
+// Крытый кузов со спицами сохраняет свой рисунок. Козёл рисуется отдельным
+// штатным кадром зверя, в той же точке у оглобли.
 function campDrawCartArt(c, f) {
-  const leg = [0, 1, 0, -1][f % 4] * 2, spin = f * Math.PI / 16;
+  const spin = f * Math.PI / 16;
   c.fillStyle = 'rgba(10,8,4,0.3)'; c.beginPath(); c.ellipse(-4, 0, 20, 3.4, 0, 0, 7); c.fill();
-  // козёл: серо-белый, рога-завитки, бородка
-  naLimb(c, 14, -8, 14 + leg, 0, 1.6, '#8a8278'); naLimb(c, 22, -8, 22 - leg, 0, 1.6, '#8a8278');
-  ellipse(c, 18, -11, 6.4, 4, '#e0dcd2'); ellipse(c, 16, -12, 4, 2.6, '#f2eee4');
-  naLimb(c, 13, -8, 13 - leg, 0, 1.7, '#d8d2c4'); naLimb(c, 21, -8, 21 + leg, 0, 1.7, '#d8d2c4');
-  ellipse(c, 25, -15, 3, 2.6, '#e0dcd2'); ellipse(c, 27.4, -14.2, 1.6, 1.2, '#c8c0b4');
-  c.strokeStyle = '#8a7a5a'; c.lineWidth = 1.2; c.beginPath(); c.arc(23.6, -18, 2.2, Math.PI * 0.9, Math.PI * 2.1); c.stroke();
-  poly(c, [[26, -13], [27, -9.6], [25.4, -12.4]], '#c8c0b4');
-  c.fillStyle = '#1a0f0a'; c.fillRect(25.6, -16, 0.9, 0.9);
-  naLimb(c, 6, -9, 14, -11, 1.2, '#4a3020');                                                // оглобля
+  naLimb(c, 6, -9, 19, -11, 1.2, '#4a3020');                                                // оглобля
   // воз: короб, парусиновый верх с заплатой, мешки и бочонок сзади
   poly(c, [[-22, -16], [6, -16], [6, -7], [-22, -7]], '#6a4424'); c.fillStyle = '#8a5a30'; c.fillRect(-22, -16, 28, 2);
   c.fillStyle = '#4a2e18'; for (const x of [-15, -6]) c.fillRect(x, -15, 1, 8);
@@ -166,5 +162,8 @@ function campCartSprite(f) {
 // x, y — клетка; ph — пройденный путь, клеток (крутит колёса и ноги); flip — едет влево
 function campDrawCartAt(c, x, y, ph, flip) {
   const s = campCartSprite(Math.floor(ph * 3) & 7), px = Math.round(x * TILE + 16), py = Math.round(y * TILE + 26 - 40);
-  c.save(); c.translate(px, py); if (flip) c.scale(-1, 1); c.drawImage(s, -34, 0); c.restore();
+  const n=crFrames('goat'), goat=creatureSprite('goat',Math.floor(ph*3*n/4)%n,null);
+  const [w,h,ax,ay]=CR_SIZE.goat;
+  c.save(); c.translate(px,py); if(flip)c.scale(-1,1);
+  afBlit(c,goat,18-ax,40-ay,w,h); c.drawImage(s,-34,0); c.restore();
 }
