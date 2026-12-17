@@ -1388,7 +1388,7 @@ function rowcPush(list, c, x0, y0, x1, y1) {
 // A cold overview otherwise paints every uncached tree individually while
 // waiting for its row. Build the same row canvases incrementally at rest.
 function requestOverviewRows(frameStart) {
-  if (!R.cam || !R.canvas || typeof requestIdleCallback !== 'function' ||
+  if (R.overviewResume > frameStart || !R.cam || !R.canvas || typeof requestIdleCallback !== 'function' ||
       typeof Fps === 'undefined' || !Fps.eco || R.noFarCache || R.cam.z < 1) return;
   rowcSyncWorld();
   const k = .5 * screenDPR(), cw = Math.round(16 / k);
@@ -1412,7 +1412,8 @@ function requestOverviewRows(frameStart) {
   const job = overviewRows;
   if (job.row > last) return;
   const warm = end => {
-    if (document.hidden || R.cam.z < 1 || job !== overviewRows || ROWC.world !== World.terrain ||
+    if (document.hidden || R.overviewResume > performance.now() ||
+        R.cam.z < 1 || job !== overviewRows || ROWC.world !== World.terrain ||
         ROWC.trees !== SPR.trees || !Fps.eco || R.noFarCache) return;
     const mode = typeof seaVisMode === 'function' ? seaVisMode() : 'base';
     if (window.FantasyTreesPolish && !window.FantasyTreesPolish.cache[mode]) return;

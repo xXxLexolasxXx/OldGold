@@ -109,7 +109,11 @@ function initTouch() {
     T.mode = 'pinch';
     T.pinch = { d: dist(a, b), z: R.cam.z, w: screenToWorld(m[0], m[1]) };
     // Reserve the first gesture frame before the browser delivers touchmove.
-    R.zoomPending = performance.now() + 250;
+    const now = performance.now();
+    R.zoomPending = now + 250;
+    // Let the first touchmove through before preparing offscreen rows.
+    // A stationary two-finger hold must not starve the cache.
+    R.overviewResume = now + 70;
     clearToolDrag();
   };
 
@@ -135,6 +139,7 @@ function initTouch() {
 
   cv.addEventListener('touchmove', e => {
     if (T.mode === 'pinch' && e.touches.length >= 2) {
+      R.overviewResume = 0;
       const a = local(e.touches[0]), b = local(e.touches[1]);
       const m = mid(a, b);
       // масштаб ступенями: ближайший из ZOOMS к начальному × растяжение пальцев
@@ -168,6 +173,7 @@ function initTouch() {
   }, { passive: true }); // #game uses touch-action: none; touchend suppresses compatibility mouse events.
 
   const end = e => {
+    R.overviewResume = 0;
     if (e.cancelable) e.preventDefault();
     if (e.type === 'touchcancel') {
       T.mode = null;
