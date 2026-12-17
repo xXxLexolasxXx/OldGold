@@ -200,6 +200,10 @@
   o.putImageData(ink,left,top);
   c.drawImage(cv,0,0,PW,PH);
  }
+ function capContextOptions(q,opt){
+  if(opt.nohat||q.O.skHat>=0||String(q.O.cap).startsWith('cls:'))return;
+  return q.sex==='f'&&(q.L.hs===2||q.L.hs===3)?{willReadFrequently:true}:undefined;
+ }
  function cap(c,q,G,view,frame){const O=q.O,L=q.L,x=PFX+(G.child?1.1:0),y=G.capY,cap=q.cap,sway=Math.sin((Number(frame)||0)*.8)*.3;
   const cls=typeof O.cap==='string'&&O.cap.startsWith('cls:')?O.cap.slice(4):'',rise=O.skHat>=0?(O.skHat===0?14:O.skHat===4?10:O.skHat===5?12:11):cls?({mage:16,priest:14,warrior:12,barbarian:10,archer:12,druid:14,rogue:11,monk:4,bard:13,paladin:13}[cls]||14):O.cap==='baker'?14:q.sex==='f'&&(L.hs===2||L.hs===3)?8:(O.cap==='wizard'?15:CAP_TALL[L.capStyle||0]+(L.capStyle===9?4:2));
   const ys=Math.min(1.05,Math.max(.4,(y+Math.min(0,G.dip)-1.3)/rise));c.save();c.translate(x,y);c.scale(G.child?1.42:1.28,ys);
@@ -543,7 +547,9 @@
   const u=q.holder,atlas=bodyMaskAtlas(q),base=worldBases.get(atlas+'|'+view)||loadWorldBase(atlas,view);
   if(!base)return previous({...actor,_spr:null},view,pose,frame,opt);
   const {G,info,basePixels,ramps,uniform,protectedInk,armMasks}=base,H=capLayout(q,G,view);
-  const cv=mkCanvas(info.w,info.h),c=cv.getContext('2d'),im=new ImageData(new Uint8ClampedArray(basePixels),info.w,info.h);
+  // Small kerchief paths otherwise compile a new GPU gradient on the first
+  // overview frame. Keep the two cap passes on the same CPU raster path.
+  const cv=mkCanvas(info.w,info.h),c=cv.getContext('2d',capContextOptions(q,opt)),im=new ImageData(new Uint8ClampedArray(basePixels),info.w,info.h);
   const d=im.data,palette=[null,rgb(SKINS[q.L.skin%3][0]),rgb(q.beardTone),rgb(q.hair),rgb(q.cap),rgb(q.coat),rgb(q.O.vest||q.coat),rgb(q.O.vest||q.coat),rgb(q.O.skirt||q.coat)];
   for(const {tone,factor,indices} of ramps){
    const col=palette[tone],r=Math.round(col[0]*factor),g=Math.round(col[1]*factor),b=Math.round(col[2]*factor);
@@ -712,7 +718,7 @@
     if(workwear&&q.sex!=='f'&&!q.L.noBeard&&!beardChange)paintWorkwearBeard(c,G,view,shape,q.beardTone);
     drawFaceUnderBrim(c,q,G,view);
    });
-   let capLayer=null,capRows=0;if(capChange&&!opt.nohat){const H=capLayout(q,G,view);capLayer=mkCanvas(PW*K,PH*K);const hc=capLayer.getContext('2d');hc.scale(K,K);hc.imageSmoothingEnabled=false;transformed(hc,G,()=>{if(!guildHat(hc,q,G,H)){cap(hc,q,{...G,capY:H.anchor},H.view,frame);lowBrim(hc,q,G,view);}});capRows=yield* cropCapBelow(capLayer,info,H.bottom,G.child);if(G.child)transformed(hc,G,()=>childCapNose(hc,q,G,view));c.drawImage(capLayer,0,0,PW,PH);}
+   let capLayer=null,capRows=0;if(capChange&&!opt.nohat){const H=capLayout(q,G,view);capLayer=mkCanvas(PW*K,PH*K);const hc=capLayer.getContext('2d',capContextOptions(q,opt));hc.scale(K,K);hc.imageSmoothingEnabled=false;transformed(hc,G,()=>{if(!guildHat(hc,q,G,H)){cap(hc,q,{...G,capY:H.anchor},H.view,frame);lowBrim(hc,q,G,view);}});capRows=yield* cropCapBelow(capLayer,info,H.bottom,G.child);if(G.child)transformed(hc,G,()=>childCapNose(hc,q,G,view));c.drawImage(capLayer,0,0,PW,PH);}
    if(capeChange&&view==='N'){c.save();c.translate(PFX,PFY);c.scale(1.6,1);skinCape(c,q.O.skCape,view,-13,-6,true);c.restore();}if(fore){if(!ap&&!opt.nohat&&!cls){if(capLayer)yield* drawHeadForeground(c,capLayer,paint.fore,capRows);}else c.drawImage(fore,0,0,PW,PH);}
   } else paint.cv.getContext('2d').putImageData(paint.data,0,0);
   if(q.guild&&view==='E'&&pose==='fight')yield* clearDetachedFightOutline(out,G);

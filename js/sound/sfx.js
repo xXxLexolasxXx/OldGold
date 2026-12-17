@@ -457,16 +457,17 @@ function sfxTick(dt) {
 function setSfx(on) {
   Sfx.on = on;
   try { localStorage.setItem('feod.sfx', on ? '1' : '0'); } catch (e) { /* нет доступа к хранилищу */ }
+  if (on && !Sfx.ctx) sfxInit();
   if (Sfx.ctx) { audioSetBus('sfx', on); audioSetBus('amb', on); audioSetBus('ui', on); }
 }
 
 function initSfx() {
   try { Sfx.on = localStorage.getItem('feod.sfx') !== '0'; } catch (e) { Sfx.on = true; }
-  audioKickOnGesture(sfxInit);
+  audioKickOnGesture(() => { if (Sfx.on) sfxInit(); });
   const btn = document.getElementById('sfx-btn');
   if (btn) {
     const sync = () => { btn.classList.toggle('active', Sfx.on); btn.classList.toggle('off', !Sfx.on); btn.textContent = Sfx.on ? '🔊 Звуки' : '🔈 Звуки: выкл'; btn.title = Sfx.on ? 'Звуки: вкл' : 'Звуки: выкл'; };
-    btn.onclick = (e) => { e.stopPropagation(); sfxInit(); setSfx(!Sfx.on); sync(); };
+    btn.onclick = (e) => { e.stopPropagation(); setSfx(!Sfx.on); sync(); };
     sync();
   }
 }

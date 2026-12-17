@@ -8,7 +8,19 @@
   const kinds = ['pixie', 'fairy'];
   const before = new Map();
   const frames = NA_ALL.concat(...NA_EXTRA.pixie.map(k => NA_FRAMES[k]));
-  kinds.forEach(k => frames.forEach(f => before.set(k+'|'+f, naFrame(k, f))));
+  const originalPoses = new Map(frames.map(f => [f, naPose(f)]));
+  const sources = new Map(kinds.map(kind => {
+    const spec = NA_SPEC[kind];
+    return [kind, {spec:{...spec, pal:spec.pal && {...spec.pal}}, draw:NA_DRAW[kind], px:NA_PX[kind] || null}];
+  }));
+  // Only comparison tools request these historical frames. Keep their first results outside the game's LRU.
+  function beforeFrame(f, kind = 'pixie') {
+    const source = sources.get(kind), pose = originalPoses.get(f);
+    if (!source || !pose) return;
+    const key = kind+'|'+f;
+    if (!before.has(key)) before.set(key, naRasterFrame(kind, f, source.spec, {...pose}, source.draw, source.px));
+    return before.get(key);
+  }
   function flowerPixie(c, P, kind='pixie', frame='i0') {
     const forest = kind === 'fairy';
     const ink = '#3d3435', leaf = naK(P, forest ? '#526e52' : '#6e8860');
@@ -165,7 +177,13 @@
     c.restore();
   }
   kinds.forEach(k => { NA_DRAW[k]=(c,P,f)=>flowerPixie(c,P,k,f); });
-  for(const key of naCache.keys()) if(kinds.some(k=>key.startsWith(k+'|')))naCache.delete(key);
+  for (const [key, sprite] of naCache) {
+    const [kind, f] = key.split('|');
+    if (!sources.has(kind)) continue;
+    if (originalPoses.has(f)) before.set(key, sprite);
+    naCachePx -= sprite.cv.width * sprite.cv.height;
+    naCache.delete(key);
+  }
   // The approved buildings use a 2x backing canvas at unchanged world size.
   // Render the fairy on that same half-world-pixel grid, without the legacy
   // 3x -> 1x palette quantizer and extra one-world-pixel outline pass.
@@ -220,7 +238,7 @@
       }
     };
   }
-  window.FantasyNeutralPolish={kinds,kind:'pixie',pixelRatio:2,modelScale,frames:frames.slice(),before:(f,k='pixie')=>before.get(k+'|'+f),after:(f,k='pixie')=>naFrame(k,f),original};
+  window.FantasyNeutralPolish={kinds,kind:'pixie',pixelRatio:2,modelScale,frames:frames.slice(),before:beforeFrame,after:(f,k='pixie')=>naFrame(k,f),original};
   // Opt-in visual rehearsal in the real village renderer. The sample actors
   // enter the normal depth list alongside buildings and dwarves; they do not
   // join simulation, combat, population or saves.

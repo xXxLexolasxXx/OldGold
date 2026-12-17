@@ -160,10 +160,10 @@ const naCache = new Map();
 // стоя, в пикселях арта (3 на игровой), начало — у ног, лицом вправо. Сдвиг, наклон и вспышку удара
 // из позы накладывает naPxFrame. На телефонах (PX_FINE = 1) кадр сводится в ×1 (pxToCoarse).
 const NA_PX = {};
-function naPxFrame(kind, S, P, fr) {
+function naPxFrame(kind, S, P, fr, draw = NA_PX[kind]) {
   const W = S.w * 3, H = S.h * 3, AX = S.ax * 3, AY = S.ay * 3, sc = (S.sc || 1) * 3;
   const K = fzPxKit(W, H, AX, AY);
-  NA_PX[kind](K, P, fr);
+  draw.call(NA_PX, K, P, fr);
   const art = K.done(), out = mkCanvas(W, H), o = out.getContext('2d');
   o.imageSmoothingEnabled = false;
   o.translate(AX + Math.round(P.x * sc), AY + Math.round(P.y * sc));
@@ -199,11 +199,24 @@ function naFrame(kind, fr) {
     if (fb && (!heavyBuildOk(true) || !spriteBudgetOk(true))) return fb;
   }
   const t0 = performance.now();
-  const S = NA_SPEC[kind], F = PX_FINE;
-  const P = naPose(fr);
+  s = naRasterFrame(kind, fr);
+  const out = s.cv;
+  naCachePx += out.width * out.height;
+  while (naCachePx > NA_CACHE_PX && naCache.size) {
+    const k0 = naCache.keys().next().value, c0 = naCache.get(k0).cv;
+    naCachePx -= c0.width * c0.height; naCache.delete(k0);
+  }
+  naCache.set(key, s);
+  if (heavy) { spriteSpent(t0); heavySpent(t0); }
+  if (NA_PX[kind] && typeof artStorePush === 'function') artStorePush('na:', key, out, { ax: s.ax, ay: s.ay, w: s.w, h: s.h, fine: out.fine });
+  return s;
+}
+// Чистая отрисовка одного кадра. Игровой LRU, очередь отложенной сборки и сохранение остаются у naFrame.
+function naRasterFrame(kind, fr, S = NA_SPEC[kind], P = naPose(fr), draw = NA_DRAW[kind], px = NA_PX[kind]) {
+  const F = PX_FINE;
   P.pal = S.pal || null;
   let out;
-  if (NA_PX[kind]) out = pxToCoarse(naPxFrame(kind, S, P, fr));   // на телефоне — тот же арт, сведённый в ×1
+  if (px) out = pxToCoarse(naPxFrame(kind, S, P, fr, px));   // на телефоне — тот же арт, сведённый в ×1
   else {
     // мелкий пиксель: F деталей на игровой пиксель, сверхвыборка 2 на пиксель арта (при F = 1 — 3, как было)
     const [cv, c] = mkSprite(S.w, S.h, F > 1 ? 2 * F : 3);
@@ -211,7 +224,7 @@ function naFrame(kind, fr) {
     c.save();
     c.translate(S.ax, S.ay);
     if (S.sc) c.scale(S.sc, S.sc);
-    NA_DRAW[kind](c, P, fr);
+    draw.call(NA_DRAW, c, P, fr);
     c.restore();
     out = toPixelArt(cv, F > 1 ? 2 : 3, { outline: true, outlineDark: 0.3, alphaCut: 100 });
     out.fine = F;
@@ -226,16 +239,7 @@ function naFrame(kind, fr) {
     }
     oc.putImageData(img, 0, 0);
   }
-  s = { cv: out, ax: S.ax, ay: S.ay, w: S.w, h: S.h };
-  naCachePx += out.width * out.height;
-  while (naCachePx > NA_CACHE_PX && naCache.size) {
-    const k0 = naCache.keys().next().value, c0 = naCache.get(k0).cv;
-    naCachePx -= c0.width * c0.height; naCache.delete(k0);
-  }
-  naCache.set(key, s);
-  if (heavy) { spriteSpent(t0); heavySpent(t0); }
-  if (NA_PX[kind] && typeof artStorePush === 'function') artStorePush('na:', key, out, { ax: S.ax, ay: S.ay, w: S.w, h: S.h, fine: out.fine });   // ×3-арт — в постоянный кэш (people.js)
-  return s;
+  return { cv: out, ax: S.ax, ay: S.ay, w: S.w, h: S.h };
 }
 // Готовый кадр того же вида: ближайший номер той же анимации, иначе покой, иначе любой
 function naNear(kind, fr) {

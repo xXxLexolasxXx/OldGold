@@ -11,6 +11,9 @@ const StartMenu = {
   onConnect: null,     // function({ nick, server }) -> Promise|void — подставит сетевая часть
 };
 const MP_KEY = 'feod.mp';
+// Этот признак выставляет ранний обработчик кнопок в index.html, до загрузки мира.
+const smPublicTitle = document.querySelector('#loading[data-menu-panel]');
+let smCancelLogin = null;
 
 function mpConfig() {
   let c = {};
@@ -27,13 +30,13 @@ function smBestSave() {
 }
 
 function smShow(panel) {
-  const root = document.getElementById('start-menu');
-  if (!root) return;
-  for (const p of root.querySelectorAll('.sm-panel')) p.classList.toggle('hidden', p.dataset.panel !== panel);
+  if (panel !== 'mp' && smCancelLogin) smCancelLogin();
+  window.OldGoldMenuShell.show(panel);
 }
 
 function smClose(then) {
   const box = document.getElementById('loading');
+  if (smCancelLogin) smCancelLogin();
   StartMenu.open = false;
   box.classList.remove('with-menu');
   box.classList.add('leaving');
@@ -132,6 +135,33 @@ function smMapGo(root) {
   }, 30);
 }
 
+async function smLogin(root, mode) {
+  if (smCancelLogin) return;
+  const nick = root.querySelector('#sm-nick').value.trim().slice(0, 16);
+  const server = root.querySelector('#sm-server').value.trim();
+  const msg = root.querySelector('#sm-mp-msg');
+  if (!nick) { msg.textContent = 'Введите ник — так вас увидят другие игроки'; return; }
+  mpSave({ nick, server });
+  if (!StartMenu.onConnect) { msg.textContent = 'Сетевая игра ещё готовится: ник и адрес сохранены, подключение появится в следующем обновлении.'; return; }
+  const controller = new AbortController();
+  const buttons = root.querySelectorAll('[data-sm="connect"]:enabled, [data-sm="register"]:enabled');
+  const unlock = () => { smCancelLogin = null; for (const button of buttons) button.disabled = false; };
+  smCancelLogin = () => { unlock(); msg.textContent = ''; controller.abort(); };
+  for (const button of buttons) button.disabled = true;
+  msg.textContent = 'Подключаемся…';
+  try {
+    const ok = await StartMenu.onConnect({ nick, server, mode, signal:controller.signal });
+    if (controller.signal.aborted) return;
+    unlock();
+    if (ok !== false) smClose();
+    else msg.textContent = 'Не удалось подключиться';
+  } catch (e) {
+    if (controller.signal.aborted) return;
+    unlock();
+    msg.textContent = 'Ошибка: ' + (e && e.message || e);
+  }
+}
+
 function smAction(a) {
   const root = document.getElementById('start-menu');
   if (['continue', 'new', 'mp', 'help'].includes(a)) track('menu-' + a, { continue: 'Нажал «Продолжить»', new: 'Нажал «Новая игра»', mp: 'Открыл «Мультиплеер»', help: 'Открыл «Как играть» в стартовом меню' }[a]);
@@ -145,11 +175,8 @@ function smAction(a) {
     });
   } else if (a === 'more') {
     // главное меню — три кнопки и «Ещё»; второстепенное (вызов дня, редактор, ачивки, справка, язык) — по нажатию
-    const main = root.querySelector('[data-panel="main"]'), on = main.classList.toggle('sm-more');
-    const mb = main.querySelector('[data-sm="more"]');
-    mb.querySelector('b').textContent = on ? 'Назад' : 'Ещё';
-    mb.querySelector('small').textContent = on ? '' : 'вызов дня, редактор, ачивки';
     smSubToggle(false);
+    window.OldGoldMenuShell.toggleMore();
     smShow('main');
   } else if (a === 'new') {
     smShow('mode');
@@ -183,16 +210,8 @@ function smAction(a) {
     I18N.toggle();
   } else if (a === 'back') {
     smShow('main');
-  } else if (a === 'connect') {
-    const nick = root.querySelector('#sm-nick').value.trim().slice(0, 16);
-    const server = root.querySelector('#sm-server').value.trim();
-    const msg = root.querySelector('#sm-mp-msg');
-    if (!nick) { msg.textContent = 'Введите ник — так вас увидят другие игроки'; return; }
-    mpSave({ nick, server });
-    if (!StartMenu.onConnect) { msg.textContent = 'Сетевая игра ещё готовится: ник и адрес сохранены, подключение появится в следующем обновлении.'; return; }
-    msg.textContent = 'Подключаемся…';
-    Promise.resolve(StartMenu.onConnect({ nick, server })).then(ok => { if (ok !== false) smClose(); else msg.textContent = 'Не удалось подключиться'; })
-      .catch(e => { msg.textContent = 'Ошибка: ' + (e && e.message || e); });
+  } else if (a === 'connect' || a === 'register') {
+    smLogin(root, a === 'register' ? 'register' : 'login');
   }
 }
 
@@ -243,27 +262,31 @@ function initStartMenu() {
       <div id="sm-mp-msg" class="sm-msg"></div>
       <button class="sm-btn primary" data-sm="connect"><b>Подключиться</b></button>
       <button class="sm-btn ghost" data-sm="back"><b>Назад</b></button>
-    </div>
-    <div class="sm-panel hidden" data-panel="help">
-      <ul class="sm-help">
-        <li>Стройте дороги и дома: трудяги носят товары, работяги строят.</li>
-        <li>Герой ходит быстрее: выберите его (кнопка слева внизу или H) и кликайте по делу.</li>
-        <li>Колесо мыши — масштаб, правая кнопка — тянуть карту. На телефоне: палец — карта, щипок — масштаб.</li>
-        <li>Следите за вкладкой «Хозяйство»: там все проблемы деревни.</li>
-      </ul>
-      <button class="sm-btn ghost" data-sm="back"><b>Назад</b></button>
     </div>`);
   smMusicBtnInit();
-  root.addEventListener('click', e => { const b = e.target.closest('[data-sm]'); if (b && !b.disabled) smAction(b.dataset.sm); });
+  root.addEventListener('click', e => { const b = e.target.closest('[data-sm]'); if (b && !b.disabled && (!smPublicTitle || (StartMenu.open && !StartMenu.busy))) smAction(b.dataset.sm); });
+  if (smPublicTitle) root.addEventListener('keydown', e => {
+    // У пробела на кнопке есть штатный click на keyup. Игровая пауза перехватывает keydown в окне.
+    if (StartMenu.open && e.code === 'Space') e.stopPropagation();
+  });
   window.addEventListener('keydown', e => {
     if (!StartMenu.open || e.defaultPrevented || e.isComposing) return;
+    if (smPublicTitle && StartMenu.busy) return;
+    if (smPublicTitle && e.key === 'Escape' && (root.contains(e.target) || e.target === document.body)) {
+      if (smPublicTitle.dataset.menuPanel === 'mp-list') {
+        smSubToggle(false);
+        root.querySelector('[data-sm="mp"]').focus({preventScroll:true});
+      } else if (smPublicTitle.dataset.menuPanel === 'more') smAction('more');
+      else smShow('main');
+      return;
+    }
     if (e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.closest('[data-panel="mp"]:not(.hidden)')) {
         root.querySelector('[data-sm="connect"]').click();
       }
       return;
     }
-    if (e.key === 'Enter' && !e.target?.closest?.('button, a[href]') && root.querySelector('[data-panel="main"]:not(.hidden)')) {
+    if (e.key === 'Enter' && (!smPublicTitle || smPublicTitle.dataset.menuPanel === 'main') && !e.target?.closest?.('button, a[href]') && root.querySelector('[data-panel="main"]:not(.hidden)')) {
       const sv = smBestSave();
       smAction(sv ? 'continue' : 'new');
     }
@@ -282,11 +305,14 @@ function initStartMenu() {
     Game.paused = true;
     smRender();
     const menu = document.getElementById('start-menu');
-    const action = menu.dataset.pending;
-    delete menu.dataset.pending;
     menu.dataset.ready = 'true';
+    if (smPublicTitle) queueMicrotask(() => window.OldGoldMenuShell.orderBack());
     menu.querySelector('.sm-boot-status').textContent = '';
-    if (action) setTimeout(() => { if (StartMenu.open) smAction(action); }, 0);
+    if (menu.dataset.pending) setTimeout(() => {
+      const action = menu.dataset.pending;
+      delete menu.dataset.pending;
+      if (StartMenu.open && action) smAction(action);
+    }, 0);
   };
 }
 
@@ -477,7 +503,7 @@ function decorateVines() {
 }
 let smVineShift = 0, smSlide = false;
 
-{
+if (!smPublicTitle) {
   const _show = smShow;
   smShow = function (p) {
     const panel = [...document.querySelectorAll('#start-menu .sm-panel')].find(el => el.dataset.panel === p);
@@ -563,8 +589,7 @@ function smGrow(btn) {
 }
 
 // выбор — наведение пальца/мыши и нажатие; действие откладываем на время роста
-{
-  const root = () => document.getElementById('start-menu');
+if (!smPublicTitle) {
   document.addEventListener('pointerdown', e => {
     const b = e.target.closest && e.target.closest('#start-menu .sm-btn');
     if (b && !b.disabled && !smPicking && !/^(bio:|size:|dice$)/.test(b.dataset.sm || '')) smGrow(b, VINE_KINDS[(Math.random() * 3) | 0]);
@@ -604,7 +629,8 @@ function smSub() {
     sub = document.createElement('div');
     sub.className = 'sm-sub hidden';
     sub.innerHTML = '<button class="sm-btn ghost" data-sm="mpown"><b>Свой сервер</b><small>ник и адрес друга</small></button>';
-    main.appendChild(sub);
+    if (smPublicTitle) main.querySelector('[data-sm="mp"]').after(sub);
+    else main.appendChild(sub);
   }
   return sub;
 }
@@ -621,8 +647,12 @@ function smSubToggle(open) {
   const sub = smSub(), mp = document.querySelector('#start-menu [data-sm="mp"]');
   if (!sub || !mp) return;
   const show = open === undefined ? sub.classList.contains('hidden') : open;
+  if (!show && smPublicTitle && sub.contains(document.activeElement)) mp.focus({preventScroll:true});
   sub.classList.toggle('hidden', !show);
   mp.setAttribute('aria-expanded', String(show));
+  if (smPublicTitle && (smPublicTitle.dataset.menuPanel === 'main' || smPublicTitle.dataset.menuPanel === 'mp-list')) {
+    smPublicTitle.dataset.menuPanel = show ? 'mp-list' : 'main';
+  }
 }
 {
   const _act = smAction;
@@ -843,7 +873,7 @@ function smWarm() {
   };
   next();
 }
-{
+if (!smPublicTitle) {
   const _sg = startGame;
   startGame = function () { _sg(); setTimeout(smWarm, 1500); };
 }

@@ -86,7 +86,7 @@ function audioRebuild(why) {
   AudioCore.rebuilds++;
   if (window.console) console.warn('[audio] пересоздание ядра:', why);
   const wasMusic = typeof Music !== 'undefined' && Music.started, track = wasMusic ? Music.track : 0;
-  if (typeof Music !== 'undefined') { clearInterval(Music.timer); Music.timer = null; Music.started = false; Music.ctx = null; }
+  if (typeof Music !== 'undefined') { clearInterval(Music.timer); Music.timer = null; Music.finishMixer = null; Music.started = false; Music.ctx = null; }
   if (typeof Sfx !== 'undefined') { Sfx.ctx = null; Sfx.out = null; Sfx.verb = null; Sfx.amb = null; Sfx.voices = []; Sfx.kindT.clear(); Sfx.steps = new WeakMap(); }
   if (typeof WX !== 'undefined') WX.snd = null;
   try { AudioCore.master.gain.setValueAtTime(0, old.currentTime); } catch (e) { /* мёртвый контекст */ }
@@ -211,7 +211,7 @@ function audioKickOnGesture(fn) {
 
 const Music = {
   ctx: null, master: null, bus: null, menuOn: true, applied: null, rev: null, hall: null, on: true, started: false,
-  bar: 0, nextTime: 0, timer: null, buffers: new Map(), track: 0, songs: [], noise: null,
+  bar: 0, nextTime: 0, timer: null, finishMixer: null, buffers: new Map(), track: 0, songs: [], noise: null,
   mood: 'day', fightT: -1e9, dawnUntil: -1, waterT: -1e9, waterIn: 0, waterCool: 0, prevNight: null, moodT: 0,
   killT: -1e9, winKill: -1e9, victoryUntil: -1, graveT: -1e9, graveIn: 0, graveCool: 0,
 };
@@ -971,36 +971,61 @@ function makeSong(tr, seed) {
   return { mel, cnt: counterLine(tr, mel) };
 }
 
-function buildMixer(ctx) {
+function buildMixer(ctx, pending) {
+  function reverb(sec, decay) {
+    const node = ctx.createConvolver(), impulse = makeImpulse(ctx, sec, decay);
+    if (pending) pending.push(() => { node.buffer = impulse; });
+    else node.buffer = impulse;
+    return node;
+  }
   Music.master = ctx.createGain(); Music.master.gain.value = 0.62;
   // мягкий компрессор склеивает инструменты и не даёт пикам резать уши
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -22; comp.knee.value = 18; comp.ratio.value = 3; comp.attack.value = 0.012; comp.release.value = 0.25;
   Music.bus = ctx.createGain(); Music.bus.gain.value = 0.62;
   Music.bus.connect(comp); comp.connect(Music.master);
-  Music.rev = ctx.createConvolver(); Music.rev.buffer = makeImpulse(ctx, 2.2);
+  Music.rev = reverb(2.2);
   const rg = ctx.createGain(); rg.gain.value = 0.25; Music.rev.connect(rg); rg.connect(comp);
-  Music.hall = ctx.createConvolver(); Music.hall.buffer = makeImpulse(ctx, 4.5, 2);
+  Music.hall = reverb(4.5, 2);
   const hg = ctx.createGain(); hg.gain.value = 0.35; Music.hall.connect(hg); hg.connect(comp);
   Music.noise = AudioCore.noise;
 }
 
-function startMusic() {
-  if (Music.started) return;
+function startMusic(deferReverb = false) {
+  if (Music.started) {
+    if (!deferReverb) Music.finishMixer?.();
+    return;
+  }
   const ctx = audioCoreInit();
   if (!ctx) return;
   Music.started = true;
   Music.ctx = ctx;
-  buildMixer(ctx);
+  const pending = deferReverb ? [] : null;
+  buildMixer(ctx, pending);
   Music.master.connect(AudioCore.music);
   Music.songs = TRACKS.map(tr => makeSong(tr, tr.seed));
   Music.track = menuOpen() && MENU_TRACKS.length ? MENU_TRACKS[(Math.random() * MENU_TRACKS.length) | 0] : 0; Music.bar = 0;
-  Music.nextTime = ctx.currentTime + 0.15;
-  // первые секунды — плавный вход, а не сразу в полную силу
-  Music.bus.gain.setValueAtTime(0.0001, ctx.currentTime);
-  Music.bus.gain.linearRampToValueAtTime(0.62 * TRACKS[Music.track].level, ctx.currentTime + 2.5);
-  Music.timer = setInterval(musicTick, 80);
-  Music.applied = null; musicApply();
+  function begin() {
+    Music.finishMixer = null;
+    Music.nextTime = ctx.currentTime + 0.15;
+    // первые секунды — плавный вход, а не сразу в полную силу
+    Music.bus.gain.setValueAtTime(0.0001, ctx.currentTime);
+    Music.bus.gain.linearRampToValueAtTime(0.62 * TRACKS[Music.track].level, ctx.currentTime + 2.5);
+    Music.timer = setInterval(musicTick, 80);
+    Music.applied = null; musicApply();
+  }
+  if (!pending) { begin(); return; }
+  // Первое касание открывает контекст. Нативную настройку двух свёрток
+  // пропускаем вслед за отрисовкой, по одной. До их готовности такт не запускается.
+  function prepare(all) {
+    if (Music.ctx !== ctx || Music.finishMixer !== finish) return;
+    do { pending.shift()(); } while (all && pending.length);
+    if (pending.length) schedule(); else begin();
+  }
+  function schedule() { requestAnimationFrame(() => setTimeout(() => prepare(false), 0)); }
+  function finish() { prepare(true); }
+  Music.finishMixer = finish;
+  schedule();
 }
 
 // Переключить трек: короткое затухание того, что уже запланировано, и сразу новая песня
@@ -1047,14 +1072,14 @@ function setMenuMusic(on) {
   Music.menuOn = on;
   try { localStorage.setItem('feod.menuMusic', on ? '1' : '0'); } catch (e) { /* нет доступа к хранилищу */ }
   if (Music.ctx) musicApply();
-  if (on) startMusic();      // нажатие — это жест, браузер разрешит звук
+  if (on) startMusic(true);  // открыть контекст непосредственно в жесте
   if (typeof smSyncMusicBtn === 'function') smSyncMusicBtn();
 }
 
 function setMusic(on) {
   Music.on = on;
   try { localStorage.setItem('feod.music', on ? '1' : '0'); } catch (e) { /* нет доступа к хранилищу */ }
-  if (!Music.ctx) return;
+  if (!Music.ctx) { if (on) startMusic(true); return; }
   musicApply();
   if (on) Music.nextTime = Math.max(Music.nextTime, Music.ctx.currentTime + 0.15);
 }
@@ -1075,7 +1100,7 @@ if (typeof location !== 'undefined' && typeof localStorage !== 'undefined') try 
 
 function initMusic() {
   musicLoadPrefs();
-  audioKickOnGesture(startMusic);
+  audioKickOnGesture(() => { if (Music.on || Music.menuOn) startMusic(true); });
   try {
     if (audioPhoneApp() && !Music.on && localStorage.getItem('feod.music') === null && !localStorage.getItem('feod.musicHint')) {
       localStorage.setItem('feod.musicHint', '1');
@@ -1089,7 +1114,7 @@ function initMusic() {
       btn.textContent = Music.on ? '♪ Музыка' : '♪ Музыка: выкл'; btn.title = Music.on ? 'Музыка: вкл — нажмите, чтобы выключить' : 'Музыка: выкл — нажмите, чтобы включить';
       const dd = document.getElementById('dd-snd'); if (dd) dd.classList.toggle('mute', !Music.on);
     };
-    btn.onclick = (e) => { e.stopPropagation(); startMusic(); setMusic(!Music.on); sync(); };
+    btn.onclick = (e) => { e.stopPropagation(); setMusic(!Music.on); sync(); };
     sync();
   }
   const nb = document.getElementById('music-next');

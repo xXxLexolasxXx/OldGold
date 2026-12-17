@@ -200,6 +200,41 @@
   return sd;
  }
  function inverseY(points,y){for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];if(y<=b[1])return a[0]+(y-a[1])/(b[1]-a[1])*(b[0]-a[0]);}return 999;}
+ // Nine source samples vote for one palette colour. Distinct indices retain their
+ // first-seen order so a tied vote produces exactly the original Map result.
+ function paletteWriter(palette,offsetX,offsetY){
+  const votes=new Uint8Array(palette.length),order=new Uint16Array(9);
+  return function writePixel(out,at,source,width,height,sx,sy){
+   let hits=0,distinct=0;
+   for(let j=0;j<3;j++){
+    const py=Math.max(0,Math.min(height-1,Math.floor(sy+offsetY[j])));
+    for(let i=0;i<3;i++){
+     const px=Math.max(0,Math.min(width-1,Math.floor(sx+offsetX[i])));
+     const p=(py*width+px)*4;
+     if(source[p+3]<220)continue;
+     let best=Infinity,index=0;
+     for(let k=0;k<palette.length;k++){
+      const rgb=palette[k];
+      const distance=(rgb[0]-source[p])**2*.8+(rgb[1]-source[p+1])**2+(rgb[2]-source[p+2])**2*.8;
+      if(distance<best){best=distance;index=k;}
+     }
+     if(!votes[index])order[distinct++]=index;
+     votes[index]++;
+     hits++;
+    }
+   }
+   let winner=0,most=0;
+   for(let i=0;i<distinct;i++){
+    const index=order[i];
+    if(votes[index]>most){winner=index;most=votes[index];}
+    votes[index]=0;
+   }
+   if(hits>=4){
+    const color=palette[winner];
+    out[at]=color[0];out[at+1]=color[1];out[at+2]=color[2];out[at+3]=255;
+   }
+  };
+ }
  function buildParts(im,view='S'){const target={};
   const source=canvas(im.width,im.height),c=source.getContext('2d',{willReadFrequently:true});c.drawImage(im,0,0);if(view==='S')assets.image=source;
   const cw=im.width/6,ch=im.height/2;
@@ -208,18 +243,14 @@
    target[kind]=[];
    const common=['30362e','9dada0','dfe2c9','392b23','654830','a17c48','c5a46a','e5c586','c3ae83','302f25','789f91','b6d1bd','6e998f','b6d7bd','a97b35','e0bd69','c99d4f','e9cc83','9cb6a0','9eae5d'];
    assets.palettes[kind]=[...pal,...common.map(h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)))];colorCache[kind]=new Map();
+   const writePixel=paletteWriter(pal,[-.28/sp.x/2,0,.28/sp.x/2],[-.28*3,0,.28*3]);
    for(let row=0;row<2;row++){
     const sd=connectedBody(c.getImageData(col*cw,row*ch,cw,ch).data,cw,ch),cv=canvas(S[0]*2,S[1]*2),o=cv.getContext('2d'),id=o.createImageData(cv.width,cv.height),d=id.data;let cx=sp.cx;if(view!=='S'){const centres=[];for(let yy=240;yy<285;yy++){let left=cw,right=-1;for(let xx=0;xx<cw;xx++)if(sd[(yy*cw+xx)*4+3]>=220){left=Math.min(left,xx);right=Math.max(right,xx);}if(right>=left)centres.push((left+right)/2);}centres.sort((a,b)=>a-b);cx=centres[Math.floor(centres.length/2)]||128;}
     for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){
      const wy=(y+.5)/2-S[3],wx=(x+.5)/2-S[2];if((view==='S'&&wy<headSpecs[kind][5])||(kind==='vod'&&wy>1))continue;
      const sy=inverseY(sp.y,wy)*ch/512,sx=(cx+wx/sp.x)*cw/256;if(sy<0||sy>=ch||sx<0||sx>=cw)continue;
      // Palette votes preserve a deliberate pixel cluster instead of averaging it.
-     const votes=new Map();let hits=0;
-     for(const yy of[-.28,0,.28])for(const xx of[-.28,0,.28]){
-      const px=Math.max(0,Math.min(cw-1,Math.floor(sx+xx/sp.x/2))),py=Math.max(0,Math.min(ch-1,Math.floor(sy+yy*3))),j=(py*cw+px)*4;if(sd[j+3]<220)continue;
-      let best=Infinity,q=0;pal.forEach((rgb,k)=>{const ds=(rgb[0]-sd[j])**2*.8+(rgb[1]-sd[j+1])**2+(rgb[2]-sd[j+2])**2*.8;if(ds<best){best=ds;q=k;}});votes.set(q,(votes.get(q)||0)+1);hits++;
-     }
-     if(hits<4)continue;const q=[...votes].sort((a,b)=>b[1]-a[1])[0][0],i=(y*cv.width+x)*4;d.set([...pal[q],255],i);
+     writePixel(d,(y*cv.width+x)*4,sd,cw,ch,sx,sy);
     }
     o.putImageData(id,0,0);
     if(kind==='rus'){cv.hauntRows=[];for(let y=0;y<cv.height;y++){let l=cv.width,r=-1;for(let x=0;x<cv.width;x++)if(d[(y*cv.width+x)*4+3]){l=Math.min(l,x);r=Math.max(r,x);}cv.hauntRows.push([l,r]);}}
@@ -231,20 +262,71 @@
  function buildHeads(im){
   const source=canvas(im.width,im.height),c=source.getContext('2d',{willReadFrequently:true});c.drawImage(im,0,0);const cw=im.width/6,ch=im.height/2;
   Object.keys(sizes).forEach((kind,col)=>{const S=sizes[kind],[ax,ay,sc,eye,bottom]=headSpecs[kind],pal=assets.palettes[kind];assets.heads[kind]=[];
+   const offsets=[-.25/sc/2,0,.25/sc/2],writePixel=paletteWriter(pal,offsets,offsets);
    for(let row=0;row<2;row++){
     const sd=connectedBody(c.getImageData(col*cw,row*ch,cw,ch).data,cw,ch),cv=canvas(S[0]*2,S[1]*2),o=cv.getContext('2d'),id=o.createImageData(cv.width,cv.height),d=id.data;
     for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){
      const wx=(x+.5)/2-S[2],wy=(y+.5)/2-S[3],sx=ax+wx/sc,sy=ay+(wy-eye)/sc;if(sx<0||sx>=cw||sy<0||sy>=bottom)continue;
-     const votes=new Map();let count=0;
-     for(const yy of[-.25,0,.25])for(const xx of[-.25,0,.25]){const px=Math.max(0,Math.min(cw-1,Math.floor(sx+xx/sc/2))),py=Math.max(0,Math.min(ch-1,Math.floor(sy+yy/sc/2))),i=(py*cw+px)*4;if(sd[i+3]<220)continue;let best=Infinity,q=0;pal.forEach((p,j)=>{const ds=(p[0]-sd[i])**2*.8+(p[1]-sd[i+1])**2+(p[2]-sd[i+2])**2*.8;if(ds<best){best=ds;q=j;}});votes.set(q,(votes.get(q)||0)+1);count++;}
-     if(count<4)continue;const q=[...votes].sort((a,b)=>b[1]-a[1])[0][0];d.set([...pal[q],255],(y*cv.width+x)*4);
+     writePixel(d,(y*cv.width+x)*4,sd,cw,ch,sx,sy);
     }
     o.putImageData(id,0,0);assets.heads[kind].push(cv);
    }
   });
  }
  const loadImage=src=>new Promise(resolve=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>{assets.errors.push(src);resolve(null);};im.src=src;});
- assets.ready=Promise.all([loadImage(assets.source),loadImage(assets.headSource),...Object.values(assets.viewSources).map(loadImage)]).then(([body,head,...images])=>{if(body)buildParts(body);if(head&&body)buildHeads(head);Object.keys(assets.viewSources).forEach((v,i)=>{if(images[i])buildParts(images[i],v);});clear();});
+ const layerBank='assets/fantasy/haunt-layers-v1.bin.gz';
+ const layerBankSHA='5f4390b43608370d8c513c7b02d591c7dd8d2a5921f0908c0a096eafeb75847c';
+ const bodyImage=loadImage(assets.source);
+ async function loadLayerBank(){
+  if(typeof DecompressionStream!=='function'||!globalThis.crypto?.subtle)throw Error('gzip or SHA-256 unavailable');
+  const response=await fetch(layerBank);
+  if(!response.ok||!response.body)throw Error('bank HTTP '+response.status);
+  const buffer=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),n=>n.toString(16).padStart(2,'0')).join('');
+  if(sha!==layerBankSHA)throw Error('bank checksum');
+  const header=new DataView(buffer);
+  if(header.getUint32(0)!==0x484e5431)throw Error('bank format');
+  const headerBytes=header.getUint32(4,true);
+  const {palettes,rows}=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,8,headerBytes)));
+  const views={},heads={};
+  let offset=8+headerBytes;
+  for(const view of ['S','SE','E','NE','N','heads']){
+   const group=view==='heads'?heads:(views[view]={});
+   for(const [kind,[w,h]] of Object.entries(sizes)){
+    const width=w*2,height=h*2,size=width*height*4;
+    group[kind]=[];
+    for(let i=0;i<2;i++){
+     const cv=canvas(width,height);
+     const pixels=new Uint8ClampedArray(buffer,offset,size);
+     cv.getContext('2d').putImageData(new ImageData(pixels,width,height),0,0);
+     if(kind==='rus'&&view!=='heads')cv.hauntRows=rows[view][i];
+     group[kind].push(cv);
+     offset+=size;
+    }
+   }
+  }
+  if(offset!==buffer.byteLength)throw Error('bank length');
+  return {views,frames:views.S,heads,palettes};
+ }
+ async function readyLayers(){
+  try{
+   const [layers,body]=await Promise.all([loadLayerBank(),bodyImage]);
+   if(!body)throw Error('source image unavailable');
+   const image=canvas(body.width,body.height);
+   image.getContext('2d',{willReadFrequently:true}).drawImage(body,0,0);
+   for(const kind of Object.keys(sizes))colorCache[kind]=new Map();
+   Object.assign(assets,layers,{image,layerSource:'bank'});
+  }catch(error){
+   assets.layerBankFallback=String(error);
+   const [body,head,...images]=await Promise.all([bodyImage,loadImage(assets.headSource),...Object.values(assets.viewSources).map(loadImage)]);
+   if(body)buildParts(body);
+   if(head&&body)buildHeads(head);
+   Object.keys(assets.viewSources).forEach((v,i)=>{if(images[i])buildParts(images[i],v);});
+   assets.layerSource='atlases';
+  }
+  clear();
+ }
+ assets.ready=readyLayers();
  function poly(c,pts,col){c.fillStyle=col;c.beginPath();pts.forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](x,y));c.closePath();c.fill();}
  function line(c,pts,col,w=.5){c.strokeStyle=col;c.lineWidth=w;c.beginPath();pts.forEach(([x,y],i)=>c[i?'lineTo':'moveTo'](x,y));c.stroke();}
  function oval(c,x,y,rx,ry,col){c.fillStyle=col;c.beginPath();c.ellipse(x,y,rx,ry,0,0,TAU);c.fill();}

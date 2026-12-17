@@ -778,7 +778,27 @@
   projectileStarts.set(actor,{key,point});return point;
  }
  naFrame=function(kind,fr){return kinds.includes(kind)?resolvedFrame(kind,fr,active,activeActor):oldFrame(kind,fr)};
- blitFine=function(c,cv,x,y,w,h){if(!cv.creatureDirections)return oldBlit(c,cv,x,y,w,h);const smooth=c.imageSmoothingEnabled;c.imageSmoothingEnabled=cv.frogRedraw?false:R.smooth;c.drawImage(cv,x,y,w??cv.width/2,h??cv.height/2);c.imageSmoothingEnabled=smooth};
+ // An actor inside the ordinary camera rect takes the existing draw path without a matrix read.
+ // For an outside actor, test the full transformed sprite including mirrors, rank scaling and rotation.
+ function hiddenWorldFrame(c,x,y,w,h){
+  if(!activeActor||!R.inFrame||c!==R.ctx)return false;
+  const ax=activeActor.x*TILE,ay=activeActor.y*TILE;
+  if(!outsideWorldView(ax,ay,ax,ay)||c.globalCompositeOperation!=='source-over'||
+     c.filter!=='none'||c.shadowBlur||c.shadowOffsetX||c.shadowOffsetY)return false;
+  const m=c.getTransform(),cx=x+w/2,cy=y+h/2;
+  const mx=m.a*cx+m.c*cy+m.e,my=m.b*cx+m.d*cy+m.f;
+  const rx=(Math.abs(m.a*w)+Math.abs(m.c*h))/2,ry=(Math.abs(m.b*w)+Math.abs(m.d*h))/2;
+  return mx+rx < -2 || my+ry < -2 || mx-rx > c.canvas.width+2 || my-ry > c.canvas.height+2;
+ }
+ blitFine=function(c,cv,x,y,w,h){
+  if(!cv.creatureDirections)return oldBlit(c,cv,x,y,w,h);
+  const width=w??cv.width/2,height=h??cv.height/2;
+  if(hiddenWorldFrame(c,x,y,width,height))return;
+  const smooth=c.imageSmoothingEnabled;
+  c.imageSmoothingEnabled=cv.frogRedraw?false:R.smooth;
+  c.drawImage(cv,x,y,width,height);
+  c.imageSmoothingEnabled=smooth;
+ };
  neuDraw=function(c,N){
   const prev=active,prevActor=activeActor;
   activeActor=kinds.includes(N.k)?N:null;

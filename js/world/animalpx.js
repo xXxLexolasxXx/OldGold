@@ -914,7 +914,7 @@ function akPig(stage, f) {
 
 // ---------- Рыба в прыжке (beasts BE_FISH 10×5): серебристо-синяя, розоватый бок, плавники ----------
 afHand(/^fish$/, (rows) => {
-  const [w, h] = akWH(rows), g = v => v * 3, K = akKit(w, h, 0, h), B = akRamp('#4a7a9a', 6, 0.5), S = akRamp('#c09484', 4), FIN = akRamp('#d03a2c', 3);
+  const [w, h] = akWH(rows), g = v => v * 3, K = akKit(w, h, 0, h, true), B = akRamp('#4a7a9a', 6, 0.5), S = akRamp('#c09484', 4), FIN = akRamp('#d03a2c', 3);
   akPoly(K, akG([[0.2, -4.6], [2.2, -2.8], [0.2, -1]]), FIN, 0.6);                                                     // хвост
   K.blob([[g(5.4), g(-2.8), g(4), g(1.7)]], B, { round: 4, fur: 0, zone: (x, y) => [S, akCl((y - g(-2.6)) / 0.8), 0.15], mark: (x, y) => (x + y * 2) % 5 === 0 && y < g(-2.6) ? B[4] : null });
   akPoly(K, akG([[4, -4.2], [6, -5], [6.6, -4.2]]), B, 0.5); akPoly(K, akG([[4.6, -1.4], [5.6, -0.2], [6.2, -1.4]]), akRamp('#e8e2d8', 3), 0.6);

@@ -101,7 +101,11 @@ function perfMenuSync() {
     let cv = cache.get(key);
     if (!cv) {
       cv = mkCanvas(BOX[2] * s, BOX[3] * s);
-      const x = cv.getContext('2d');
+      // This once-per-load icon can contain gradient paths. Rasterize the
+      // tiny source in memory and reuse it on the accelerated world canvas.
+      const gradient = ['trunk','trash','ash','beer','darkbeer','flour','bread','croissant',
+        'steak','sausage','goldore','magicstone','gold','hide','leather','mageArmor'].includes(g);
+      const x = cv.getContext('2d', gradient ? { willReadFrequently: true } : undefined);
       x.setTransform(s, 0, 0, s, -BOX[0] * s, -BOX[1] * s);
       raw(x, g);
       cache.set(key, cv);

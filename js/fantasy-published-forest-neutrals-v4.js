@@ -10,6 +10,30 @@
  const sourceViews=['S','SE','E','NE','N'],cache=new Map(),motion=new WeakMap();
  const MAX_BYTES=32*1024*1024,MAX_ENTRIES=96,MAX_STATIC=32*1024*1024;
  let bytes=0,staticBytes=0,hits=0,misses=0;
+ let idleCells=null,idleHits=0;
+ async function loadIdleCells(){
+  if(typeof DecompressionStream!=='function')return;
+  const response=await fetch(new URL('pixie-idle-v1.bin.gz',src));
+  if(!response.ok||!response.body)return;
+  const raw=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  await A.readyPromise;
+  if(!A.ready||raw.byteLength<16||staticBytes+raw.byteLength>MAX_STATIC)return;
+  const data=new DataView(raw),word=offset=>data.getUint16(offset,true),spec=NA_SPEC.pixie;
+  if(data.getUint32(0)!==0x50495849||word(4)!==1||word(6)!==headings.length*12||
+     word(8)!==(spec.w+96)*2||word(10)!==(spec.h+96)*2||word(12)!==spec.ax+48||word(14)!==spec.ay+48)return;
+  const cells=[];
+  let offset=16;
+  for(let i=0;i<word(6);i++){
+   if(offset+8>raw.byteLength)return;
+   const x=word(offset),y=word(offset+2),w=word(offset+4),h=word(offset+6);
+   offset+=8;
+   const size=w*h*4;
+   if(!w||!h||x+w>word(8)||y+h>word(10)||offset+size>raw.byteLength)return;
+   cells.push({x,y,image:new ImageData(new Uint8ClampedArray(raw,offset,size),w,h)});
+   offset+=size;
+  }
+  if(offset===raw.byteLength){idleCells=cells;staticBytes+=raw.byteLength;}
+ }
  const worldPerSourcePixel=(44.95-9.6666666667)/460,sole=.4833333333,sourceShoulderY=260;
  const models={};
  const valid=new Set(NA_ALL.concat(NA_FRAMES.parry||[],NA_FRAMES.roar||[],...(NA_EXTRA.pixie||[]).map(k=>NA_FRAMES[k])));
@@ -106,9 +130,16 @@
   if(!A.ready)return oldFrame('pixie',fr);fr=valid.has(fr)?fr:'i0';const key=heading+'|'+fr;
   if(cache.has(key)){hits++;const p=cache.get(key);cache.delete(key);cache.set(key,p);return p;}misses++;
   const mirror=['SW','W','NW'].includes(heading),view=({SW:'SE',W:'E',NW:'NE'})[heading]||heading,M=models[view];if(!M)return frame(fr,'E');
-  const P=naPose(fr),S=NA_SPEC.pixie,pad=48,sp={w:S.w+pad*2,h:S.h+pad*2,ax:S.ax+pad,ay:S.ay+pad,pixelRatio:2,heading,view},cv=make(sp.w*2,sp.h*2),c=cv.getContext('2d');c.scale(2,2);c.translate(sp.ax,sp.ay);if(mirror)c.scale(-1,1);paint(c,P,view);
-  const image=c.getImageData(0,0,cv.width,cv.height),d=image.data;for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){const at=(y*cv.width+x)*4;if(d[at+3]<128||P.fade&&naHash(x>>1,y>>1)<P.fade){d[at+3]=0;continue;}d[at+3]=255;for(let k=0;k<3;k++){let v=d[at+k];if(P.hurt)v+=(245-v)*P.hurt*.26;d[at+k]=Math.min(255,Math.round(v/8)*8);}}
-  c.putImageData(image,0,0);cv.fine=2;sp.cv=cv;const cost=cv.width*cv.height*4;
+  const S=NA_SPEC.pixie,pad=48,sp={w:S.w+pad*2,h:S.h+pad*2,ax:S.ax+pad,ay:S.ay+pad,pixelRatio:2,heading,view},cv=make(sp.w*2,sp.h*2),c=cv.getContext('2d');c.scale(2,2);c.translate(sp.ax,sp.ay);if(mirror)c.scale(-1,1);
+  const cell=idleCells&&fr[0]==='i'?idleCells[headings.indexOf(heading)*12+Number(fr.slice(1))]:null;
+  if(cell){
+   c.putImageData(cell.image,cell.x,cell.y);idleHits++;
+  }else{
+   const P=naPose(fr);paint(c,P,view);
+   const image=c.getImageData(0,0,cv.width,cv.height),d=image.data;for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){const at=(y*cv.width+x)*4;if(d[at+3]<128||P.fade&&naHash(x>>1,y>>1)<P.fade){d[at+3]=0;continue;}d[at+3]=255;for(let k=0;k<3;k++){let v=d[at+k];if(P.hurt)v+=(245-v)*P.hurt*.26;d[at+k]=Math.min(255,Math.round(v/8)*8);}}
+   c.putImageData(image,0,0);
+  }
+  cv.fine=2;sp.cv=cv;const cost=cv.width*cv.height*4;
   while(cache.size&&(cache.size>=MAX_ENTRIES||bytes+cost>MAX_BYTES)){const key=cache.keys().next().value,old=cache.get(key);bytes-=old.cv.width*old.cv.height*4;cache.delete(key);}cache.set(key,sp);bytes+=cost;return sp;
  }
  function heading(N){const p=motion.get(N);let dx=p?N.x-p.x:0,dy=p?N.y-p.y:0,d=p?.heading||(N.vf?'S':N.face<0?'W':'E');
@@ -117,6 +148,7 @@
  }
  naFrame=function(kind,fr){return kind==='pixie'&&A.ready?frame(fr,'E'):oldFrame(kind,fr);};
  neuDraw=function(c,N){if(N.k!=='pixie'||!A.ready)return oldDraw(c,N);const sp=frame(N.fr||'i0',heading(N)),x=Math.round(N.x*TILE),y=Math.round(N.y*TILE+6),dead=N.st==='die',alpha=dead?Math.max(0,Math.min(1,1-(N.dt-.9)/2.3)):1;if(!alpha)return;c.save();c.globalAlpha=alpha;c.imageSmoothingEnabled=false;c.fillStyle='rgba(10,8,4,.3)';c.beginPath();c.ellipse(x,y+1,NSPEC.pixie.sz*(dead?1.1:.8),NSPEC.pixie.sz*.28,0,0,7);c.fill();c.drawImage(sp.cv,x-sp.ax,y-sp.ay,sp.w,sp.h);c.restore();if(!dead&&N.hp<N.mhp-.5){c.fillStyle='#261c19';c.fillRect(x-10,y-86,20,4);c.fillStyle='#7eaa66';c.fillRect(x-9,y-85,18*Math.max(0,N.hp/N.mhp),2);}};
- Object.assign(A,{headings,sourceViews,frame,originalFrame:oldFrame,heading,models,source:src,stats:()=>({entries:cache.size,rgbaBytes:bytes,maxEntries:MAX_ENTRIES,maxRgbaBytes:MAX_BYTES,staticBytes,maxStaticBytes:MAX_STATIC,hits,misses}),clear:()=>{cache.clear();bytes=0;},portrait:()=>frame('i0','S'),nativeArm});
+ Object.assign(A,{headings,sourceViews,frame,originalFrame:oldFrame,heading,models,source:src,stats:()=>({entries:cache.size,rgbaBytes:bytes,maxEntries:MAX_ENTRIES,maxRgbaBytes:MAX_BYTES,staticBytes,maxStaticBytes:MAX_STATIC,hits,misses,idleCells:idleCells?.length||0,idleHits}),clear:()=>{cache.clear();bytes=0;},portrait:()=>frame('i0','S'),nativeArm});
  A.readyPromise=new Promise(resolve=>{const im=new Image();im.onload=()=>{try{build(im);A.ready=true;}catch(e){A.assetErrors.push(e.message);}resolve(A);};im.onerror=()=>{A.assetErrors.push(src);resolve(A);};im.src=src;});
+ loadIdleCells().catch(()=>{}); // The original rig serves missing or unsupported banks.
 })();

@@ -17,9 +17,43 @@
  const P={ink:'#302d25',deep:'#4c392a',wood:'#805733',mid:'#aa7945',hi:'#d2a566',edge:'#e3c48d',iron:'#465751',steel:'#80958b',silver:'#b9c7b3',shine:'#e0e0bf'};
  const half=n=>Math.round(n*2)/2;
  function r(c,x,y,w,h,col){c.fillStyle=col;c.fillRect(half(x),half(y),Math.max(.5,half(w)),Math.max(.5,half(h)));}
- function ln(c,x,y,X,Y,col,w=.5){let a=Math.round(x*2),b=Math.round(y*2);const e=Math.round(X*2),f=Math.round(Y*2),dx=Math.abs(e-a),dy=-Math.abs(f-b),sx=a<e?1:-1,sy=b<f?1:-1;let err=dx+dy;const size=Math.max(1,Math.round(w*2));for(;;){r(c,(a-(size>>1))/2,(b-(size>>1))/2,size/2,size/2,col);if(a===e&&b===f)break;const q=err*2;if(q>=dy){err+=dy;a+=sx}if(q<=dx){err+=dx;b+=sy}}}
- function poly(c,pts,col){for(let y=Math.floor(Math.min(...pts.map(p=>p[1]))*2)/2;y<Math.max(...pts.map(p=>p[1]));y+=.5){const hits=[],yy=y+.25;for(let k=0;k<pts.length;k++){const a=pts[k],b=pts[(k+1)%pts.length];if((a[1]<=yy&&b[1]>yy)||(b[1]<=yy&&a[1]>yy))hits.push(a[0]+(yy-a[1])*(b[0]-a[0])/(b[1]-a[1]))}hits.sort((a,b)=>a-b);for(let k=0;k+1<hits.length;k+=2)r(c,hits[k],y,hits[k+1]-hits[k],.5,col)}}
- function oval(c,x,y,rx,ry,col){for(let yy=-ry;yy<=ry;yy+=.5){const q=Math.sqrt(Math.max(0,1-(yy/ry)**2))*rx;r(c,x-q,y+yy,q*2,.5,col)}}
+ function ln(c,x,y,X,Y,col,w=.5){
+  let a=Math.round(x*2),b=Math.round(y*2);
+  const endX=Math.round(X*2),endY=Math.round(Y*2);
+  const dx=Math.abs(endX-a),dy=-Math.abs(endY-b),sx=a<endX?1:-1,sy=b<endY?1:-1;
+  const size=Math.max(1,Math.round(w*2)),offset=size>>1;
+  let error=dx+dy;
+  c.fillStyle=col;
+  for(;;){
+   c.fillRect((a-offset)/2,(b-offset)/2,size/2,size/2);
+   if(a===endX&&b===endY)break;
+   const step=error*2;
+   if(step>=dy){error+=dy;a+=sx;}
+   if(step<=dx){error+=dx;b+=sy;}
+  }
+ }
+ function poly(c,pts,col){
+  const ys=pts.map(p=>p[1]),bottom=Math.max(...ys);
+  let started=false;
+  for(let y=Math.floor(Math.min(...ys)*2)/2;y<bottom;y+=.5){
+   const hits=[],yy=y+.25;
+   for(let k=0;k<pts.length;k++){
+    const a=pts[k],b=pts[(k+1)%pts.length];
+    if((a[1]<=yy&&b[1]>yy)||(b[1]<=yy&&a[1]>yy))hits.push(a[0]+(yy-a[1])*(b[0]-a[0])/(b[1]-a[1]));
+   }
+   hits.sort((a,b)=>a-b);
+   if(!started&&hits.length>=2){c.fillStyle=col;started=true;}
+   for(let k=0;k+1<hits.length;k+=2)c.fillRect(half(hits[k]),y,Math.max(.5,half(hits[k+1]-hits[k])),.5);
+  }
+ }
+ function oval(c,x,y,rx,ry,col){
+  if(!(ry>=0))return;
+  c.fillStyle=col;
+  for(let yy=-ry;yy<=ry;yy+=.5){
+   const q=Math.sqrt(Math.max(0,1-(yy/ry)**2))*rx;
+   c.fillRect(half(x-q),half(y+yy),Math.max(.5,half(q*2)),.5);
+  }
+ }
  function bolt(c,x,y){r(c,x-.5,y-.5,1.5,1.5,P.ink);r(c,x-.5,y-.5,1,1,P.steel);r(c,x-.5,y-.5,.5,.5,P.shine)}
  function beam(c,x,y,w,h){r(c,x-.5,y-.5,w+1,h+1,P.ink);r(c,x,y,w,h,P.wood);r(c,x,y,w,.5,P.hi);r(c,x+w-1,y+.5,1,h-1,P.deep);for(let j=1;j<h-1;j+=1.5)for(let k=2;k<w-2;k+=7)ln(c,x+k,y+j,x+k+3,y+j+(k%2)*.5,j%3?P.mid:P.deep,.5)}
  function board(c,x,y,w=24){beam(c,x,y,w,2);for(const dx of [2,w-3]){beam(c,x+dx,y+2,2,8);bolt(c,x+dx+.5,y+1)}ln(c,x+3,y+7,x+w-3,y+7,P.mid,1)}

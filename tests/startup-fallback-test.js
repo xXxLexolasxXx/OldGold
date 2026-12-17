@@ -11,6 +11,22 @@ function load(file, globals) {
   return context;
 }
 
+test('only a mounted legacy title requests its animation, and all pages retain the shared canvas helpers', () => {
+  for (const [scene, canvas, expected] of [['fantasy', true, 0], ['fantasy', false, 0], ['legacy', true, 1], ['legacy', false, 0]]) {
+    const scripts = [];
+    const document = {
+      currentScript: {src: 'https://example.test/OldGold/js/loading.js'},
+      getElementById: id => id === 'loading' ? {dataset: {scene}} : canvas,
+      createElement: () => ({}),
+      head: {appendChild: script => scripts.push(script.src)},
+    };
+    const context = load('js/loading.js', {document, URL});
+    assert.equal(typeof context.blurDraw, 'function');
+    assert.equal(scripts.length, expected);
+    if (expected) assert.equal(scripts[0], 'https://example.test/OldGold/js/legacy-loading-scene.js');
+  }
+});
+
 test('dwarf starting projections preserve the DMB1 native tiles and regenerate deterministically', () => {
   const file = path.join(__dirname, '../assets/fantasy/dwarf-mask-bank-v1.bin.gz');
   const compressed = fs.readFileSync(file);
@@ -190,6 +206,15 @@ test('install includes all local entry scripts and activates only after the shel
       assert.ok(extras.has('assets/fantasy/roster-v4/native-keys/goblin-v10.png'));
       assert.ok(extras.has('assets/fantasy/dwarf-mask-bank-v1.bin.gz'));
       assert.ok(extras.has('assets/fantasy/forest-neutrals-v4/fairy-motion-v1.webp'));
+      assert.ok(core.has('js/startmenu-bootstrap.js'));
+      assert.ok(!core.has('js/legacy-loading-scene.js') && !extras.has('js/legacy-loading-scene.js'));
+      for (const file of [
+        'grave-undead/first-poses.png', 'haunt-layers-v1.bin.gz', 'forest-neutrals-v4/pixie-idle-v1.bin.gz',
+        ...['normal','focus','off'].flatMap(state => ['left','right'].map(side => 'pim-button-'+state+'-'+side+'.png')),
+      ]) {
+        assert.ok(extras.has('assets/fantasy/'+file), file);
+        assert.ok(fs.statSync(path.join(__dirname, '../assets/fantasy', file)).size > 0, file);
+      }
     }
   }
 });

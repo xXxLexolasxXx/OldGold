@@ -22,6 +22,45 @@ function gsVN(x, y, c, s) {
   return a + (b - a) * tx + (c2 - a) * ty + (a - b - c2 + d) * tx * ty;
 }
 const gsF = (x, y, c, s) => gsVN(x, y, c, s) * 0.65 + gsVN(x, y, c / 2, s + 9) * 0.35;
+
+// Те же узлы и порядок интерполяции, что в gsVN, для обхода целой плитки по строкам.
+function gsNoiseRow(row, y, cell, seed) {
+  const n = Math.max(1, Math.round(GS_PER / cell)), scale = n / GS_PER;
+  const gy = y * scale, iy = Math.floor(gy), nextY = (iy + 1) % n, fy = gy - iy;
+  const ty = fy * fy * (3 - 2 * fy);
+  let b = gsHash(0, iy, seed), d = gsHash(0, nextY, seed), x = 0;
+  for (let ix = 0; ix < n; ix++) {
+    const nextX = (ix + 1) % n, a = b, c = d;
+    b = gsHash(nextX, iy, seed);
+    d = gsHash(nextX, nextY, seed);
+    const end = Math.ceil((ix + 1) * GS_PER / n);
+    for (; x < end; x++) {
+      const fx = x * scale - ix, tx = fx * fx * (3 - 2 * fx);
+      row[x] = a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+    }
+  }
+}
+
+function gsMeadowLevel(broad, fine) {
+  const t = broad * 0.6 + fine * 0.4;
+  return t < 0.33 ? 0 : t < 0.42 ? 1 : t < 0.52 ? 2 : t < 0.61 ? 3 : t < 0.70 ? 4 : 5;
+}
+
+function* gsMeadowRows(s, L) {
+  const broad = new Float64Array(GS_PER), broadDetail = new Float64Array(GS_PER);
+  const fine = new Float64Array(GS_PER), fineDetail = new Float64Array(GS_PER);
+  for (let y = 0; y < GS_PER; y++) {
+    gsNoiseRow(broad, y, 56, s);
+    gsNoiseRow(broadDetail, y, 28, s + 9);
+    gsNoiseRow(fine, y, 18, s + 1);
+    gsNoiseRow(fineDetail, y, 9, s + 10);
+    for (let x = 0; x < GS_PER; x++) {
+      L[y * GS_PER + x] = gsMeadowLevel(broad[x] * 0.65 + broadDetail[x] * 0.35,
+                                        fine[x] * 0.65 + fineDetail[x] * 0.35);
+    }
+    if ((y & 15) === 15) yield;
+  }
+}
 // Шум по всей карте без повтора — для расположения биомов (низкая частота, считается по сетке и интерполируется)
 function gsVNW(x, y, c, s) {
   const gx = x / c, gy = y / c, ix = Math.floor(gx), iy = Math.floor(gy);
@@ -47,9 +86,9 @@ const GROUND_VARIANTS = {
     name: '1. Луговая мозаика', sub: 'Крупные пятна трёх-четырёх тонов, много штрихов-травинок, ромашки и колокольчики кучками.',
     ramp: [GS_GRASS[1], GS_GRASS[2], GS_GRASS[3], GS_GRASS[4], GS_GRASS[5], GS_GRASS[6]],
     field(x, y, s) {
-      const t = gsF(x, y, 56, s) * 0.6 + gsF(x, y, 18, s + 1) * 0.4;
-      return [K_GRASS, t < 0.33 ? 0 : t < 0.42 ? 1 : t < 0.52 ? 2 : t < 0.61 ? 3 : t < 0.70 ? 4 : 5];
+      return [K_GRASS, gsMeadowLevel(gsF(x, y, 56, s), gsF(x, y, 18, s + 1))];
     },
+    bakeGrassLevels: gsMeadowRows,
     ticks: 16,
     decor(S, tx, ty, r) { S.tufts(r, 0.7, 3); S.flowerPatch(r, 0.3, ['#f6d458', '#f6f2ea', '#8ab4f0', '#e86a4a'], 5, 9); S.daisies(r, 0.3); S.pebbles(r, 0.04); },
   },
@@ -209,9 +248,14 @@ function* gsBakeGen(seed) {
   for (let y = 0; y < N; y++) { for (let x = 0; x < N; x++) GS_BAKE.rg[y * N + x] = (gsVN(x, y, 9, sd + 103) - 0.5) * 0.03; if ((y & 31) === 31) yield; }
   for (const V of list) {
     const K = V.bk = new Uint8Array(N * N), L = V.bl = new Int8Array(N * N), C = V.bc = new Uint8Array(N * N);
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) { const f = V.field(x, y, sd); K[y * N + x] = f[0]; L[y * N + x] = f[1]; }
-      if ((y & 15) === 15) yield;
+    if (V.bakeGrassLevels) {
+      // Все пиксели этого вида — K_GRASS (0), как у нового массива K.
+      yield* V.bakeGrassLevels(sd, L);
+    } else {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) { const f = V.field(x, y, sd); K[y * N + x] = f[0]; L[y * N + x] = f[1]; }
+        if ((y & 15) === 15) yield;
+      }
     }
     const at = (x, y) => ((y & (N - 1)) * N) + (x & (N - 1));
     const dp = kk => GS_DEPR.has(kk) || (kk >= K_P0 && !!V.p && !!V.p[kk - K_P0] && !!V.p[kk - K_P0].dep);

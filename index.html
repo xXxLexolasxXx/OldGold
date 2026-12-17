@@ -182,41 +182,21 @@
       <button type="button" class="sm-btn" data-sm="mode-free"><b>Свободная игра</b><small>без сюжета: от поселения до города</small></button>
       <button type="button" class="sm-btn ghost sm-wide" data-sm="back"><b>Назад</b></button>
     </div>
+    <div class="sm-panel hidden" data-panel="help">
+      <ul class="sm-help">
+        <li>Стройте дороги и дома: трудяги носят товары, работяги строят.</li>
+        <li data-sm-pointer="fine">Герой ходит быстрее: выберите его (кнопка слева внизу или H) и кликайте по делу.</li>
+        <li data-sm-pointer="coarse" hidden>Выберите героя кнопкой внизу слева и коснитесь клетки, куда его отправить.</li>
+        <li data-sm-pointer="fine">Колесо мыши — масштаб, правая кнопка — тянуть карту. На телефоне: палец — карта, щипок — масштаб.</li>
+        <li data-sm-pointer="coarse" hidden>Двигайте карту одним пальцем. Сведите два пальца, чтобы отдалить карту, или разведите, чтобы приблизить.</li>
+        <li>Следите за вкладкой «Хозяйство»: там все проблемы деревни.</li>
+      </ul>
+      <button type="button" class="sm-btn ghost" data-sm="back"><b>Назад</b></button>
+    </div>
     <p class="sm-boot-status" role="status"></p>
   </div>
 </div>
-<script>
-(() => {
-  const menu = document.getElementById('start-menu');
-  const resume = menu.querySelector('[data-sm="continue"]');
-  try {
-    const manual = JSON.parse(localStorage.getItem('feod.save.manual.meta'));
-    const auto = JSON.parse(localStorage.getItem('feod.save.auto.meta'));
-    if (manual || auto) {
-      resume.disabled = false;
-      resume.querySelector('small').textContent = 'Открыть последнее сохранение';
-    }
-  } catch (error) { /* сохранения уточнит игровой загрузчик */ }
-  menu.addEventListener('click', event => {
-    if (menu.dataset.ready) return;
-    const button = event.target.closest('[data-sm]');
-    if (!button || button.disabled) return;
-    const action = button.dataset.sm;
-    const status = menu.querySelector('.sm-boot-status');
-    if (action === 'new' || action === 'back') {
-      const openMode = action === 'new';
-      menu.querySelector('[data-panel="main"]').classList.toggle('hidden', openMode);
-      menu.querySelector('[data-panel="mode"]').classList.toggle('hidden', !openMode);
-      status.textContent = '';
-      if (openMode) menu.dataset.pending = action;
-      else delete menu.dataset.pending;
-      return;
-    }
-    menu.dataset.pending = action;
-    status.textContent = 'Подготавливаем игру…';
-  });
-})();
-</script>
+<script src="js/startmenu-bootstrap.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/fantasy-start-screen.js" async></script>
 <script src="js/crashlog.js"></script>

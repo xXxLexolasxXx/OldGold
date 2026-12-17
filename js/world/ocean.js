@@ -230,12 +230,23 @@ function ocWaveStrip(k, layer, v) {
 
 // ---------- Плитки прибоя: 8 кадров в ряд ----------
 // w — доля воды в точке (билинейно по углам из маски 3×3, как запекает земля): 0.5 — линия берега
+const ocFoamFront = new Float64Array(OC_FR), ocWetEdge = new Float64Array(OC_FR);
+for (let frame = 0; frame < OC_FR; frame++) {
+  const phase = 0.5 + 0.5 * Math.sin(frame / OC_FR * Math.PI * 2);
+  ocFoamFront[frame] = 0.48 - 0.08 * phase;
+  ocWetEdge[frame] = ocFoamFront[frame] - 0.05 - 0.06 * (1 - phase);
+}
+let ocShoreScratch = null;
 function ocShoreStrip(k, m) {
   const key = k * 4096 + m;
   let cv = OCN.shore.get(key);
   if (cv) return cv;
   cv = mkCanvas(TILE * OC_FR, TILE);
-  const g = cv.getContext('2d'), img = g.createImageData(TILE * OC_FR, TILE), D = img.data;
+  const g = cv.getContext('2d');
+  // putImageData copies the completed strip. Each cached canvas owns its pixels.
+  if (ocShoreScratch) ocShoreScratch.data.fill(0);
+  else ocShoreScratch = g.createImageData(TILE * OC_FR, TILE);
+  const img = ocShoreScratch, D = img.data;
   const P = OC_PAL[OC_KIND[k]], sand = !!(m & 1024);
   const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const FOAM = rgb(P.foam), FOAM2 = rgb(P.foam2), HI = rgb(P.hi), RIM = OC_RGB[OC_KIND[k]][0];
@@ -245,11 +256,6 @@ function ocShoreStrip(k, m) {
   const c0 = (b(-1, -1) + b(0, -1) + b(-1, 0) + b(0, 0)) / 4, c1 = (b(0, -1) + b(1, -1) + b(0, 0) + b(1, 0)) / 4;
   const c2 = (b(-1, 0) + b(0, 0) + b(-1, 1) + b(0, 1)) / 4, c3 = (b(0, 0) + b(1, 0) + b(0, 1) + b(1, 1)) / 4;
   const put = (o, c, a = 255) => { D[o] = c[0]; D[o + 1] = c[1]; D[o + 2] = c[2]; D[o + 3] = a; };
-  const fronts = Array.from({length: OC_FR}, (_, f) => {
-    const phase = 0.5 + 0.5 * Math.sin(f / OC_FR * Math.PI * 2);
-    const front = 0.48 - 0.08 * phase;
-    return [front, front - 0.05 - 0.06 * (1 - phase)];
-  });
   const wetAlpha = Math.round(wet[3] * 255);
   for (let py = 0; py < TILE; py++) for (let px = 0; px < TILE; px++) {
     const fx = (px + 0.5) / TILE, fy = (py + 0.5) / TILE;
@@ -258,7 +264,7 @@ function ocShoreStrip(k, m) {
     const peb = sand && w > 0.27 && w < 0.43 && hh < 0.05;      // галька на сухом песке — во всех кадрах
     for (let f = 0; f < OC_FR; f++) {
       const o = (py * TILE * OC_FR + f * TILE + px) * 4;
-      const [front, wetEdge] = fronts[f];
+      const front = ocFoamFront[f], wetEdge = ocWetEdge[f];
       if (w >= front && w < front + 0.045) { put(o, FOAM); continue; }
       if (w >= front + 0.045 && w < front + 0.09) { if (hh < 0.55) put(o, FOAM2); continue; }
       if (w >= 0.56 && w < 0.95) {                                 // рябь бежит к берегу: светлые штрихи
@@ -335,13 +341,13 @@ const oceanStorm = () => (typeof WX !== 'undefined' ? Math.max(0, (WX.k - 0.55) 
 const OC_WIN_STEP = 4, OC_WIN_MAXPX = 2600000;
 const OC_RETAIN_MAXPX = 6400000;
 const OC_SHORE_MAX_WAIT = 150;
-const OC_SHORE_PENDING = new Map();
+const OC_SHORE_PENDING = new Set();
 let ocShoreScheduled = false, ocShoreDue = 0;
 function ocShoreReady(k, m) {
   const key = k * 4096 + m;
   const tile = OCN.shore.get(key);
   if (tile) return tile;
-  OC_SHORE_PENDING.set(key, [k, m]);
+  OC_SHORE_PENDING.add(key);
   if (!ocShoreScheduled) {
     ocShoreScheduled = true;
     ocShoreDue = performance.now() + OC_SHORE_MAX_WAIT;
@@ -374,9 +380,9 @@ function ocWarmShore(deadline) {
     return;
   }
   const end = performance.now() + 4;
-  for (const [key, [k, m]] of OC_SHORE_PENDING) {
+  for (const key of OC_SHORE_PENDING) {
     OC_SHORE_PENDING.delete(key);
-    ocShoreStrip(k, m);
+    ocShoreStrip(Math.floor(key / 4096), key % 4096);
     if (forced || performance.now() >= end) break;
   }
   OCN.cache?.f.fill(-1);

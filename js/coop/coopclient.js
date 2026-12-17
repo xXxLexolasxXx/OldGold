@@ -6,7 +6,7 @@
 
 const Coop = {
   on: false, ws: null, nick: '', host: false, meta: null, creds: null, uid: 0,
-  anim: new Map(), bubbles: new Map(), chatLog: [], roadBatch: [], me: null, saveT: 0, regMode: false,
+  anim: new Map(), bubbles: new Map(), chatLog: [], roadBatch: [], me: null, saveT: 0,
   lastLoad: 0, reconnecting: false, noticeField: false, heroCmdAt: 0,
 };
 const COOP_SLOT = 'coop';
@@ -80,16 +80,30 @@ function coopSend(o) { if (Coop.ws && Coop.ws.readyState === 1) Coop.ws.send(JSO
 
 // ---------- Подключение ----------
 
-function coopConnect(opts) {
+function coopConnect(opts, signal) {
   return new Promise((resolve, reject) => {
-    let ws, settled = false;
+    if (signal?.aborted) { reject(signal.reason); return; }
+    let ws, settled = false, failed = false, classPicker = null;
     opts = { ...opts, server: coopWsUrl(opts.server) };
     if (!opts.server) { reject(new Error('Укажите адрес сервера')); return; }
     if (location.protocol === 'https:' && opts.server.startsWith('ws://')) { reject(new Error('Страница открыта по https, а сервер без шифрования (ws://). Откройте игру с адреса сервера: ' + coopHttpUrl(opts.server) + '/ — или настройте wss (server/DEPLOY.md)')); return; }
     try { ws = new WebSocket(opts.server); } catch (e) { reject(new Error('Неверный адрес сервера')); return; }
     Coop.ws = ws; Coop.creds = opts;
-    const fail = (msg, wait) => { if (settled) return; settled = true; reject(Object.assign(new Error(msg), { wait }));  try { ws.close(); } catch (e) { /* ничего */ } };
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', mode: opts.mode, nick: opts.nick, pass: opts.pass, token: opts.token, ver: coopVer(), z: COOP_ZIP ? 1 : 0, d: 1 }));
+    const fail = (msg, wait) => {
+      if (settled) return;
+      settled = true;
+      failed = true;
+      signal?.removeEventListener('abort', cancel);
+      if (classPicker?.isConnected) {
+        if (classPicker.style.display === 'none') document.getElementById('ha-editor')?.remove();
+        classPicker.remove();
+      }
+      reject(Object.assign(new Error(msg), { wait }));
+      try { ws.close(); } catch (e) { /* ничего */ }
+    };
+    const cancel = () => fail(signal.reason?.message || 'AbortError');
+    signal?.addEventListener('abort', cancel, {once:true});
+    ws.onopen = () => { if (!settled) ws.send(JSON.stringify({ t: 'auth', mode: opts.mode, nick: opts.nick, pass: opts.pass, token: opts.token, ver: coopVer(), z: COOP_ZIP ? 1 : 0, d: 1 })); };
     ws.binaryType = 'arraybuffer';
     ws.onerror = () => fail('Сервер не отвечает. Он запущен? Адрес верный?');
     ws.onclose = () => { if (!settled) fail('Связь оборвана'); else if (Coop.ws === ws) coopLost(); };
@@ -102,16 +116,17 @@ function coopConnect(opts) {
       } else if (pendN) { pendN++; pend = pend.then(() => { pendN--; handleText(ev.data); }); } else handleText(ev.data);
     };
     const handleText = data => {
+      if (failed) return;
       let m; try { m = JSON.parse(data); } catch (e) { return; }
       if (m.t === 'err') { if (m.stale) coopSaved(null); return fail(m.msg, m.wait); }
       if (m.t === 'welcome') {
         if (m.token) coopSaved({ server: opts.server, nick: m.nick, token: m.token });
         Coop.perms = m.perms; Coop.permLabels = m.permLabels;
         Coop.nick = m.nick; Coop.host = m.host; Coop.meta = { classes: m.classes, chat: m.chat };
-        if (m.needClass) coopPickClass(m.classes);
+        if (m.needClass) { coopPickClass(m.classes); classPicker = document.getElementById('cp-class'); }
         return;
       }
-      if (m.t === 'init') { coopApplyInit(m); if (!settled) { settled = true; track('coop-join', 'Зашёл в кооп'); resolve(true); } return; }
+      if (m.t === 'init') { coopApplyInit(m); if (!settled) { settled = true; signal?.removeEventListener('abort', cancel); track('coop-join', 'Зашёл в кооп'); resolve(true); } return; }
       coopHandle(m);
     };
   });
@@ -963,12 +978,10 @@ function coopPlayCopy() {
 // ---------- Меню: вход, регистрация, копия мира ----------
 
 {
-  StartMenu.onConnect = ({ nick, server }) => {
+  StartMenu.onConnect = ({ nick, server, mode = 'login', signal }) => {
     const pass = (document.getElementById('sm-pass') || {}).value || '';
-    const mode = Coop.regMode ? 'register' : 'login';
-    Coop.regMode = false;
     if (!pass) return Promise.reject(new Error('Введите пароль'));
-    return coopConnect({ nick, server: Coop.served && coopStand() !== 'test' ? coopOrigin() : server, pass, mode });
+    return coopConnect({ nick, server: Coop.served && coopStand() !== 'test' ? coopOrigin() : server, pass, mode }, signal);
   };
 
   // адрес по умолчанию: общий сервер игры (COOP_SERVER / ?server=), иначе тот, с которого открыта страница
@@ -1025,10 +1038,9 @@ function coopPlayCopy() {
       lab.innerHTML = 'Пароль<input id="sm-pass" type="password" maxlength="64" autocomplete="current-password" placeholder="Для входа и сохранения героя">';
       mp.querySelector('label:nth-of-type(2)').insertAdjacentElement('afterend', lab);
       const reg = document.createElement('button');
-      reg.className = 'sm-btn'; reg.dataset.smReg = '1';
+      reg.className = 'sm-btn'; reg.dataset.smReg = '1'; reg.dataset.sm = 'register';
       reg.innerHTML = '<b>Зарегистрироваться</b><small>новый игрок на этом сервере</small>';
       mp.querySelector('[data-sm="connect"]').insertAdjacentElement('afterend', reg);
-      reg.addEventListener('click', () => { Coop.regMode = true; mp.querySelector('[data-sm="connect"]').click(); });
       mp.querySelector('[data-sm="connect"] b').textContent = 'Войти';
       srv0 = root.querySelector('#sm-server');
       if (srv0) srv0.placeholder = 'wss://адрес или 1.2.3.4:8787';
@@ -1310,7 +1322,7 @@ function coopHint() {
       });
       const srv = root.querySelector('#sm-server');
       if (srv && Coop.served) { srv.value = coopOrigin(); const lab = srv.closest('label'); if (lab) lab.style.display = 'none'; }
-      if (typeof decorateVines === 'function') requestAnimationFrame(decorateVines);
+      if (typeof decorateVines === 'function' && !smPublicTitle) requestAnimationFrame(decorateVines);
     }).catch(() => { /* страница не с сервера кооператива — обычное меню */ });
   };
   const _init3 = coopApplyInit;

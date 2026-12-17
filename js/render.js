@@ -1345,6 +1345,14 @@ function rowcPush(list, c, x0, y0, x1, y1) {
   const chunkPx = Math.round((CW * TILE + 2 * ROWC_PAD) * k) * Math.round((ROWC_UP + ROWC_DN) * k);
   if ((cB - cA + 1) * chunkPx * (y1 - y0 + 1) > maxPx) { if (ROWC.map.size) rowcFree(); return false; }
   rowcSyncWorld();
+  // The main canvas transform snaps camera translation to device pixels.
+  // Keep a one-device-pixel margin for filtered edges of cached rows.
+  const clip = c === R.ctx && R.inFrame && c.globalCompositeOperation === 'source-over' &&
+    c.filter === 'none' && !c.shadowBlur && !c.shadowOffsetX && !c.shadowOffsetY;
+  const left = (Math.round(R.cam.x * scale) - 1) / scale;
+  const top = (Math.round(R.cam.y * scale) - 1) / scale;
+  const right = clip ? left + (c.canvas.width + 2) / scale : Infinity;
+  const bottom = clip ? top + (c.canvas.height + 2) / scale : Infinity;
   const fr = ++ROWC.frame, t0 = performance.now();
   for (let y = y0; y <= y1; y++) for (let cx = cA; cx <= cB; cx++) {
     const ax = cx * CW, bx = Math.min(MAP_W - 1, ax + CW - 1), key = rowcKey(y, cx, k);
@@ -1366,6 +1374,7 @@ function rowcPush(list, c, x0, y0, x1, y1) {
       e.sig = rowcPaint(e, y, ax, bx, k) ? sig : 0;
     }
     e.fr = fr;
+    if (clip && (e.X0 + e.w <= left || e.X0 >= right || e.Y0 + e.h <= top || e.Y0 >= bottom)) continue;
     const E = e;
     list.push([y + 0.9, () => { const sm = c.imageSmoothingEnabled; c.imageSmoothingEnabled = k !== scale; c.drawImage(E.cv, E.X0, E.Y0, E.w, E.h); c.imageSmoothingEnabled = sm; }]);
   }

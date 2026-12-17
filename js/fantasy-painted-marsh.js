@@ -42,12 +42,22 @@
     return {cv,w:cv.width/2,h:cv.height/2,ax:mirror?cv.width/2-ox:ox,ay:ay+.5};
   }
   review.preview=(kind,pose,dir)=>frame(kind,pose,dir,dir>4);
+  async function loadSheet(url) {
+    if(typeof createImageBitmap==='function'){
+      try{
+        const response=await fetch(url);
+        if(response.ok)return await createImageBitmap(await response.blob());
+      }catch{ /* The image element can decode sheets on browsers without bitmap WebP support. */ }
+    }
+    const image=new Image();image.src=url;
+    await image.decode();
+    return image;
+  }
   review.ready=Promise.all(kinds.map(async kind=>{
-    const image=new Image();image.src=new URL(kind+'-directions.webp',root);
-    const [response]=await Promise.all([fetch(new URL(kind+'-directions.json',root)),image.decode()]);
+    const [response,image]=await Promise.all([fetch(new URL(kind+'-directions.json',root)),loadSheet(new URL(kind+'-directions.webp',root))]);
     if(!response.ok)throw Error('Missing marsh fauna '+kind);
     const data=await response.json(),rows=Object.values(data.frames);
-    if(rows.length!==42||rows.some(row=>row.length!==5||row.some(([x,y,w,h,ax,ay])=>x<0||y<0||w<1||h<1||x+w>image.naturalWidth||y+h>image.naturalHeight||!Number.isFinite(ax+ay))))throw Error('Invalid marsh frames '+kind);
+    if(rows.length!==42||rows.some(row=>row.length!==5||row.some(([x,y,w,h,ax,ay])=>x<0||y<0||w<1||h<1||x+w>(image.naturalWidth||image.width)||y+h>(image.naturalHeight||image.height)||!Number.isFinite(ax+ay))))throw Error('Invalid marsh frames '+kind);
     sheets.set(kind,{image,data});return data.master;
   })).then(masters=>{
     if(!masters.every(m=>m===masters[0]))throw Error('Different source revisions in marsh fauna');
