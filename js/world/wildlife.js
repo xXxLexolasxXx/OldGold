@@ -387,8 +387,8 @@ function wlSprite(key, rowsFn, pal) {
   return s;
 }
 function wlBlit(c, spr, x, y, face, lift = 0, alpha = 1, shadow = true) {
-  const w = afW(spr), h = afH(spr);
-  if (shadow) { c.fillStyle = `rgba(10,8,4,${0.26 * alpha})`; c.beginPath(); c.ellipse(x, y, Math.max(2, w * 0.36), 1.4, 0, 0, 7); c.fill(); }
+  const w = afW(spr), pad = spr.furPad || 0, h = afH(spr) - pad / 2;
+  if (shadow) { c.fillStyle = `rgba(10,8,4,${0.26 * alpha})`; c.beginPath(); c.ellipse(x, y, Math.max(2, (w - 2*pad) * 0.36), 1.4, 0, 0, 7); c.fill(); }
   c.imageSmoothingEnabled = false;
   c.save(); c.globalAlpha = alpha; c.translate(Math.round(x), Math.round(y - h - lift + 1));
   if (face < 0) c.scale(-1, 1);
@@ -433,11 +433,10 @@ function wlFrame(o) {
     return ['i' + i, () => i === 4 ? R0.marmotUp : i === 1 ? wlShift(R0.marmot, 1, 3, 5, 9, 1) : R0.marmot, 0];
   }
   if (k === 'otter') {
-    if (o.sw) { const i = wlFr(o, 4, 6); return ['s' + i, () => i % 3 === 2 ? R0.otterSwim.map(r => r.replace(/w/g, '.')) : R0.otterSwim, 0]; }
-    if (st === 'react') { const i = Math.min(3, Math.floor(o.rt / 0.18)); return ['r' + i, () => i % 2 ? wlShift(R0.otter, 0, 1, 9, 13, 1) : R0.otter, i === 1 || i === 2 ? 1 : 0]; }   // 4: привстала, огляделась
-    if (o.mv) { const i = wlFr(o, st === 'flee' ? 28 : 18, 12); return ['w' + i, () => gaitRows(R0.otter, 1, 12, i), 0]; }
-    const i = wlFr(o, 2, 6);
-    return ['i' + i, () => i === 2 || i === 3 ? wlShift(R0.otter, 0, 1, 9, 13, 1) : R0.otter, 0];
+    if (o.sw) return ['s' + wlFr(o, 20 / 1.5, 20), () => R0.otterSwim, 0];
+    if (st === 'react') return ['r' + Math.min(19, Math.floor(o.rt * 20 / .72)), () => R0.otter, 0];
+    if (o.mv) return ['w' + wlFr(o, (st === 'flee' ? 28 : 18) * 20 / 12, 20), () => R0.otter, 0];
+    return ['i' + wlFr(o, 20 / 3, 20), () => R0.otter, 0];
   }
   if (k === 'stag') {
     if (st === 'react') { const i = Math.min(3, Math.floor(o.rt / 0.18)); return ['r' + i, () => R0.stag, [0, 1, 2, 1][i]]; }

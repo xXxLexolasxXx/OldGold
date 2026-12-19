@@ -847,15 +847,22 @@ function dragonDraw(list, c, F, x0, y0, x1, y1) {
     fyShadow(c, px, py, air ? 7 : 9, air ? 0.16 : 0.3);
     if (d.st === 'gone') return;
     if (typeof pxbBlit === 'function') {       // пиксельные дракон и дракончик (pxbeasts.js): сон, полёт, огонь в полёте, покой
-      const bab = (m, k) => pxbBaby(d.sp, m, k);
-      if (d.st === 'nest') { const k = (Math.floor(d.ph * 6) % 12) / 2;   // 12 кадров: фаза дыхания дробная (t = p / 6)
-      pxbBlit(c, d.stage ? fzDragonSprite('sleep', k) : bab('sleep', k), px, py); return; }
-      const fire = d.st === 'fire' && d.fire, m = air ? (fire ? 'flyatk' : 'fly') : 'idle';
-      const k = m === 'fly' ? (Math.floor(d.ph * (d.stage ? 48 : 54)) % 12) * 2 / 3 : m === 'flyatk' ? Math.floor(d.ph * 12) % 6 : (Math.floor(d.ph * 8) % 12) / 2;   // полёт и покой — 12 кадров
-      pxbBlit(c, d.stage ? fzDragonSprite(m, k) : bab(m, k), px, py - d.z, d.face || 1);
+      const fire = d.st === 'fire' && d.fire;
+      const m = d.st === 'nest' ? 'sleep' : air ? (fire ? 'flyatk' : 'fly') : 'idle';
+      const frame = pxbDragonFrame(m, d.ph, d.stage);
+      const sprite = d.stage ? fzDragonSprite(m, frame) : pxbBaby(d.sp, m, frame);
+      if (m === 'sleep') { pxbBlit(c, sprite, px, py); return; }
+      pxbBlit(c, sprite, px, py - d.z, d.face || 1);
       const ty = py - d.z - (d.stage ? 62 : 44);
       if (d.talk) { c.fillStyle = '#fff6d8'; c.fillRect(Math.round(px + 6), Math.round(ty), 9, 7); c.fillStyle = '#3a2a14'; for (const dx of [8, 10, 12]) c.fillRect(Math.round(px + dx), Math.round(ty + 3), 1, 1); }
-      if (d.loot && air) { c.save(); c.translate(px + (d.face || 1) * 6, py - d.z + 2); c.scale(0.3, 0.3); drawLoad(c, 'gold'); c.restore(); }
+      if (d.loot && air) {
+        // Кончики передних когтей в сетке ×3. Подъём лап совпадает с фазой взмаха на листе.
+        const lift = Math.round(Math.sin(frame * Math.PI / 10) * 2);
+        const gripY = Math.round(((d.stage ? 14 : 22) + lift) * 2 / 3) / 2;
+        c.save();
+        c.translate(Math.round(px) + (d.face || 1) * (d.stage ? 9 : 6), Math.round(py - d.z) - gripY);
+        c.scale(0.3, 0.3); drawLoad(c, 'gold'); c.restore();
+      }
       return;
     }
     const own = fr => typeof dpWildSpr === 'function' ? dpWildSpr(d, fr) : null;

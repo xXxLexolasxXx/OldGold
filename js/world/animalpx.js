@@ -643,13 +643,25 @@ const akInk = ramp => ramp[0].map(v => Math.round(v * 0.62));
 
 // ---------- Мышь (MOUSE_A 10×6): серая, круглые розовые уши, хвостик-ниточка ----------
 afHand(/^mouse/, (rows, pal, key) => {
-  const [w, h] = akWH(rows), g = v => v * 3, K = akKit(w, h, 0, h), t = akPhK(key, 6), M = akRamp(pal.m, 6, 0.5), PK = hexToRgb(pal.p);
-  K.path([[g(2), g(-3), 1], [g(0.6), g(-2.6), 0.8], [g(0.2), g(-1.2), 0.6], [g(1), g(-0.6), 0.5]], () => PK);
-  for (const [x, ph] of [[3.4, 0], [6.6, Math.PI]]) akStub(K, x, -1.4, t, ph, false, M, 0.9, { step: 0.6 });
-  K.blob([[g(5), g(-3), g(3.6), g(2)], [g(7.4), g(-3.6), g(1.8), g(1.6)]], M, { fur: 0.5, round: 4, zone: (x, y) => [akRamp('#cec6ba', 3), akCl((y - g(-2)) / 1), 0.1] });
-  K.blob([[g(7.4), g(-5.3), 2.4, 2.4]], M, { round: 1 }); K.blob([[g(7.4), g(-5.2), 1.2, 1.2]], [PK, PK], { round: 1, rim: false });
-  K.P(g(9.4), g(-4) - 1, PK); K.P(g(9.4) + 1, g(-4) - 1, PK);
-  K.eye(g(8), g(-4.4), 1.1, [20, 16, 20], [14, 12, 16]);
+  const [w,h] = akWH(rows), K = akSmall(w,h), g = v=>v*3;
+  const M = akRamp(pal.m,6,.5), belly = akRamp('#e0cbac',4), pink = hexToRgb(pal.p);
+  const a = akCycle20(key), t = key.startsWith('mouseW') ? a : null;
+  const dy = t==null ? .13*Math.sin(a) : .24*Math.cos(2*a);
+  const hx = g(7.5+.22*Math.cos(a)), hy = g(-3.55+dy+.34*Math.sin(a-.3));
+  K.path([[g(2.4),g(-2.6+dy),1.2],[g(.3),g(-2.4+.46*Math.cos(a)),1],
+    [g(-.56+.42*Math.cos(a)),g(-1.6+.82*Math.sin(a)),1.12],
+    [g(.48+.86*Math.cos(a)),g(-.7+.36*Math.sin(a-.6)),1.08]],()=>pink);
+  for(const [x,p] of [[3,0],[6.6,Math.PI]]) {
+    akStub(K,x+.45,-1.7,t,p+Math.PI,true,M,1.1,{step:.88,lift:.88});
+    akStub(K,x,-1.8,t,p,false,M,1.25,{step:.94,lift:.94,foot:M});
+  }
+  K.blob([[g(4.65),g(-2.84+dy),g(3.35),g(1.95)],[hx,hy,5.6,4.6],[hx+4.2,hy+1.6,2.7,2.4]],
+    M,{fur:.55,round:4,zone:(x,y)=>[belly,akCl(y-g(-2.35+dy)),.1]});
+  const ear=hx-2+Math.cos(a+.6);
+  K.blob([[ear,hy-4.1,3.35,3.25]],M,{round:2});
+  K.blob([[ear+.5,hy-3.85,1.85,1.7]],[pink,pink],{round:1,rim:false});
+  K.eye(hx+1,hy-1,1.3,[35,22,17],[16,10,9]);
+  K.dot(hx+6.6,hy+1.4,pink);
   return K.fin(akInk(M));
 });
 
@@ -674,63 +686,117 @@ afHand(/^badger/, (rows, pal, key) => {
   return K.fin([30, 30, 36]);
 });
 
-// ---------- Белка (SQ_SIT 13×8, прыжок SQ_RUN/SQ_RUN2 13×7): рыжая, пышный хвост, кисточки на ушах ----------
+// Tiny bodies use the same two texels per world pixel at either device quality.
+// A transparent margin keeps mobile whiskers, ear tips and toes inside the canvas.
+function akSmall(w,h) {
+  const K = akKit(w+4,h+4,2,h+3);
+  // Snap the smallest facial details to the same grid as the finished frame.
+  const snap = v => Math.floor(Math.floor(v/1.5)*1.5+.75);
+  K.dot = (x,y,color) => K.P(snap(x),snap(y),color);
+  K.eye = (x,y,r,iris,dark) => {
+    K.dot(x+1.5,y,dark); K.dot(x,y+1.5,iris);
+    K.dot(x+1.5,y+1.5,dark); K.dot(x,y,[255,237,182]);
+  };
+  K.fin = outline => {
+    K.outline(outline,.95);
+    const cv = mkCanvas((w+4)*2,(h+4)*2), ctx = cv.getContext('2d');
+    const img = ctx.createImageData(cv.width,cv.height);
+    for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){
+      const src=(Math.floor(1.5*y+.75)*K.W+Math.floor(1.5*x+.75))*4;
+      img.data.set(K.pixels.subarray(src,src+4),(y*cv.width+x)*4);
+    }
+    ctx.putImageData(img,0,0);
+    cv.fine=2;
+    cv.furPad=2;
+    return cv;
+  };
+  return K;
+}
+const akCycle20 = key => Number(key.match(/\d+$/)?.[0] || 0) * AK_TAU / 20;
+
+// ---------- Белка (SQ_SIT 13×8, прыжок SQ_RUN 13×7) ----------
 afHand(/^sq/, (rows, pal, key) => {
-  const [w, h] = akWH(rows), g = v => v * 3, K = akKit(w, h, 0, h), O = akRamp(pal.o, 6, 0.55), Od = akRamp(pal.O, 5), C = akRamp(pal.c, 4, 0.35);
-  const sit = key === 'sqS', ph = afPh(key, 12), str = ph == null || ph < 0.5 ? 1 : -1;
+  const [w, h] = akWH(rows), g = v => v * 3, K = akSmall(w,h), O = akRamp(pal.o, 6, 0.55), Od = akRamp(pal.O, 5), C = akRamp(pal.c, 4, 0.35);
+  const sit = key.startsWith('sqS'), t = akCycle20(key), stretch = -Math.cos(t);
+  const nod = sit ? .32*Math.sin(t) : .24*Math.sin(t+.3);
+  const chest = sit ? .22*Math.cos(t) : .32*stretch;
   const tail = sit ? [[4.4, -1, 2.6], [1.6, -1.6, 4.2], [0.8, -4.4, 4.6], [1.8, -6.6, 3.6]] : [[3.8, -3.2, 2.4], [1.4, -3.6, 3.6], [0.8, -5.2, 3.6], [1.6, -6.2, 2.6]];
-  akTail(K, tail.map(([x, y, r]) => [g(x), g(y), r]), O, null, { fur: 1.3, round: 4, seed: 8 });
+  akTail(K, tail.map(([x, y, r],i) =>
+    [g(x+i*.38*Math.sin(t-i*.38)),g(y+.31*i*Math.cos(t-i*.26)-(sit?0:.19*i)),r]), O, null, { fur: 1.3, round: 4, seed: 8 });
   if (sit) {
-    K.blob([[g(6.8), g(-3), g(2.6), g(2.6)], [g(8.4), g(-4.2), g(1.8), g(2)]], O, { fur: 0.6, round: 5, zone: (x, y) => [C, akCl((x - g(8.2)) / 1) * akCl((y - g(-5)) / 1), 0.1] });
+    K.blob([[g(6.8), g(-3), g(2.6), g(2.6)], [g(8.4), g(-4.2+chest), g(1.8), g(2)]], O, { fur: 0.6, round: 5, zone: (x, y) => [C, akCl((x - g(8.2)) / 1) * akCl((y - g(-5)) / 1), 0.1] });
     K.blob([[g(5.6), g(-0.6), g(1.4), g(0.6)], [g(8), g(-0.5), g(1.1), g(0.5)]], Od, { round: 1, rim: false });
-    K.blob([[g(9.6), g(-2.8), 2.4, 2]], akRamp('#8a5a30', 3), { round: 1 });                                     // орешек в лапках
-    K.limb(g(8.8), g(-3.8), g(9.6), g(-3), 1.2, 1, O);
+    const nutY=g(-2.62+nod), nutX=g(10.24+.17*Math.sin(t));
+    K.blob([[nutX,nutY,3.4,3.8,.22]],akRamp('#683217',4),{round:2});
+    K.limb(nutX-1.8,nutY-1.2,nutX+1.8,nutY-1.9,1.5,1.25,akRamp('#cc8230',4));
+    K.dot(nutX-1,nutY-1.5,[255,211,113]);
+    K.limb(g(8.8),g(-3.8),nutX-1.8,nutY+1.6,1.55,1.28,O);
   } else {
-    K.blob([[g(6.6), g(-3.6), g(3.6), g(1.6)]], O, { fur: 0.6, round: 4, zone: (x, y) => [C, akCl((y - g(-2.8)) / 1), 0.1] });
-    K.limb(g(4.6), g(-2.4), g(3.6 - str * 0.8), g(-0.3), 1.6, 1.2, Od); K.limb(g(8.4), g(-2.6), g(9.2 + str * 0.8), g(-0.3), 1.3, 1, Od);
+    K.blob([[g(6.6), g(-3.6+chest), g(3.6+.5*stretch), g(1.6-.15*stretch)]], O, { fur: 0.6, round: 4, zone: (x, y) => [C, akCl((y - g(-2.8)) / 1), 0.1] });
+    for (const [x,sign] of [[4.5,-1],[8.6,1]]) {
+      for (const far of [true,false]){
+        const a=t+sign*.54+(far ? .43 : 0), lift=.72*(1-Math.cos(a));
+        const foot=x+sign*(.72-1.6*Math.cos(a));
+        const col=far?Od:O;
+        K.limb(g(x),g(-3+chest),g(foot),g(-.45-lift),1.85,1.15,col);
+        K.limb(g(foot),g(-.45-lift),g(foot+.58),g(-.38-lift),1.1,.85,Od);
+      }
+    }
   }
-  const hx = g(10.4), hy = g(sit ? -5.6 : -4.4);
+  const hx = g(10.4+.35*stretch), hy = g((sit ? -5.6 : -4.4)+nod);
   K.blob([[hx, hy, g(1.9), g(1.5)], [hx + g(1.4), hy + g(0.4), g(1), g(0.8)]], O, { round: 3, fur: 0.2, zone: (x, y) => [C, akCl((y - hy - 2) / 1) * akCl((x - hx) / 1), 0.1] });
   for (const [ex, dk] of [[-0.8, true], [0.6, false]]) { akEar(K, hx + g(ex) - 2, hx + g(ex) + 2, hx + g(ex), hy - g(2.6), hy - g(1), dk ? Od : O, null); K.P(Math.round(hx + g(ex)), Math.round(hy - g(2.6)) - 1, Od[0]); }
   K.eye(hx + g(0.6), hy - g(0.3), 1.4, [40, 26, 18], [14, 10, 8]);
-  K.P(Math.round(hx + g(2.3)), Math.round(hy + g(0.2)), [60, 34, 26]);
+  K.dot(hx + g(2.3), hy + g(0.2), [60, 34, 26]);
   return K.fin(akInk(O));
 });
 
 // ---------- Ёж (HEDGE 13×8, клубком HEDGE_BALL 13×7) ----------
 afHand(/^hg/, (rows, pal, key) => {
-  const [w, h] = akWH(rows), g = v => v * 3, K = akKit(w, h, 0, h), ball = key === 'hgBall', t = akPhK(key, 4);
-  const Q = akRamp(pal.q, 5, 0.5), Qd = akRamp(pal.Q, 4), X = akRamp(pal.x, 4, 0.4), F = akRamp(pal.f, 5, 0.4), NOSE = hexToRgb(pal.p || pal.P);
+  const [w, h] = akWH(rows), g = v => v * 3, K = akSmall(w,h), ball = key.startsWith('hgBall');
+  const phase = akCycle20(key), t = akPhK(key,20), breath = .29*Math.sin(phase);
+  const bob = t==null ? breath : .26*Math.cos(2*phase);
+  const Q = akRamp(pal.q, 5, 0.5), Qd = akRamp(pal.Q, 4), X = akRamp(pal.x, 4, 0.4), F = akRamp(pal.f, 5, 0.4);
   const spines = (cx, cy, rx, ry, a0, a1, n) => {
     for (let k = 0; k < n; k++) {
       const a = a0 + (a1 - a0) * K.hsh(k * 3.7 + 1), r = 0.25 + K.hsh(k * 1.9) * 0.8, x = cx + Math.cos(a) * rx * r, y = cy + Math.sin(a) * ry * r, L = 3 + K.hsh(k * 5.3) * 2;
-      const dx = Math.cos(a - 0.5) * L, dy = Math.sin(a - 0.5) * L * 0.8;
+      const lift = .16*Math.cos(phase-x*.11);
+      const dx = Math.cos(a-.5+lift)*L, dy = Math.sin(a-.5+lift)*L*.8;
       K.limb(x, y, x + dx * 0.6, y + dy * 0.6, 0.9, 0.7, Qd); K.limb(x + dx * 0.6, y + dy * 0.6, x + dx, y + dy, 0.7, 0.4, X);
     }
   };
-  if (ball) { K.blob([[g(6.5), g(-3.4), g(5.8), g(3.2)]], Q, { round: 6, fur: 0.4 }); spines(g(6.5), g(-3.4), g(5.4), g(3), 0, AK_TAU, 70); return K.fin(akInk(Qd)); }
-  for (const [x, ph] of [[3.6, 0], [8.4, Math.PI]]) akStub(K, x, -1.4, t, ph, false, F, 1.2, { step: 0.6 });
-  K.blob([[g(5.6), g(-3.8), g(5.4), g(3)]], Q, { round: 6, fur: 0.4 });
-  spines(g(5.6), g(-4), g(5), g(2.8), Math.PI * 0.85, Math.PI * 2.05, 60);
-  K.blob([[g(10.6), g(-2.6), g(2), g(1.6)], [g(12), g(-2), g(1), g(0.8), 0.3]], F, { round: 3, fur: 0.2 });
-  K.R(g(12.6) - 2, g(-2.2) - 2, g(12.6) + 3, g(-2.2) + 2, (x, y) => Math.hypot(x + 0.5 - g(12.7), y + 0.5 - g(-2.1)) < 1.3 ? NOSE : null);
-  K.eye(g(10.9), g(-3.1), 1.2, [30, 22, 18], [12, 10, 8]);
-  K.blob([[g(9.6), g(-4.2), 1.6, 1.4]], F, { round: 1 });
+  if (ball) { K.blob([[g(6.5), g(-3.4+breath/2), g(5.8), g(3.2-breath/2)]], Q, { round: 6, fur: 0.4 }); spines(g(6.5), g(-3.4+breath/2), g(5.4), g(3-breath/2), 0, AK_TAU, 70); return K.fin(akInk(Qd)); }
+  for (const [x, ph] of [[3.6, 0], [8.4, Math.PI]]) {
+    akStub(K,x+.42,-1.65,t,ph+Math.PI,true,Qd,1.5,{step:1.04,lift:.78});
+    akStub(K,x,-1.7,t,ph,false,F,1.52,{step:1.05,lift:.8,foot:F});
+  }
+  K.blob([[g(5.6), g(-3.8+bob), g(5.4), g(3)]], Q, { round: 6, fur: 0.4 });
+  spines(g(5.6), g(-4+bob), g(5), g(2.8), Math.PI * 0.85, Math.PI * 2.05, 60);
+  const hx=g(10.6+.26*Math.cos(phase-.2)),hy=g(-2.6+bob+.48*Math.sin(phase-.25));
+  K.blob([[hx,hy,6,4.95],[hx+4.2,hy+1.9,3.12,2.45,.3]],F,{round:3,fur:.2});
+  K.blob([[hx-3.6,hy-4.5,2.2,2]],F,{round:1});
+  K.eye(hx+.55,hy-1.4,1.2,[30,22,18],[12,10,8]);
+  K.dot(hx+6.4,hy+1.7,[52,29,25]);
   return K.fin(akInk(Qd));
 });
 
 // ---------- Дятел на стволе (PECKER_A/B 6×11): чёрно-белый, красная шапочка; B — голова вперёд, долбит ----------
-afHand(/^pk[AB]$/, (rows, pal, key) => {
-  const [w, h] = akWH(rows), g = v => v * 3, K = akKit(w, h, 0, h), Y = v => g(v) - h * 3, peck = key === 'pkB', dx = peck ? 1.2 : 0;
-  const A = akRamp(pal.a, 5, 0.5), Sd = akRamp(pal.s, 4, 0.35), RD = akRamp(pal.r, 4), BK = akRamp(pal.y, 3);
-  K.path([[g(2.6), Y(8.6), 2.8], [g(2.2), Y(10.6), 1.6]], () => A[1]);                                         // хвост-подпорка
-  K.blob([[g(2.6), Y(6), g(2), g(3.2)]], A, { round: 5, fur: 0.2, zone: (x, y) => [Sd, akCl((g(1.2) - x) / 1) * akCl((y - Y(3.4)) / 1), 0.15] });
-  for (let k = 0; k < 3; k++) K.P(g(1.3), Y(4.6 + k * 1.3), Sd[3]);
-  K.blob([[g(3) + g(dx), Y(2.6), g(1.7), g(1.5)]], A, { round: 3, zone: (x, y) => [Sd, akCl((y - Y(3.2)) / 0.8), 0.2] });
-  K.blob([[g(2.6) + g(dx), Y(1.2), g(1.6), g(1.1)]], RD, { round: 2 });
-  akPoly(K, [[g(4.4) + g(dx), Y(2.2)], [g(6) + g(dx), Y(2.9)], [g(4.4) + g(dx), Y(3.4)]], BK, 0.7, 0.05);
-  K.eye(g(3.6) + g(dx), Y(2.5), 1, [30, 26, 30], [12, 10, 12]);
-  K.limb(g(3.8), Y(7.8), g(4.6), Y(8.2), 0.7, 0.6, BK); K.limb(g(3.8), Y(5.6), g(4.6), Y(5.8), 0.7, 0.6, BK);    // коготки на коре
+afHand(/^pk[AB]\d*$/, (rows, pal, key) => {
+  const [w,h] = akWH(rows), K=akSmall(w,h), g=v=>v*3, Y=v=>g(v-h);
+  const A=akRamp(pal.a,5,.5), Sd=akRamp(pal.s,4,.35), RD=akRamp(pal.r,5), BK=akRamp(pal.y,4);
+  // A short strike and a longer recovery. Both claws and the tail brace stay planted.
+  const t=akCycle20(key), thrust=Math.pow(.5-.5*Math.cos(t),2.3);
+  const neck=2.48+.38*Math.sin(t-.5)+1.55*thrust, hy=Y(2.6+.49*thrust+.34*Math.sin(t-.8));
+  const hx=g(neck), dx=g(.4*thrust+.22*Math.sin(t-.4));
+  K.limb(g(2.35)+dx,Y(6.7),g(3.7),Y(10.65),3.7,1.24,A);
+  K.blob([[g(2.5)+dx,Y(6.15),5.5,9.3,-.08]],A,{round:5,zone:(x,y)=>[Sd,akCl(x-g(3.3)-dx),.18]});
+  K.blob([[g(1.64)+dx,Y(6.3)+Math.sin(t),3.6,7.3,.27]],A,{round:3});
+  for(let k=0;k<3;k++) K.limb(g(1.1)+dx,Y(5.1+k)+Math.sin(t),g(2.05)+dx,Y(4.9+k)+Math.sin(t),1,.8,Sd);
+  K.blob([[hx,hy,5.35,4.6]],A,{round:3,zone:(x,y)=>[Sd,akCl(y-hy-1),.2]});
+  K.blob([[hx-1.6,hy-4,5.35,2.94,-.12]],RD,{round:2});
+  akPoly(K,[[hx+4,hy-1.3],[g(5.3+1.55*thrust),hy+1],[hx+4,hy+2.6]],BK,.75,.05);
+  K.eye(hx+1,hy-1,1,[30,26,30],[12,10,12]);
+  for(const y of [5.8,8.2]) K.limb(g(3.85)+dx,Y(y-.24),g(5),Y(y),1.15,.85,BK);
   return K.fin(akInk(A));
 });
 
@@ -839,20 +905,35 @@ afHand(/^wl:marmot:/, (rows, pal, key) => {
 
 // Выдра (14×5, в воде 6×3): гладкая, тёмно-бурая, светлое горлышко; плывёт — видна голова и рябь
 afHand(/^wl:otter:/, (rows, pal, key) => {
-  const [w, h] = akWH(rows), g = v => v * 3, K = akKit(w, h, 0, h), P = pal, F = akWl(key);
-  const O = akRamp(P.o, 6, 0.5), Ol = akRamp(P.O, 4, 0.35), N = hexToRgb(P.n), WT = hexToRgb(P.w);
-  if (F.kind === 's') {
-    K.blob([[g(3), g(-1.6), g(1.8), g(1.3)], [g(4.2), g(-1.4), g(1.1), g(0.8)]], O, { round: 3, zone: (x, y) => [Ol, akCl((y - g(-1.2)) / 0.8), 0.1] });
-    K.P(g(5.2), g(-1.6), N); K.eye(g(3.8), g(-2), 1, [20, 14, 10], [12, 10, 8]);
-    if (F.n % 3 !== 2) for (const s of [-1, 1]) K.R(g(3) + s * 6 - 4, -3, g(3) + s * 6 + 4, 0, (x, y) => y === -1 ? [...WT, 0.8] : null, false);
-    return K.fin(akInk(O));
+  const [w,h]=akWH(rows), K=akSmall(w,h), g=v=>v*3, F=akWl(key);
+  const O=akRamp(pal.o,6,.5), Ol=akRamp(pal.O,5,.35), nose=hexToRgb(pal.n);
+  const t=akCycle20(key), swim=F.kind==='s', run=F.kind==='w';
+  const rise=F.kind==='r' ? Math.sin(Math.PI*F.n/19) : 0;
+  const bob=run ? .25*Math.cos(2*t) : .24*Math.sin(t);
+  const hy=g((swim?-1.84:-3.24)+bob+.35*Math.cos(t-.4)-rise*1.72);
+  const hx=g((swim?3.13:11.2)+.32*Math.cos(t)-.44*rise);
+  if(swim){
+    // Breathing, rolling shoulders and a trailing back, separate from the water ripple.
+    K.blob([[g(.75),g(-.64+.42*Math.cos(t-.7)),4.9,1.96],
+      [hx-4,hy+2.6,4.4,3.35,-.3]],O,{round:2,fur:.55});
+    const paddle=t+.65;
+    K.limb(hx-3,hy+2,g(1.7+.95*Math.sin(paddle)),g(-.63+.32*Math.cos(paddle)),2.2,1.35,O);
+  }else{
+    K.path([[g(3.2),g(-2.44+bob),2.6],[g(1.24),g(-2.34+.63*Math.cos(t-.72)),2.25],
+      [g(-.24+.42*Math.cos(t)),g(-3.35+.82*Math.sin(t-.36)),1.28]],(u,e)=>K.tone(O,e ? .3 : .55,0,0));
+    for(const [x,p] of [[3.52,Math.PI],[9.6,0]]){
+      const a=run?t:null;
+      akStub(K,x+.44,-1.92,a,p+Math.PI,true,O,1.54,{step:1.04,lift:.88});
+      akStub(K,x,-1.82,a,p,false,O,1.75,{step:1.24,lift:.85,foot:O});
+    }
+    K.blob([[g(6.6),g(-2.23+bob),g(4.4),g(1.4),-.14*rise],[hx-4,hy+2,4.6,4.35,-.4]],
+      O,{fur:.46,round:4,zone:(x,y)=>[Ol,akCl(y-g(-1.6+bob))*akCl(x-g(8)),.1]});
   }
-  const t = F.kind === 'w' ? F.n / 12 * AK_TAU : null, look = F.kind === 'i' && (F.n === 2 || F.n === 3) || (F.kind === 'r' && F.n % 2) ? g(1) : 0;
-  K.path([[g(3), g(-2.4), 2.4], [g(1.2), g(-2.6), 1.8], [g(0.2), g(-3.6), 1]], (u, e) => K.tone(O, e ? 0.3 : 0.55, 0, 0));
-  for (const [x, ph] of [[3.4, Math.PI], [10, 0]]) akStub(K, x, -1, t, ph, false, O, 1.3, { step: 0.5 });
-  K.blob([[g(6.6), g(-2.2), g(4.4), g(1.4)]], O, { fur: 0.3, round: 4, zone: (x, y) => [Ol, akCl((y - g(-1.6)) / 0.8) * akCl((x - g(8)) / 1), 0.1] });
-  K.blob([[g(11.2), g(-3.2) + look, g(1.5), g(1.1)], [g(12.4), g(-3) + look, g(0.9), g(0.7)]], O, { round: 3, zone: (x, y) => [Ol, akCl((y - look - g(-2.6)) / 0.8), 0.1] });
-  K.P(g(13.2), g(-3.2) + look, N); K.eye(g(11.6), g(-3.6) + look, 1, [20, 14, 10], [12, 10, 8]);
+  K.blob([[hx,hy,5.25,4.25],[hx+4.1,hy+1.35,3.45,2.4]],O,
+    {round:3,zone:(x,y)=>[Ol,akCl(y-hy-1),.18]});
+  K.blob([[hx-3.6,hy-2.85,2.1,2.1]],O,{round:1.4});
+  K.eye(hx+.55,hy-1.6,1.3,[20,14,10],[12,10,8]);
+  K.dot(hx+6.6,hy+.25,nose); K.dot(hx+5.1,hy+.25,nose);
   return K.fin(akInk(O));
 });
 

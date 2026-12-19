@@ -1883,7 +1883,7 @@ function DS_fire(K, M, ang, len, p, wk) {
   R(M[0] - 2, M[1] - len * 0.5, M[0] + len + 4, M[1] + len * 0.9, (x, y) => {
     const dx = x - M[0], dy = y - M[1], d = dx * ca + dy * sa, q = -dx * sa + dy * ca;
     if (d < -1 || d > len) return null;
-    const wdt = 2 * wk + d * 0.26, yy = q - Math.sin(d * 0.3 + p * 1.7) * 2.6 * wk, a = Math.abs(yy) / wdt;
+    const wdt = 2 * wk + d * 0.26, yy = q - Math.sin(d * 0.3 + p * Math.PI * 2 / 3) * 2.6 * wk, a = Math.abs(yy) / wdt;
     if (a > 1) return null;
     const f = d / len;
     if (f > 0.7 && dth(x, y) > (1 - f) * 2.6) return f > 0.82 && dth(x + 1, y) < 0.3 ? [96, 86, 86, 0.55] : null;
@@ -1921,9 +1921,9 @@ function DS_dragonBody(K, parts, glowAt, o) {
 }
 
 // ================= Взрослый легендарный дракон =================
-// Сетка 300×180 (мир 100×60; сверху запас под взмах крыльев, справа — под огонь).
+// Сохраняем координаты опоры в мире. На взмахе нужен запас у кончиков крыльев и хвоста.
 function fzDragonPx(mode, p) {
-  const K = fzPxKit(300, 180, 126, 171), { P, R, L, dth, hsh } = K, BB = [-126, -171, 173, 8];
+  const K = fzPxKit(348, 216, 138, 195), { P, R, L, dth, hsh } = K, BB = [-138, -160, 115, 10];
   const fly = mode === 'fly' || mode === 'flyatk', sleep = mode === 'sleep', walk = mode === 'walk', idle = mode === 'idle';
   const wind = mode === 'atk' && p < 2, breath = (mode === 'atk' && p >= 2) || mode === 'flyatk';
   const N = mode === 'fly' ? 8 : 6, t = p / N * Math.PI * 2;
@@ -1931,8 +1931,9 @@ function fzDragonPx(mode, p) {
   const br = idle ? Math.sin(t) : sleep ? Math.sin(t) * 1.3 : wind ? 2 : 0;
   const hdx = wind ? -10 : breath && !fly ? 7 : 0, hdy = (wind ? -4 : breath && !fly ? 3 : 0) + (idle ? Math.round(Math.sin(t + 1)) : walk ? Math.round(Math.sin(2 * t + 0.8)) : 0);
   const hx = fly ? 64 + (breath ? 3 : 0) : sleep ? 58 : 50 + hdx;
-  const hy = fly ? -92 + hb + Math.round(Math.sin(t - 1) * 1.5) + (breath ? 3 : 0) : sleep ? -16 : -106 + hb + hdy;
-  const ja = breath ? 0.42 + (p & 1) * 0.05 : wind ? 0.1 : 0;
+  const hy = fly ? -92 + hb + Math.round(Math.sin(t - 1) * 1.5) + (breath ? 3 : 0) : sleep ? -16 - Math.round(Math.sin(t - 0.45) * 1.3) : -106 + hb + hdy;
+  const pulse = 0.5 - 0.5 * Math.cos(p * Math.PI);
+  const ja = breath ? 0.42 + pulse * 0.05 : wind ? 0.1 : 0;
   const wa = fly ? 0.2 + 0.75 * Math.cos(t) : sleep ? 0 : idle ? Math.sin(t) * 0.05 : walk ? Math.sin(2 * t) * 0.06 : wind ? 0.22 : -0.06 + Math.sin(2 * t) * 0.04;
   const tsw = idle ? Math.sin(t - 1) * 5 : walk ? Math.sin(t - 1) * 7 : wind ? -4 : 4;
 
@@ -1941,7 +1942,7 @@ function fzDragonPx(mode, p) {
     : sleep ? DS_bez([[14, -62 + hb], [34, -70 + hb], [hx - 26, hy - 8], [hx - 8, hy + 3]], 9, 14, 8.6)
     : DS_bez([[14, -62 + hb], [20, -84 + hb + hdy * 0.3], [hx - 30, hy + 10], [hx - 8, hy + 3]], 9, 14, 8.6);
   const tail = fly ? DS_bez([[-34, -40 + hb], [-66, -42 + hb + Math.sin(t - 1) * 4], [-94, -36 + hb + Math.sin(t - 2) * 6], [-118, -44 + hb + Math.sin(t - 3) * 8]], 12, 14, 2.4)
-    : sleep ? DS_bez([[-34, -40 + hb], [-72, -22], [-64, -2], [-24, -3]], 12, 14, 2.4)
+    : sleep ? DS_bez([[-34, -40 + hb], [-72, -22], [-64, -2], [-24 + Math.sin(t - 1.2) * 2, -3]], 12, 14, 2.4)
     : DS_bez([[-34, -40 + hb], [-64, -36 + hb], [-90, -4 + tsw * 0.5], [-110, -20 + tsw]], 12, 14, 2.4);
   const torso = [[-34, -40 + hb, 17], [-20, -42 + hb, 17], [-4, -46 + hb, 17], [10, -52 + hb, 19 + br * 0.6]];
   const J = [hx - 6, hy + 5], jawTip = DS_rot(J, [31, 1], ja), upTip = [hx + 28, hy + 5];
@@ -1952,7 +1953,7 @@ function fzDragonPx(mode, p) {
   // ---- искры-ореол ----
   const sparks = front => { if (sleep) return; for (let k = 0; k < 8; k++) if ((k & 1) === +front) { const x = -100 + hsh(k * 3.7) * 230, y = -6 - ((k * 13 + p * 6) % 36) * 3.6; P(x + Math.sin(t + k) * 2, y, k % 3 ? [255, 214, 110] : [255, 246, 200], 0.75, false); } };
   sparks(false);
-  DS_wing(K, [-2, -64 + hb], fly ? 0.2 + 0.75 * Math.cos(t - 0.45) + 0.1 : sleep ? 0.02 : wa + 0.14, false, 1, sleep ? 1 : 0);
+  DS_wing(K, [-2, -64 + hb], fly ? 0.2 + 0.75 * Math.cos(t - 0.45) + 0.1 : sleep ? 0.02 + Math.sin(t - 0.3) * 0.025 : wa + 0.14, false, 1, sleep ? 1 : 0);
 
   // ---- лапы по позе ----
   const legs = (hx0, hy0, ph, hind) => {
@@ -2010,7 +2011,7 @@ function fzDragonPx(mode, p) {
   P(hx + 27, hy - 2, SK[0]); P(hx + 28, hy - 2, SK[0]); P(hx + 27, hy - 1, SK[1]);                                  // ноздря
   if (wind || breath || sleep) for (let k = 0; k < 4; k++) { const q = (p + k * 1.5) % 6; P(hx + 30 + q * 1.2, hy - 4 - q * 2.4, [200, 194, 186], 0.55 - q * 0.08, false); }   // дымок
   const ex = hx + 5, ey = hy - 4;
-  if ((idle && p === 4) || sleep) L(ex - 4, ey + 1, ex + 4, ey + 2, 0.8, 0.8, () => SK[0]);
+  if ((idle && Math.abs(p - 4) < 0.3) || sleep) L(ex - 4, ey + 1, ex + 4, ey + 2, 0.8, 0.8, () => SK[0]);
   else {
     R(ex - 9, ey - 9, ex + 9, ey + 9, (x, y) => {
       const d = Math.hypot(x - ex, (y - ey) * 1.3);
@@ -2026,25 +2027,72 @@ function fzDragonPx(mode, p) {
     L(ex - 5, ey - 3.6, ex + 5, ey - 0.4, 0.8, 0.8, () => SK[0]);
   }
 
-  DS_wing(K, [-2, -66 + hb], sleep ? -0.06 : wa, true, 1, sleep ? 1 : 0);
+  DS_wing(K, [-2, -66 + hb], sleep ? -0.06 + Math.sin(t) * 0.03 : wa, true, 1, sleep ? 1 : 0);
   const M = [(upTip[0] + jawTip[0]) / 2 + 2, (upTip[1] + jawTip[1]) / 2 - 1];
-  if (breath) { const ang = ja * 0.35 + (fly ? 0.32 : 0); DS_fire(K, M, ang, Math.min((170 - M[0]) / Math.cos(ang), fly ? 74 : 78) + (p & 1) * 4, p, 1); }
+  if (breath) { const ang = ja * 0.35 + (fly ? 0.32 : 0); DS_fire(K, M, ang, Math.min((170 - M[0]) / Math.cos(ang), fly ? 74 : 78) + pulse * 4, p, 1); }
   else if (wind) for (const [dx, dy] of [[0, 0], [2, -1], [3, 1], [1, 2]]) P(upTip[0] + dx - 2, hy + 7 + dy, DR.EMB[2], 0.8, false);
   sparks(true);
   K.outline(DR.OUT);
   return K.done();
 }
-function fzDragonSprite(mode, p) { return fzPxSprite('dr' + mode + p, 100, 60, 42, 57, () => fzDragonPx(mode, p)); }
+const DRAGON_MODES = ['sleep', 'idle', 'fly', 'flyatk'];
+const DRAGON_COLS = 8;
+function pxbDragonBank(age, origin) {
+  const script = typeof URL === 'function' && typeof document !== 'undefined' && document.currentScript?.src;
+  const bank = { origin, poses: new Map(), image: null };
+  if (script && typeof Image === 'function') {
+    const image = new Image();
+    image.decoding = 'async';
+    image.fetchPriority = 'low';
+    image.onload = () => {
+      if (image.naturalWidth === origin[2] * 2 * DRAGON_COLS && image.naturalHeight === origin[3] * 2 * DRAGON_MODES.length * 20 / DRAGON_COLS) bank.image = image;
+    };
+    image.src = new URL('../../assets/fantasy/dragon-20-' + age + '.png', script).href;
+  }
+  return bank;
+}
+const DRAGON_ADULT = pxbDragonBank('adult', [46, 65, 116, 72]);
+const DRAGON_YOUNG = pxbDragonBank('young', [25, 41, 60, 44]);
+function pxbDragonFrame(mode, ph, adult) {
+  // Те же периоды сна, покоя, полёта и огня. Меняется только частота выборки позы.
+  const fps = mode === 'fly' ? (adult ? 80 : 90) : mode === 'flyatk' ? 40 : mode === 'sleep' ? 10 : 40 / 3;
+  return Math.floor((ph || 0) * fps) % 20;
+}
+function pxbDragonPose(adult, mode, frame) {
+  const { origin, image, poses } = adult ? DRAGON_ADULT : DRAGON_YOUNG;
+  const key = DRAGON_MODES.indexOf(mode) * 20 + frame;
+  if (poses.has(key)) return poses.get(key);
+  const cv = document.createElement('canvas');
+  cv.fzO = origin;
+  cv.fzPx = true;
+  cv.width = 2 * cv.fzO[2]; cv.height = 2 * cv.fzO[3];
+  const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+  if (image) {
+    const { width: w, height: h } = cv;
+    g.drawImage(image, key % DRAGON_COLS * w, Math.floor(key / DRAGON_COLS) * h, w, h, 0, 0, w, h);
+    // Готовый лист позволяет держать в памяти ровно один цикл вырезанных поз.
+    while (poses.size >= 20) poses.delete(poses.keys().next().value);
+  } else {
+    // До загрузки, без сети и при сборке листов рисуем ту же позу в тот же кадр.
+    const p = frame * (mode === 'fly' ? 8 : 6) / 20;
+    g.drawImage(adult ? fzDragonPx(mode, p) : fzBabyDragonPx(mode, p), 0, 0, cv.width, cv.height);
+  }
+  poses.set(key, cv);
+  return cv;
+}
+function fzDragonSprite(mode, frame) { return pxbDragonPose(true, mode, frame); }
 
 // ================= Дракончик =================
-// Пухлый малыш той же породы. Сетка 132×120 (мир 44×40), низ — y = 0.
+// Пухлый малыш той же породы. Справа запас под выдох, слева под кончик хвоста.
 function fzBabyDragonPx(mode, p) {
-  const K = fzPxKit(132, 120, 63, 111), { P, R, L, dth, hsh } = K, BB = [-63, -111, 68, 8];
+  const K = fzPxKit(180, 132, 75, 123), { P, R, L, dth, hsh } = K, BB = [-75, -111, 68, 8];
   const fly = mode === 'fly' || mode === 'flyatk', sleep = mode === 'sleep', idle = mode === 'idle', breath = mode === 'flyatk';
   const N = mode === 'fly' ? 8 : 6, t = p / N * Math.PI * 2;
   const hb = fly ? -12 - Math.round(Math.sin(t) * 2) : sleep ? 6 : Math.round(Math.sin(t) * 0.8);
   const br = idle ? Math.sin(t) * 0.8 : sleep ? Math.sin(t) * 1.2 : 0;
-  const hx = fly ? 26 : sleep ? 28 : 20, hy = fly ? -54 + hb + Math.round(Math.sin(t - 1)) : sleep ? -15 : -60 + hb + Math.round(Math.sin(t + 1) * 0.8);
+  // На вдохе голова описывает короткую дугу. Округление до растеризации теряет фазы при отдалении.
+  const hx = fly ? 26 : sleep ? 28 + Math.sin(t - 1.6) * 0.6 : 20;
+  const hy = fly ? -54 + hb + Math.round(Math.sin(t - 1)) : sleep ? -15 - Math.sin(t - 0.45) * 1.25 : -60 + hb + Math.round(Math.sin(t + 1) * 0.8);
   const SKr = DR.SK;
 
   // ---- скелет ----
@@ -2053,12 +2101,12 @@ function fzBabyDragonPx(mode, p) {
     : [[-8, -13 + hb, 13, 11], [0, -23 + hb, 17, 17 + br * 0.5], [6, -35 + hb, 12, 12]];
   const nb = fly ? [12, -38 + hb] : sleep ? [12, -26] : [8, -42 + hb];
   const tail = fly ? DS_bez([[-18, -24 + hb], [-36, -26 + hb + Math.sin(t - 1) * 3], [-50, -22 + hb + Math.sin(t - 2) * 4], [-60, -28 + hb + Math.sin(t - 3) * 5]], 9, 10, 2.6)
-    : sleep ? DS_bez([[-18, -12], [-42, -8], [-40, -2], [-14, -3]], 9, 10, 2.6)
+    : sleep ? DS_bez([[-18, -12], [-42, -8], [-40, -2], [-14 + Math.sin(t - 1.2) * 1.5, -3]], 9, 10, 2.6)
     : DS_bez([[-14, -10 + hb], [-30, -4 + hb], [-38, -12 + Math.sin(t - 1) * 1.5], [-32, -24 + Math.sin(t - 1) * 3]], 8, 9, 2.6);
   const glowC = [bodyP[2][0] + 2, bodyP[2][1] + 4], glow = breath ? 0.8 : 0.3 + (idle ? Math.sin(t) * 0.1 : 0);
   const glowAt = (x, y) => glow * Math.max(0, 1 - Math.hypot(x - glowC[0], y - glowC[1]) / 16);
 
-  DS_wing(K, fly ? [-7, -38 + hb] : sleep ? [0, -24] : [-2, -44 + hb], fly ? 0.3 + 0.85 * Math.cos(t - 0.45) + 0.1 : sleep ? 0.1 : 0.22 + Math.sin(t) * 0.08, false, 0.42, sleep ? 1 : 0);
+  DS_wing(K, fly ? [-7, -38 + hb] : sleep ? [0, -24] : [-2, -44 + hb], fly ? 0.3 + 0.85 * Math.cos(t - 0.45) + 0.1 : sleep ? 0.1 + Math.sin(t - 0.3) * 0.04 : 0.22 + Math.sin(t) * 0.08, false, 0.42, sleep ? 1 : 0);
 
   // ---- лапки ----
   const legs = far => {
@@ -2095,7 +2143,7 @@ function fzBabyDragonPx(mode, p) {
 
   // ---- мордочка ----
   const ex = hx + 5, ey = hy - 3;
-  if ((idle && p === 4) || sleep) for (let x = ex - 5; x <= ex + 5; x++) P(x, ey + 1 + 1.8 * Math.sqrt(Math.max(0, 1 - ((x - ex) / 5.2) ** 2)), SKr[0]);   // закрытый глаз ‿
+  if ((idle && Math.abs(p - 4) < 0.3) || sleep) for (let x = ex - 5; x <= ex + 5; x++) P(x, ey + 1 + 1.8 * Math.sqrt(Math.max(0, 1 - ((x - ex) / 5.2) ** 2)), SKr[0]);   // закрытый глаз ‿
   else {
     R(ex - 8, ey - 9, ex + 8, ey + 9, (x, y) => {
       const d = ((x - ex) / 7.2) ** 2 + ((y - ey) / 8.2) ** 2;
@@ -2115,12 +2163,12 @@ function fzBabyDragonPx(mode, p) {
   if (sleep) { const r = 1.6 + 2.2 * (0.5 + 0.5 * Math.sin(t)), bx = hx + 26 + r * 0.6, by = hy - 1;   // пузырь из носа
     R(bx - r - 1, by - r - 1, bx + r + 1, by + r + 1, (x, y) => { const d = Math.hypot(x - bx, y - by); return d <= r ? (d > r - 1 ? [190, 230, 250, 0.8] : (x < bx - r * 0.3 && y < by - r * 0.3 ? [255, 255, 255, 0.9] : [170, 220, 245, 0.25])) : null; }, false); }
 
-  DS_wing(K, fly ? [-5, -40 + hb] : sleep ? [2, -26] : [0, -46 + hb], fly ? 0.3 + 0.85 * Math.cos(t) : sleep ? 0 : 0.12 + Math.sin(t) * 0.08, true, 0.45, sleep ? 1 : 0);
-  if (breath) DS_fire(K, [hx + 25, hy + 11], 0.35, 36 + (p & 1) * 3, p, 0.55);
+  DS_wing(K, fly ? [-5, -40 + hb] : sleep ? [2, -26] : [0, -46 + hb], fly ? 0.3 + 0.85 * Math.cos(t) : sleep ? Math.sin(t) * 0.05 : 0.12 + Math.sin(t) * 0.08, true, 0.45, sleep ? 1 : 0);
+  if (breath) DS_fire(K, [hx + 25, hy + 11], 0.35, 36 + (1 - Math.cos(p * Math.PI)) * 1.5, p, 0.55);
   K.outline(DR.OUT);
   return K.done();
 }
-function fzBabyDragonSprite(mode, p) { return fzPxSprite('bdr' + mode + p, 44, 40, 21, 37, () => fzBabyDragonPx(mode, p)); }
+function fzBabyDragonSprite(mode, frame) { return pxbDragonPose(false, mode, frame); }
 
 // ================= Подключение в игру =================
 // 3×-спрайт в мире: (px, py) — точка земли в пикселях мира, face — разворот, a — прозрачность, s — масштаб

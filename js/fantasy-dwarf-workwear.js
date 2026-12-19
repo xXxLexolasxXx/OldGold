@@ -119,7 +119,7 @@ function paintWorkwearBeard(c,G,view,shape,colour) {
 // The cart keeps its native horse, wheels, cargo and seat. Only its dwarf
 // driver uses the same approved body as the walking carter.
 const FPA_CART_DRIVER_BODIES=new Map();
-function fpaDrawCartDriver(c,x,seatY,view){
+function fpaDrawCartDriver(c,x,seatY,view,rigReins=false){
   if(!window.FantasyPublishedAppearanceArt||!FantasyPublishedArt.images['gnome-walk'])return true;
   const actor={type:'carter',look:15,_exactYardPose:true};
   const source=personSprite(actor,view,'idle',0,{posedWorkwearShoulder:-1});
@@ -147,7 +147,7 @@ function fpaDrawCartDriver(c,x,seatY,view){
   fpaSowFist(c,near,view==='E'?1.3:0,skin,false);
   c.restore();
   const handX=x+near[0]*k,handY=footY+near[1]*k;
-  line(c,handX,handY,view==='E'?x+10:x-2,seatY+1,'#443426',.5);
+  if(!rigReins)line(c,handX,handY,view==='E'?x+10:x-2,seatY+1,'#443426',.5);
   return true;
 }
 

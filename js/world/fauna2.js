@@ -122,8 +122,9 @@ const PECKER_B = [
 ];
 
 function f2draw(c, key, rows, x, y, face = 1, lift = 0, shadow = true) {
-  const spr = f2sprite(key, rows), w = afW(spr), h = afH(spr);
-  if (shadow) { c.fillStyle = 'rgba(10,8,4,0.28)'; c.beginPath(); c.ellipse(x, y, Math.max(3, w * 0.38), 1.6, 0, 0, 7); c.fill(); }
+  const spr = f2sprite(key, rows), w = afW(spr), h = afH(spr), pad = spr.furPad || 0;
+  y += pad / 2;
+  if (shadow) { c.fillStyle = 'rgba(10,8,4,0.28)'; c.beginPath(); c.ellipse(x, y - pad / 2, Math.max(3, (w - 2*pad) * 0.38), 1.6, 0, 0, 7); c.fill(); }
   c.imageSmoothingEnabled = false;
   c.save(); c.translate(Math.round(x), Math.round(y - h - lift + 1));
   if (face < 0) c.scale(-1, 1);
@@ -207,8 +208,8 @@ function miceTick(dt) {
 }
 function drawMouse(c, m) {
   const px = m.x * TILE, py = m.y * TILE + 3;
-  if (m.moving) { const i = Math.floor(m.ph * 3) % 6; f2draw(c, 'mouseW' + i, gaitRows(MOUSE_A, 1, 6, i), px, py, m.face, 0); }   // 6 кадров семенящего шага
-  else f2draw(c, 'mouseA', MOUSE_A, px, py, m.face, 0);
+  const i = Math.floor((m.moving ? m.ph : Game.time) * 10) % 20;
+  f2draw(c, (m.moving ? 'mouseW' : 'mouseA') + i, MOUSE_A, px, py, m.face);
   if (m.carry) { c.fillStyle = F2_PAL.F; c.fillRect(Math.round(px) + m.face * 4 - 1, Math.round(py) - 8, 3, 3); c.fillStyle = F2_PAL.M; c.fillRect(Math.round(px) + m.face * 4 - 1, Math.round(py) - 8, 3, 1); }
 }
 
@@ -339,8 +340,10 @@ function squirrelsTick(dt) {
 function drawSquirrel(c, s) {
   if (s.state === 'hide') return;
   const px = s.x * TILE, py = s.y * TILE + 2;
-  if (s.moving) { const i = Math.floor(s.ph * 48) % 12; f2draw(c, 'sqW' + i, gaitRows(i < 6 ? SQ_RUN : SQ_RUN2, 1, 12, i), px, py, s.face, Math.round(Math.sin((i + 0.5) / 12 * Math.PI) * 2)); }   // скачет: 6 кадров, дуга прыжка
-  else f2draw(c, 'sqS', SQ_SIT, px, py, s.face, 0);
+  // f2move also advances ph by distance. Use the game clock for the quarter-second bound.
+  const i = Math.floor(Game.time * (s.moving ? 80 : 10)) % 20;
+  if (s.moving) f2draw(c, 'sqW' + i, SQ_RUN, px, py, s.face, Math.round(Math.sin(i / 20 * Math.PI) * 2));
+  else f2draw(c, 'sqS' + i, SQ_SIT, px, py, s.face);
 }
 
 // ---------- Дятлы ----------
@@ -373,9 +376,9 @@ function peckersTick(dt) {
 }
 function drawPecker(c, p) {
   if (p.state !== 'peck') return;
-  const f = Math.floor(p.ph * 7) & 1;
+  const f = Math.floor(p.ph * 70) % 20;
   const x = (p.tree[0] + 0.5) * TILE + p.face * 4, y = (p.tree[1] + 0.5) * TILE;
-  f2draw(c, f ? 'pkB' : 'pkA', f ? PECKER_B : PECKER_A, x, y - 3, p.face, 8, false);
+  f2draw(c, 'pkA' + f, PECKER_A, x, y - 3, -p.face, 8, false);
 }
 
 // ---------- Кроты ----------
@@ -454,9 +457,10 @@ function hedgehogsTick(dt) {
 }
 function drawHedgehog(c, h) {
   const px = h.x * TILE, py = h.y * TILE + 3;
-  if (h.ball > 0) f2draw(c, 'hgBall', HEDGE_BALL, px, py, h.face, 0);
-  else if (h.moving) { const i = Math.floor(h.ph * 2) % 4; f2draw(c, 'hgW' + i, gaitRows(HEDGE, 1, 4, i), px, py, h.face, 0); }   // топочет: 4 кадра
-  else f2draw(c, 'hg', HEDGE, px, py, h.face, 0);
+  const walk = h.moving && !(h.ball > 0);
+  const i = Math.floor((walk ? h.ph : Game.time) * 10) % 20;
+  if (h.ball > 0) f2draw(c, 'hgBall' + i, HEDGE_BALL, px, py, h.face);
+  else f2draw(c, (walk ? 'hgW' : 'hg') + i, HEDGE, px, py, h.face);
 }
 
 // ---------- Брызги земли, общий ход и отрисовка ----------

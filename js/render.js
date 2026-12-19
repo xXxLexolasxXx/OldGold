@@ -238,7 +238,8 @@ function drawUnit(c, u) {
   const moving = a && a.walk && a.path && !(a.block > 0 && !a.squeeze) && !(u.pauseUntil > Game.time);
   // вьючная коза и телега извозчика
   if (u.type === 'goat' || u.type === 'carter') {
-    drawCreatureAt(c, u.type === 'goat' ? 'packgoat' : 'cart', px, py, u.face, moving, u.walkPhase / 1.4, u.carry, u.carryN || 1, u.type === 'carter' && (u.vdir === 'N' || u.vdir === 'S') ? u.vdir : 'E');
+    const cart = u.type === 'carter';
+    drawCreatureAt(c, cart ? 'cart' : 'packgoat', px, py, cart ? 1 : u.face, moving, u.walkPhase / 1.4, u.carry, u.carryN || 1, cart ? HorseCartArt.heading(u,moving) : 'E');
     return;
   }
   let pose = 'idle', frame = 0, view = u.vdir || 'S', face = u.face;

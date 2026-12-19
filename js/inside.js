@@ -718,14 +718,83 @@ function drawQuarryYard(c, b, spr, ox, oy) {
 // ---------- Загон для коз и выгул извозчика (bldpx.js): игровые козы и лошади бродят в загонах ----------
 // Козы — те же, что в лесу (creatures 'goat'), лошади — та же, что в упряжке. Каждая ходит к случайной точке
 // внутри своего загона, стоит, щиплет траву. Состояние — в b._pen (не в сейве).
+// Restrict the stable's decorative walk to open ground in its own yard.
+// The facade, approach to the door and parked north-facing rig stay clear.
+const stablePens = new WeakMap();
+function stablePenLayout(building,sprite) {
+  if (!sprite._artBox || sprite.px !== 'stable') return sprite;
+  const prior=stablePens.get(building);
+  if (prior?.sprite===sprite) return prior.layout;
+  function ground(half,rise,parked) {
+    const [left,top,width,height]=sprite._artBox;
+    const route=window.FantasyDoorApproaches?.plan(building,sprite)?.route || [];
+    const points=route.map(([x,y])=>[x-building.x*TILE+sprite.padx,y-building.y*TILE+sprite.top]);
+    // At a shallow south-facing lot the facade leaves 25 px, less than
+    // the height of the cart. Only the feet may overhang its edge.
+    const step=2;
+    const start=sprite.padx+half,end=sprite.padx+building.w*TILE-half;
+    const columns=Math.max(1,Math.floor((end-start)/step)+1);
+    const runs=new Array(columns).fill(0);
+    let best=null,score=-1;
+    const endY=sprite.top+building.h*TILE+(building.h<building.w?9:-2);
+    for(let y=sprite.top+5;y<=endY;y+=step) {
+      for(let col=0;col<columns;col++) {
+        const x=start+col*step;
+        const wall=x+half>left && x-half<left+width && y>top && y-rise<top+height;
+        const road=points.some(([a,b],i)=>{
+          if(!i)return false;
+          const [u,v]=points[i-1],dx=a-u,dy=b-v;
+          const t=Math.max(0,Math.min(1,((x-u)*dx+(y-v)*dy)/(dx*dx+dy*dy||1)));
+          return (x-u-t*dx)**2+(y-v-t*dy)**2<(half+3)**2;
+        });
+        const wagon=parked && Math.abs(x-parked[0])<half+12 && y>parked[1]-31 && y-rise<parked[1];
+        runs[col]=wall||road||wagon?0:runs[col]+1;
+      }
+      for(let first=0;first<columns;first++){
+        let high=runs[first];
+        for(let last=first;last<columns&&high;last++){
+          high=Math.min(high,runs[last]);
+          const wide=last-first+1,value=wide*high + .2*Math.min(wide,high);
+          if(high&&value>score){
+            const x=start+first*step;
+            best=[[x,y-(high-1)*step],[start+last*step,y-(high-1)*step],[x,y]];
+            score=value;
+          }
+        }
+      }
+    }
+    return best;
+  }
+  let q=ground(17,26);
+  if (!q) return sprite;
+  let cartSpot=sprite.cartSpot;
+  if (cartSpot) {
+    const p=ground(12,31);
+    if(p){
+      const mx=(q[0][0]+q[1][0])/2,my=(q[0][1]+q[2][1])/2;
+      const points=[p[0],p[1],p[2],[p[1][0],p[2][1]]];
+      points.sort((a,b)=>Math.hypot(b[0]-mx,b[1]-my)-Math.hypot(a[0]-mx,a[1]-my));
+      for(const pos of points){
+        const free=ground(17,26,pos);
+        if(free){q=free;cartSpot=pos;break;}
+      }
+    }
+  }
+  const enclosure=[q[0],[q[1][0],q[2][1]]];
+  const layout={...sprite,penRects:[enclosure],cartSpot,cartView:'N'};
+  stablePens.set(building,{sprite,layout});
+  return layout;
+}
+
 function drawPenAnimals(c, b, spr, ox, oy) {
   if (b.state !== 'done') return;
+  spr=stablePenLayout(b,spr);
   const goats = spr.px === 'goatpen', lv = spr.pxLv || 1;
   const rects = goats ? (spr.penRect ? [spr.penRect] : []) : (spr.penRects || []);
   if (!rects.length) return;
   const n = goats ? [2, 4, 6][lv - 1] : [1, 2, 3][lv - 1], kind = goats ? 'goat' : 'horse', t = Game.time;
   let A = b._pen;
-  if (!A || A.length !== n) {
+  if (!A || A.length !== n || (!goats && A[0]?.r !== rects[0])) {
     A = b._pen = [];
     for (let k = 0; k < n; k++) { const r = rects[k % rects.length]; A.push({ r, x: r[0][0] + (r[1][0] - r[0][0]) * ((k * 0.37 + 0.2) % 1), y: r[0][1] + (r[1][1] - r[0][1]) * ((k * 0.61 + 0.3) % 1), tx: 0, ty: 0, wait: k * 1.3, face: k % 2 ? -1 : 1, ph: 0, last: t }); }
   }
@@ -735,14 +804,19 @@ function drawPenAnimals(c, b, spr, ox, oy) {
     let moving = false;
     if (a.wait > 0) a.wait -= dt;
     else {
-      if (!a.tx) { const [p0, p1] = a.r; a.tx = p0[0] + 8 + Math.random() * Math.max(1, p1[0] - p0[0] - 16); a.ty = p0[1] + 6 + Math.random() * Math.max(1, p1[1] - p0[1] - 10); }
+      if (!a.tx) {
+        const [p0,p1]=a.r,w=p1[0]-p0[0],h=p1[1]-p0[1];
+        const mx=goats?8:Math.min(8,w*.15),my=goats?6:Math.min(6,h*.15);
+        a.tx=p0[0]+mx+Math.random()*Math.max(goats?1:0,w-2*mx);
+        a.ty=p0[1]+my+Math.random()*Math.max(goats?1:0,h-2*my);
+      }
       const ex = a.tx - a.x, ey = a.ty - a.y, d = Math.hypot(ex, ey), v = goats ? 6 : 8;
       if (d < 1) { a.tx = 0; a.wait = 2 + Math.random() * 5; }
       else { const s = Math.min(d, v * dt); a.x += ex / d * s; a.y += ey / d * s; a.ph += dt * 6; moving = true; if (Math.abs(ex) > 0.3) a.face = ex > 0 ? 1 : -1; }
     }
-    drawCreatureAt(c, kind, ox + a.x, oy + a.y, a.face, moving, a.ph);
+    drawCreatureAt(c, kind, ox + a.x, oy + a.y, goats ? a.face : 1, moving, a.ph, null, 1, goats ? 'E' : HorseCartArt.heading(a,moving,true));
   }
-  if (!goats && spr.cartSpot) drawCreatureAt(c, 'cart', ox + spr.cartSpot[0], oy + spr.cartSpot[1], 1, false, 0, null, 0);   // телега у дома извозчика
+  if (!goats && spr.cartSpot) drawCreatureAt(c, 'cart', ox + spr.cartSpot[0], oy + spr.cartSpot[1], 1, false, 0, null, 0, spr.cartView);   // телега у дома извозчика
   if (!goats && window.FantasyDwarfCareers) FantasyDwarfCareers.drawStableYard(c,b,spr,ox,oy);
   c.imageSmoothingEnabled = R.smooth;
 }
