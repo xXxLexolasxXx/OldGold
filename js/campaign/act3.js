@@ -58,6 +58,28 @@ function camp3Map() {
 const CAMP3_KREM = [['library', 96, 44], ['inn', 104, 52], ['house', 88, 44], ['house', 88, 54], ['house', 104, 42], ['house', 92, 58],
   ['house', 100, 60], ['farm', 112, 46], ['mill', 84, 48], ['bakery', 110, 56], ['well', 96, 54], ['swine', 84, 60]];
 
+function camp3Foreign(b) {
+  b.foreign = 1; b.paused = true;
+  if (b.def.worker) b.worker = { dead: false, home: b, inside: null, type: b.def.worker, look: 3, x: b.doorX, y: b.doorY, foreign: 1 };
+}
+
+// До появления списка id сохранялось только количество домов. Они ставились
+// подряд по одному плану. Сверяем тип, место и общую нумерацию, чтобы чужой
+// не стала даже своя приостановленная постройка на месте снесённой.
+function camp3OldIds(C) {
+  const groups = new Map();
+  for (const b of Game.buildings) {
+    if (!b.paused || b.state !== 'done' || b.removed) continue;
+    const i = CAMP3_KREM.findIndex(([type,x,y]) => type === b.type && Math.abs(b.x-x) <= 1 && Math.abs(b.y-y) <= 1);
+    if (i < 0) continue;
+    const first = b.id - i;
+    if (!groups.has(first)) groups.set(first, []);
+    groups.get(first).push(b.id);
+  }
+  const ids = [...groups.values()].sort((a,b) => b.length - a.length)[0] || [];
+  return ids.slice(0, C.flags.kremN || 0);
+}
+
 function camp3Krem(C) {
   const [kx, ky] = CAMP3.krem;
   for (let x = kx - 14; x <= kx + 16; x++) if (canPlaceRoad(x, ky)) setRoad(x, ky, true);
@@ -73,14 +95,14 @@ function camp3Krem(C) {
       b = placeBuilding(type, x, y, true, 0);
     }
     if (!b) continue;
-    b.foreign = 1; b.paused = true;
-    if (b.def.worker) b.worker = { dead: false, home: b, inside: null, type: b.def.worker, look: 3, x: b.doorX, y: b.doorY, foreign: 1 };   // свой мастер у хозяев — наших работников не берут
+    camp3Foreign(b);
     out.push(b);
   }
   const hall = out.find(b => b.type === 'library'), inn = out.find(b => b.type === 'inn');
   C.flags.zh = hall ? [hall.doorX + 1.6, hall.doorY + 1.2] : [kx, ky - 2];
   C.flags.kr = inn ? [inn.doorX - 1.4, inn.doorY + 1.4] : [kx + 6, ky + 2];
   C.flags.kremN = out.length;
+  C.flags.kremIds = out.map(b => b.id);
 }
 
 // кремнёвцы ходят от дома к дому (только вид): маршруты строятся один раз по поиску пути и в сейв не идут
@@ -171,6 +193,13 @@ CAMP_ACTS[3] = {
     if (store) Object.assign(store.stock, this.stock = camp3Stock());
     C.flags.resp = 0; C.flags.lost0 = Game.lostGnomes || 0;
     C.meter = { key: 'resp', label: 'Уважение Кремнёвки' };
+  },
+  onLoad(C, { oldFoes, oldZb }) {
+    const F = C.flags;
+    if (!Array.isArray(F.kremIds)) F.kremIds = camp3OldIds(C);
+    for (const b of Game.buildings) if (F.kremIds.includes(b.id)) camp3Foreign(b);
+    if (oldZb && F.choices && (F.choices.zhab === 0 || F.choices.zhab === 1)) campZbJoin(C, ...CAMP3.reeds);
+    if (oldFoes && F.duelOn && !F.duelWon && F.kr) campFoe('kremen', F.kr[0], F.kr[1] + 1, 'duel', { hunt: true });
   },
   tick(C, dt) {
     C.lost = Math.max(0, (Game.lostGnomes || 0) - (C.flags.lost0 || 0));

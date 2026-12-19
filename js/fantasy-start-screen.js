@@ -7,22 +7,59 @@
   const dancers = document.getElementById('fantasy-dance-cv');
   if (!screen || screen.classList.contains('hidden')) return;
   const poster = picture?.querySelector('img');
-  const portrait = matchMedia('(orientation: portrait) and (max-width: 700px)');
   const tallSource = picture?.querySelector('source[media]');
   const tallMedia = tallSource?.media;
+  const portrait = matchMedia(tallMedia || 'not all');
   const isMain = () => !screen.dataset.menuPanel || screen.dataset.menuPanel === 'main';
-  // Submenus reserve a short landscape illustration above the controls on phones.
+  // The actual scene can be portrait even in a landscape window with a side rail.
+  const useTall = () => (portrait.matches && isMain()) ||
+    (picture && picture.clientWidth < picture.clientHeight * .95);
   function syncPoster() {
-    if (tallSource) tallSource.media = isMain() ? tallMedia : 'not all';
+    const media = useTall() ? 'all' : 'not all';
+    if (tallSource && tallSource.media !== media) tallSource.media = media;
+    if (!poster?.naturalWidth) return;
+    // During a source switch <picture> continues to display its previous
+    // image. Extending an 18px portrait edge across a wide panel smears it.
+    const w = poster.naturalWidth, h = poster.naturalHeight;
+    const switching = poster.currentSrc !== poster.src && (h > w) !== (media === 'all');
+    picture.toggleAttribute('data-switching', switching);
+    if (switching) {
+      picture.style.borderImage = '';
+      picture.style.setProperty('--pending-scene', 'url(' + JSON.stringify(poster.currentSrc) + ')');
+      poster.style.visibility = '';
+      return;
+    }
+    picture.style.removeProperty('--pending-scene');
+    // Without Canvas the poster still needs to fit the title and the dancers.
+    // Stretch just the outside strips, leaving the central painting at scale.
+    const scale = picture.clientHeight / h;
+    if (picture.clientWidth > w * scale) {
+      const side = w > h ? 226 : 18;
+      const rim = (picture.clientWidth - (w - side * 2) * scale) / 2;
+      picture.style.borderImage = `url("${poster.currentSrc}") 0 ${side} fill / 0 ${rim}px`;
+      poster.style.visibility = 'hidden';
+    } else {
+      picture.style.borderImage = '';
+      poster.style.visibility = '';
+    }
   }
   syncPoster();
+  const posterResize = typeof ResizeObserver === 'function' ? new ResizeObserver(syncPoster) : null;
+  if (picture) posterResize?.observe(picture);
   const panelObserver = new MutationObserver(() => {
-    if (screen.classList.contains('hidden')) panelObserver.disconnect();
+    if (screen.classList.contains('hidden')) {
+      panelObserver.disconnect();
+      posterResize?.disconnect();
+    }
     else syncPoster();
   });
   panelObserver.observe(screen, {attributes:true, attributeFilter:['data-menu-panel','class']});
   if (poster) {
-    const showPoster = () => { screen.dataset.conceptArt = 'true'; };
+    const showPoster = () => {
+      screen.dataset.conceptArt = 'true';
+      screen.toggleAttribute('data-menu-jpeg', poster.currentSrc === poster.src);
+      syncPoster();
+    };
     const retryPoster = () => {
       const sources = picture.querySelectorAll('source');
       for (const source of sources) source.remove();
@@ -107,27 +144,41 @@
   function drawBackdrop(still, plate, patch, width, height, scale, left, top) {
     backdrop.width = dancers.width = width;
     backdrop.height = dancers.height = height;
-    const matte = output.createLinearGradient(0, 0, 0, height);
-    matte.addColorStop(0, '#151714');
-    matte.addColorStop(.63, '#24201b');
-    matte.addColorStop(1, '#161b15');
-    output.fillStyle = matte;
-    output.fillRect(0, 0, width, height);
     for (const context of [output, stage]) {
       context.setTransform(scale, 0, 0, scale, left, top);
       context.imageSmoothingEnabled = false;
     }
     output.drawImage(still, 0, 0);
+    // On wide windows extend only the scenery outside the animated group.
+    // Both sides meet the original at an integer output pixel.
+    if (left > 0 || left + still.naturalWidth * scale < width - .5) {
+      const w = still.naturalWidth, h = still.naturalHeight;
+      const a = Math.round(left + (patch[0] - 2) * scale);
+      const b = Math.round(left + (patch[0] + patch[2] + 2) * scale);
+      output.save();
+      output.setTransform(1, 0, 0, 1, 0, 0);
+      output.drawImage(still, 0, 0, (a-left)/scale, h, 0, top, a, h*scale);
+      output.drawImage(still, (b-left)/scale, 0, w-(b-left)/scale, h, b, top, width-b, h*scale);
+      output.restore();
+    }
     if (plate) output.drawImage(plate, ...patch);
   }
 
   function frame(now) {
     pending = null;
     if (!running || document.hidden) return;
-    const name = portrait.matches && isMain() ? 'tall' : 'wide', layout = layouts[name];
+    const name = useTall() ? 'tall' : 'wide', layout = layouts[name];
     const still = asset(layout, name, 'still', '');
     if (!still.naturalWidth) {
+      // On a layout change the poster, clean patch and dance strip can load
+      // together. Keep the initial launch focused on the first visible image.
+      if (state.frames && !reduced.matches) {
+        asset(layout, name, 'strip', '-dance');
+        asset(layout, name, 'plate', '-plate');
+      }
       removeStrip();
+      state.concept = { layout: name, moving: false, frame: state.frames, renderer: 'poster' };
+      screen.removeAttribute('data-concept-frame');
       screen.removeAttribute('data-concept-motion');
       sceneKey = frameKey = '';
       return;
@@ -158,9 +209,14 @@
 
     if (sceneKey !== key) {
       sceneKey = key;
-      const scale = Math.min(width / still.naturalWidth, height / still.naturalHeight);
-      const left = Math.round((width - still.naturalWidth * scale) / 2);
-      const top = Math.round((height - still.naturalHeight * scale) / 2);
+      const byHeight = height / still.naturalHeight;
+      // Retain the crossed hammers and the boots on the portrait painting.
+      const scale = name === 'tall'
+        ? Math.max(byHeight, Math.min(width / still.naturalWidth, height / 506))
+        : byHeight;
+      const spare = width - still.naturalWidth * scale;
+      const left = Math.round(spare < 0 && name === 'wide' ? Math.max(spare, spare/2 - 30*scale) : spare/2);
+      const top = Math.round((height - still.naturalHeight * scale) * .45);
       removeStrip();
       drawBackdrop(still, plate, layout.patch, width, height, scale, left, top);
       if (moving) animateStrip(layout, scale, left, top);
@@ -168,6 +224,7 @@
       state.hearth = { x: (left + x * scale) / width, y: (top + y * scale) / height,
         w: w * scale / width, h: h * scale / height };
       screen.dataset.conceptArt = 'true';
+      screen.dataset.conceptFrame = 'true';
       screen.toggleAttribute('data-concept-motion', moving);
     }
 
@@ -218,6 +275,7 @@
 
   function stop() {
     running = false;
+    screen.removeAttribute('data-concept-frame');
     removeStrip();
     screen.removeAttribute('data-concept-motion');
     cancelFrame();

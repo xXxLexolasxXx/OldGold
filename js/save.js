@@ -352,6 +352,10 @@ function saveSanitize(s) {
   }
   s.units = units;
   if (s.pets) s.pets = s.pets.filter(p => Array.isArray(p) && fin(p[1]) && fin(p[2]) && remap[p[3]] >= 0).map(p => [p[0], p[1], p[2], remap[p[3]]]);
+  for (const group of [s.camp?.flags?.foes, s.fo?.fight]) if (Array.isArray(group)) {
+    for (const n of group) if (n && n.target !== undefined)
+      n.target = Number.isInteger(n.target) && remap[n.target] >= 0 ? remap[n.target] : undefined;
+  }
   if (s.night?.fallen) {
     s.night.fallen = Array.isArray(s.night.fallen) ? s.night.fallen.filter(g => g && fin(g.x) && fin(g.y)) : [];
     for (const g of s.night.fallen) for (const field of ['strikeUnit', 'targetUnit']) {

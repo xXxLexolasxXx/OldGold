@@ -389,6 +389,16 @@ function gdGuardDown(N, killer) {
 
 // ---------- Призраки павших (в коде — echo) ----------
 
+// Помним конкретного бойца до конца подъёма. Имена и профессии могут совпадать.
+function gdRememberFallen(T, u, name, role) {
+  if (u._ecFallen || T.fallen.length >= 16) return false;
+  const n = name || u.hero?.name || u.rec?.name || (u.fam && famName(u)) || chronName(u);
+  T.fallen.push({ n, k: u.hero ? 'hero' : u.rec ? 'rec' : 'gnome', c: role || unitCls(u) || u.type || '' });
+  u._ecFallen = true;
+  T.clean = 0;
+  return true;
+}
+
 function gdFallenTick(T) {
   const far = T.r[0] + 6;
   for (const u of Game.units) {
@@ -397,12 +407,7 @@ function gdFallenTick(T) {
     if (u.hero) down = u.hero.downT > Game.time || u.hero.hp <= 0;
     else if (u.rec) down = u.rec.hp != null && u.rec.hp <= 0 && u.downUntil > Game.time;
     else if (isPerson(u)) down = !!u.dead;
-    if (!down) { if (!u.dead) u._ecDn = false; continue; }
-    if (u._ecDn) continue;
-    u._ecDn = true;
-    if (T.fallen.length >= 16) continue;
-    T.fallen.push({ n: u.hero ? u.hero.name : typeof neuName === 'function' ? neuName(u) : 'Гном', k: u.hero ? 'hero' : u.rec ? 'rec' : 'gnome', c: unitCls(u) || u.type || '' });
-    T.clean = 0;
+    if (!down || !gdRememberFallen(T, u)) continue;
     floater(u.x, u.y - 2.4, 'Вернётся призраком…', '#c8a8ff');
   }
 }
@@ -544,6 +549,10 @@ for (const k of GD_ORDER) {
         const hp = (T.homes || []).map((h, i) => { const N = Game.raiders.find(M => M.gi === i && foeLive(M)); return N ? Math.round(N.hp) : 0; });
         (T.towers || []).forEach((t, j) => { if (t.hp !== 0) { const N = Game.raiders.find(M => M.tj === j && M.k === 'ftower' && foeLive(M)); t.hp = N ? Math.round(N.hp) : t.hp; } });
         s.fo.tr = { cx: T.cx, cy: T.cy, n: T.n, o: T.open, r: T.r, k: T.kinds, a0: T.a0, h: T.homes, tw: T.towers, g: T.gates, s: T.seals, f: T.fallen, cl: T.clean, hp, e: T.ecl, ft: Math.round(T.fightT) };
+        if (T.fallen.length) {
+          s.fo.tr.ec = 1;
+          Game.units.forEach((u, i) => { if (u._ecFallen && s.units[i]) s.units[i].ec = 1; });
+        }
       }
     }
     return s;
@@ -556,6 +565,17 @@ for (const k of GD_ORDER) {
     if (!F || !o) return;
     if (o.none) { F.tiers = { n: 0, open: 0, none: 1 }; return; }
     F.tiers = { cx: o.cx, cy: o.cy, n: o.n, open: o.o, r: o.r, kinds: o.k, a0: o.a0, homes: o.h, towers: o.tw || [], gates: o.g || [], seals: o.s || 0, fallen: o.f || [], clean: o.cl ?? 1, ecl: o.e || 0, fightT: o.ft || 0 };
+    if (o.ec) {
+      s.units.forEach((d, i) => { if (d.ec && Game.units[i]) Game.units[i]._ecFallen = true; });
+    } else {
+      // У старых записей нет связи с экземпляром. Не угадываем между тёзками.
+      for (const f of F.tiers.fallen) {
+        const same = Game.units.filter(u => f.k === 'hero' ? u.hero?.name === f.n :
+          f.k === 'rec' ? u.rec && u.rec.cls === f.c && (u.rec.name === f.n || neuName(u) === f.n) :
+          u.dead && u.type === f.c && (neuName(u) === f.n || u.lamp));
+        if (same.length === 1) same[0]._ecFallen = true;
+      }
+    }
     for (let i = F.tiers.open; i < F.tiers.n; i++) for (const k of F.tiers.gates[i] || []) if (!World.bmap[k]) World.bmap[k] = -1;
     PF.regT = -1e9;
     if (isMirror() || F.defeated) return;

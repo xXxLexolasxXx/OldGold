@@ -11,8 +11,8 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" as="image" href="assets/fantasy/menu-concept-wide.webp" media="(orientation: landscape), (min-width: 701px)">
-<link rel="preload" as="image" href="assets/fantasy/menu-concept-tall.webp" media="(orientation: portrait) and (max-width: 700px)">
+<link rel="preload" as="image" href="assets/fantasy/menu-concept-wide.webp" media="not all and (max-aspect-ratio: 49/100) and (max-width: 700px)">
+<link rel="preload" as="image" href="assets/fantasy/menu-concept-tall.webp" media="(max-aspect-ratio: 49/100) and (max-width: 700px)">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="OldGold">
 <script src="js/fantasy-published-gallery.js"></script>
@@ -158,7 +158,7 @@
 </div>
 <div id="loading" class="with-menu" data-scene="fantasy">
   <picture id="fantasy-menu-art" aria-hidden="true">
-    <source media="(orientation: portrait) and (max-width: 700px)" type="image/webp" srcset="assets/fantasy/menu-concept-tall.webp">
+    <source media="(max-aspect-ratio: 49/100) and (max-width: 700px)" type="image/webp" srcset="assets/fantasy/menu-concept-tall.webp">
     <source type="image/webp" srcset="assets/fantasy/menu-concept-wide.webp">
     <img src="assets/fantasy/menu-concept-fallback.jpg" alt="" fetchpriority="high">
   </picture>

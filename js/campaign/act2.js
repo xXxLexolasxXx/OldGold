@@ -192,8 +192,11 @@ CAMP_ACTS[2] = {
     const h = campHero();
     if (h) { const s = randomFreeNear(CAMP1.start[0] + 2, CAMP1.start[1] + 2, 0, 5) || CAMP1.start; h.x = s[0] + 0.5; h.y = s[1] + 0.5; }
   },
-  onLoad(C) {
-    if (!C.flags.vaska && !campFoes('rock').length && !C.flags.march) { const [vx, vy] = CAMP2.vaska; for (let k = 0; k < 3; k++) campFoe('rockling', vx - 2 + k * 2, vy + 3.5, 'rock', { hold: true }); }
+  onLoad(C, { oldFoes }) {
+    if (oldFoes && !C.flags.vaska && !C.flags.rockHint && !C.flags.march && !C.flags.wave) {
+      const [vx, vy] = CAMP2.vaska;
+      for (let k = 0; k < 3; k++) campFoe('rockling', vx - 2 + k * 2, vy + 3.5, 'rock', { hold: true });
+    }
   },
   tick(C, dt) {
     C.lost = Math.max(0, (Game.lostGnomes || 0) - (C.flags.lost0 || 0));

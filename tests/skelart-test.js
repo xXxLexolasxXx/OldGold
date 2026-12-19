@@ -147,5 +147,21 @@ for (const face of [-1, 1]) {
   check(layers.join() === 'clip,victim,clip,skeleton,clip,grip', 'sinking carry draw order and clipping: ' + layers.join());
 }
 
+// No movement between consecutive renders must preserve the signed diagonal.
+for (const x of [-1,1]) for (const y of [-1,1]) {
+  const s = ctx.__st = {...base, moving:true, face:x, _lx:base.x-x*.02, _ly:base.y-y*.02};
+  const views = [];
+  ctx.GraveUndeadArt.skeleton = (look,view,pose) => { views.push(view+'-'+pose); return {}; };
+  TR = [];
+  run('skelDraw(__c, __st)');
+  s.moving = false;
+  run('skelDraw(__c, __st);skelDraw(__c, __st)');
+  const v = y > 0 ? 'SE' : 'NE';
+  check(views.join() === [v+'-walk',v+'-idle',v+'-idle'].join(), 'смена вида на остановке: '+views);
+  check(TR.filter(op => op === 'scale-1,1').length === (x<0 ? 3 : 0), 'зеркальный ракурс при остановке');
+  s.state = 'fight';
+  run('skelDraw(__c, __st)');
+  check(views.at(-1) === 'E-idle', 'ракурс переносится в бой: '+views);
+}
 if (fails.length) { for (const f of fails) console.log('✗ ' + f); process.exit(1); }
 console.log(`Скелеты в пиксель-арте: ${made} кадров (покой 12, ходьба 12 ×3 вида; атака 12, удар 6, смерть 12, захват 13) × 4 облика, ${probes} проб выбора кадра, рисование без падений`);

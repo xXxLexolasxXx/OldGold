@@ -68,6 +68,17 @@ function camp4Camp(C, k) {
   }
 }
 
+// Диалог стоянки начинается заново при загрузке, находка выдаётся один раз.
+function camp4Find(C, k) {
+  if ((C.flags.found || 0) > k) return;
+  camp4Camp(C, k);
+  C.flags.found = k + 1;
+  if (k === 1) {
+    const s = Game.buildings.find(b => b.type === 'storehouse' && !b.removed);
+    if (s) s.stock.gold = (s.stock.gold || 0) + 10;
+  }
+}
+
 function camp4Chase(C, n, champs, king, trolls = 0) {
   const col = C.flags.goal || CAMP4.start;
   const x = Math.min(CAMP4.W - 4, col[0] + 26), y = col[1];
@@ -264,6 +275,11 @@ CAMP_ACTS[4] = {
     C.flags.resp = L.a3 ? L.a3.resp : 0;
     if (L.a3 && L.a3.zhab && typeof campZbJoin === 'function') campZbJoin(C, sx - 2, sy + 1);     // Жабьен из акта 3
   },
+  onLoad(C, { oldZb }) {
+    if (!oldZb || !camp4Leg().a3?.zhab) return;
+    const h = campHero();
+    campZbJoin(C, h ? h.x : CAMP4.start[0], h ? h.y : CAMP4.start[1]);
+  },
   tick(C, dt) {
     C.lost = Math.max(0, (Game.lostGnomes || 0) - (C.flags.lost0 || 0));
     // гоблин погони застрял в лесу вдали от колонны — «Отбить погоню» не должна висеть (у межевого камня погоня стоит нарочно)
@@ -315,7 +331,7 @@ CAMP_ACTS[4] = {
         { id: 'camp', t: 'Дойти до первой стоянки', at: CAMP4.camps[0], need: 1, cur: () => (camp4Near(CAMP4.camps[0], 9) >= camp4Ppl().length * 0.7 ? 1 : 0) },
         { id: 'scout', t: 'Герой: разведать дорогу', zone: CAMP4.scouts[0].concat(3.2) },
       ] },
-    { k: 'say', fx(C) { camp4Camp(C, 0); C.flags.found = (C.flags.found || 0) + 1; }, lines: [
+    { k: 'say', fx(C) { camp4Find(C, 0); }, lines: [
       ['note', 'У дороги — старый верстовой камень. На нём клеймо: фонарь в круге.'],
       ['grum', 'Клеймо Фонарщиков. Сто лет назад они ставили такие вдоль всей дороги, чтобы гномы не плутали в темноте.'],
       ['grum', 'Слышишь, правнук? Это твои. Хорошо ставили — до сих пор стоит.'],
@@ -339,10 +355,7 @@ CAMP_ACTS[4] = {
         { id: 'camp', t: 'Дойти до второй стоянки', at: CAMP4.camps[1], cur: () => (camp4Near(CAMP4.camps[1], 9) >= camp4Ppl().length * 0.7 ? 1 : 0) },
         { id: 'scout', t: 'Герой: разведать брошенный лагерь', zone: CAMP4.scouts[1].concat(3.2) },
       ] },
-    { k: 'say', fx(C) {
-      camp4Camp(C, 1); C.flags.found = (C.flags.found || 0) + 1;
-      const s = Game.buildings.find(b => b.type === 'storehouse' && !b.removed); if (s) s.stock.gold = (s.stock.gold || 0) + 10;
-    }, lines: [
+    { k: 'say', fx(C) { camp4Find(C, 1); }, lines: [
       ['note', 'В перелеске — заросший лагерь: обручи от бочек, ржавый котелок и истлевшая записка.'],
       ['yagla', '«Идём в горы. Долину оставляем Фонарщикам. Вернёмся, когда будет можно». Почерк прадеда Грума.'],
       ['grum', 'Сто лет «можно» не наступало. Ну что ж. Наступило без спросу. В котелке — десяток монет: прадед знал, что мы вернёмся.'],
@@ -374,7 +387,7 @@ CAMP_ACTS[4] = {
         { id: 'camp', t: 'Дойти до третьей стоянки', at: CAMP4.camps[2], cur: () => (camp4Near(CAMP4.camps[2], 9) >= camp4Ppl().length * 0.7 ? 1 : 0) },
         { id: 'scout', t: 'Герой: посмотреть, что за камень с огоньком', zone: CAMP4.scouts[2].concat(3.2) },
       ] },
-    { k: 'say', fx(C) { camp4Camp(C, 2); C.flags.found = (C.flags.found || 0) + 1; }, lines: [
+    { k: 'say', fx(C) { camp4Find(C, 2); }, lines: [
       ['note', 'Впереди, у самой дороги — межевой камень. На вершине горит огонь. Зелёный.'],
       ['grum', 'Огонь зелёный. Дрова, что ли, такие?'],
       ['pim', 'Это… граница. Дальше — чужие земли. Но там свободно. Совсем свободно. Я читал.'],

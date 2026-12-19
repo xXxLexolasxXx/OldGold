@@ -6,6 +6,9 @@
   const role = 'trollB';
   const headingNames = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'];
   const mirrors = { NW: 'NE', W: 'E', SW: 'SE' };
+  // Lossless i0 cells from the combat atlas, in headingNames order (S through N).
+  const idle = new Image();
+  idle.src = new URL('idle.webp', root).href;
   const movement = new WeakMap();
   const strikes = new WeakMap();
   const packs = new Map(), pending = new Map(), frames = new Map(), errors = [];
@@ -111,7 +114,9 @@
     const side = Boolean(mirrors[view]) !== nativeFlip;
     const authored = mirrors[view] || view;
     const rig = impact && pack?.data.contact?.[authored];
-    const id = rig ? rig.body : pack?.data.views[authored]?.[fr];
+    const standby = !pack && active?.actor.k === kind && idle.complete &&
+      idle.naturalWidth === 800 && idle.naturalHeight === 192;
+    const id = standby ? 'idle-' + authored : rig ? rig.body : pack?.data.views[authored]?.[fr];
     if (id === undefined) return null;
     const pose = naPose(fr);
     const alpha = /^d\d+$/.test(fr) ? 1 - pose.fade : 1;
@@ -124,12 +129,12 @@
       frames.set(key, hit);
       return hit;
     }
-    const { w, h, ax, ay } = pack.data.geometry;
+    const { w, h, ax, ay } = standby ? NA_SPEC[kind] : pack.data.geometry;
     const cv = document.createElement('canvas');
     cv.width = w * 2;
     cv.height = rig ? 408 : h * 2;
     cv.fine = 2;
-    cv.trollPhase = fr;
+    cv.trollPhase = standby ? 'i0' : fr;
     cv.trollContact = rig ? { hit: impact.hit, aim: impact.aim, grip: rig.grip, view } : null;
     const c = cv.getContext('2d');
     c.imageSmoothingEnabled = false;
@@ -138,8 +143,12 @@
       c.translate(cv.width, 0);
       c.scale(-1, 1);
     }
-    const { source, offset } = pack.data.keys[id];
-    c.drawImage(pack.atlas, ...source, ...offset, source[2], source[3]);
+    if (standby) {
+      c.drawImage(idle, headingNames.indexOf(authored) * 160, 0, 160, 192, 136, 96, 160, 192);
+    } else {
+      const { source, offset } = pack.data.keys[id];
+      c.drawImage(pack.atlas, ...source, ...offset, source[2], source[3]);
+    }
     if (rig) drawWeapon(c, pack, rig, impact.aim);
     if (flash > 0) {
       c.globalCompositeOperation = 'source-atop';
@@ -159,6 +168,12 @@
     if (active && (kind === active.actor.k || kind === active.actor.k + 'F')) {
       const { actor, view, strike } = active;
       const phase = requested(actor, fr);
+      if (!packs.has(actor.k) && errors.length) {
+        // On permanent failure, restore animation once its deferred sprite exists.
+        const fallback = previousFrame(kind, fr);
+        if (fallback?.cv?.width > 1) return fallback;
+        return frame(actor.k, view, phase, actor.face < 0) || fallback;
+      }
       let impact = null;
       if (strike && ['strike', 'a6', 'a7', 'a8'].includes(phase)) {
         let aim = contactPoint(actor, strike);
@@ -174,10 +189,7 @@
   };
   neuDraw = function (ctx, actor) {
     if (actor.k !== role) return previousDraw(ctx, actor);
-    if (!packs.has(actor.k)) {
-      prepare(actor.k);
-      return previousDraw(ctx, actor);
-    }
+    if (!packs.has(actor.k)) prepare(actor.k);
     let strike = strikes.get(actor);
     if (strike && (actor.st !== 'atk' || !actor.hit || actor.atkT < strike.time)) {
       strikes.delete(actor);

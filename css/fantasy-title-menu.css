@@ -21,10 +21,31 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
+  object-position: 55% 45%;
 }
 
-#loading[data-scene="fantasy"]:not([data-concept-motion])
+#fantasy-menu-art[data-switching] { overflow: hidden; }
+#fantasy-menu-art[data-switching]::before {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  background: var(--pending-scene) center 52% / cover no-repeat;
+  filter: blur(6px) brightness(.46);
+}
+/* The left cottage fills the margins until the portrait arrives. Keep the
+   large central logo out of the backdrop during this rotation. */
+#fantasy-menu-art[data-switching]:has(source[media="all"])::before {
+  background-size: auto 200%;
+  background-position: left 60%;
+}
+#fantasy-menu-art[data-switching] img {
+  position: relative;
+  object-fit: contain;
+  object-position: center;
+}
+
+#loading[data-scene="fantasy"]:not([data-concept-frame])
   #fantasy-menu-art ~ canvas {
   visibility: hidden;
 }
@@ -49,10 +70,6 @@
 
 #loading[data-scene="fantasy"] .fantasy-subtitle {
   display: none;
-}
-
-#loading[data-scene="fantasy"][data-concept-art] {
-  --menu-rail: clamp(300px, 34vw, 460px);
 }
 
 #loading[data-scene="fantasy"][data-concept-art] .load-title {
@@ -208,7 +225,7 @@
 /* The main actions sit below the scene. Detailed panels use the full-height side rail. */
 @media (min-width: 701px) and (min-height: 521px) {
   #loading[data-scene="fantasy"]:is([data-menu-panel="main"],:not([data-menu-panel])) {
-    --menu-dock: clamp(88px, 12vh, 118px);
+    --menu-dock: calc(clamp(102px, 12vh, 118px) + env(safe-area-inset-bottom));
   }
   #loading[data-scene="fantasy"]:is([data-menu-panel="main"],:not([data-menu-panel])) :is(#fantasy-menu-art,#fantasy-load-cv,#fantasy-dance-cv) {
     inset: 0 0 auto; width: 100%; height: calc(100% - var(--menu-dock));
@@ -218,7 +235,9 @@
   }
   #loading[data-scene="fantasy"].with-menu:is([data-menu-panel="main"],:not([data-menu-panel])) #start-menu {
     inset: auto 0 0; width: 100%; height: var(--menu-dock); border: 0;
-    border-top: 3px ridge var(--menu-brass); padding: 9px 18px; align-content: center;
+    border-top: 3px ridge var(--menu-brass);
+    padding: 8px 18px calc(21px + env(safe-area-inset-bottom));
+    align-content: safe center;
   }
   #loading[data-scene="fantasy"]:is([data-menu-panel="main"],:not([data-menu-panel])) #start-menu [data-panel="main"]:not(.hidden) {
     display: flex; flex-direction: row; justify-content: center; gap: clamp(6px,1vw,18px);
@@ -234,7 +253,17 @@
 
 @media (orientation: portrait) and (max-width: 700px) {
   #loading[data-scene="fantasy"][data-concept-art] {
-    --menu-scene-height: clamp(0px, calc(100% - 286px), 63%);
+    --menu-scene-height: clamp(90px, calc(100% - 294px - env(safe-area-inset-bottom)), 101vw);
+  }
+  #loading[data-scene="fantasy"].with-menu[data-menu-panel="main"] #start-menu {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    align-content: safe center;
+  }
+  #loading[data-scene="fantasy"]:where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"] > button {
+    min-height: clamp(44px, calc((100dvh - 101vw - 72px) / 5), 64px);
+  }
+  #loading[data-scene="fantasy"]:where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"]:has([data-sm="continue"]:disabled) > button {
+    min-height: clamp(54px, calc((100dvh - 101vw - 64px) / 4), 72px);
   }
   #loading[data-scene="fantasy"][data-menu-panel]:where(:not([data-menu-panel="main"])) {
     --menu-scene-height: min(29%, 58vw);
@@ -264,12 +293,125 @@
   }
 }
 
+@media (max-aspect-ratio: 49/100) and (max-width: 700px) {
+  #loading[data-scene="fantasy"][data-concept-art]:where(:not([data-menu-jpeg])):is([data-menu-panel="main"],:not([data-menu-panel])) {
+    --menu-scene-height: min(187vw, calc(100% - 188px - env(safe-area-inset-bottom)));
+  }
+  #loading[data-scene="fantasy"][data-concept-art][data-menu-panel="main"]:where(:not([data-menu-jpeg])):has([data-sm="continue"]:disabled) {
+    --menu-scene-height: min(187vw, calc(100% - 152px - env(safe-area-inset-bottom)));
+  }
+  #loading[data-scene="fantasy"]:where(:not([data-menu-jpeg])):where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"]:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+  }
+  #loading[data-scene="fantasy"]:where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"] > [data-sm="continue"] {
+    grid-column: 1 / -1;
+  }
+  #loading[data-scene="fantasy"]:where(:not([data-menu-jpeg])):where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"] > button {
+    padding-inline: 8px;
+    min-height: 44px;
+  }
+  #loading[data-scene="fantasy"]:where(:not([data-menu-jpeg])):where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"]:has([data-sm="continue"]:disabled) > button {
+    min-height: 54px;
+  }
+}
+
+@media (orientation: portrait) and (min-width: 701px) {
+  /* A side rail on a portrait tablet leaves too little room for the dancers. */
+  #loading[data-scene="fantasy"][data-menu-panel]:where(:not([data-menu-panel="main"])) {
+    --menu-scene-height: min(96vw, 55%, calc(100% - 470px - env(safe-area-inset-bottom)));
+  }
+  #loading[data-scene="fantasy"][data-menu-panel="map"] {
+    --menu-scene-height: min(96vw, 55%, calc(100% - 518px - env(safe-area-inset-bottom)));
+  }
+  #loading[data-scene="fantasy"][data-menu-panel]:not([data-menu-panel="main"]) :is(#fantasy-menu-art, #fantasy-load-cv, #fantasy-dance-cv) {
+    inset: 0 0 auto; width: 100%; height: var(--menu-scene-height);
+  }
+  #loading[data-scene="fantasy"].with-menu[data-menu-panel]:not([data-menu-panel="main"]) #start-menu {
+    inset: var(--menu-scene-height) 0 calc(18px + env(safe-area-inset-bottom));
+    width: 100%;
+    padding-block: 12px;
+    border: 0;
+    border-top: 3px ridge var(--menu-brass);
+  }
+  #loading[data-scene="fantasy"][data-menu-panel]:not([data-menu-panel="main"]) #start-menu .sm-panel {
+    max-width: 480px;
+    margin-inline: auto;
+  }
+  #loading[data-scene="fantasy"]:is([data-menu-panel="main"],:not([data-menu-panel])) {
+    --menu-dock: max(calc(172px + env(safe-area-inset-bottom)), calc(100% - 102vw));
+  }
+  #loading[data-scene="fantasy"]:where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"]:not(.hidden) {
+    flex-wrap: wrap;
+  }
+  #loading[data-scene="fantasy"]:where([data-menu-panel="main"],:not([data-menu-panel])) #start-menu .sm-panel[data-panel="main"] > button {
+    flex-basis: 27%;
+  }
+}
+
+/* On tall tablets the action area beneath the wide painting can fit the
+   same single column as the phone. Keep a compact dock for the tall art. */
+@media (min-width: 701px) and (aspect-ratio > 3/5) and (min-height: calc(102vw + 390px)) {
+  #loading[data-scene="fantasy"][data-menu-panel="main"] #start-menu .sm-panel[data-panel="main"] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    max-width: 440px;
+    margin-inline: auto;
+  }
+  #loading[data-scene="fantasy"][data-menu-panel="main"] #start-menu .sm-panel[data-panel="main"] > button {
+    flex: none;
+    min-height: clamp(60px, calc((100dvh - 102vw - 80px - env(safe-area-inset-bottom)) / 5), 72px);
+  }
+  #loading[data-scene="fantasy"][data-menu-panel="main"] #start-menu .sm-panel[data-panel="main"] button b {
+    font-size: 18px;
+  }
+  #loading[data-scene="fantasy"][data-menu-panel="main"] #start-menu .sm-panel[data-panel="main"] [data-sm="continue"] small {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+}
+
+@media (min-width: 701px) and (max-aspect-ratio: 3/5) {
+  #loading[data-scene="fantasy"]:not([data-menu-jpeg]):is([data-menu-panel="main"],:not([data-menu-panel])) {
+    --menu-dock: max(calc(102px + env(safe-area-inset-bottom)), calc(100% - 170vw));
+  }
+  #loading[data-scene="fantasy"]:not([data-menu-jpeg])[data-menu-panel="main"] #start-menu .sm-panel[data-panel="main"] {
+    flex-wrap: nowrap;
+  }
+  #loading[data-scene="fantasy"]:not([data-menu-jpeg])[data-menu-panel="main"] #start-menu .sm-panel[data-panel="main"] > button {
+    flex-basis: 190px;
+  }
+}
+
+/* Preserve the full ring in a side-by-side layout. If both columns cannot
+   fit, use the portrait artwork in a narrower right column. */
+@media (orientation: landscape) {
+  #loading[data-scene="fantasy"] {
+    --menu-rail: clamp(286px, min(34vw, 100vw - 96vh), 460px);
+  }
+}
+
 @media (orientation: landscape) and (max-height: 520px) {
-  #loading[data-scene="fantasy"][data-concept-art] { --menu-rail: clamp(225px, 34vw, 340px); }
+  #loading[data-scene="fantasy"] { --menu-rail: clamp(225px, min(34vw, 100vw - 96vh), 340px); }
   #loading[data-scene="fantasy"] .load-title { top: 16px; }
   #loading[data-scene="fantasy"] h1 { font-size: clamp(32px, 7vw, 54px); }
   #loading[data-scene="fantasy"] .fantasy-subtitle { display: none; }
   #loading[data-scene="fantasy"].with-menu #start-menu { padding-block: 9px; }
+}
+
+@media (orientation: landscape) and (min-height: 521px) and (max-width: calc(96vh + 286px)),
+       (orientation: landscape) and (max-height: 520px) and (max-width: calc(96vh + 225px)) {
+  #loading[data-scene="fantasy"] { --menu-rail: max(225px, 100vw - 59vh); }
+  /* The JPEG rescue poster only comes in landscape. */
+  #loading[data-scene="fantasy"][data-menu-jpeg] #fantasy-menu-art {
+    inset: 0 0 auto; width: 100%; height: 45%;
+  }
+  #loading[data-scene="fantasy"][data-menu-jpeg].with-menu #start-menu {
+    inset: 45% 0 calc(18px + env(safe-area-inset-bottom));
+    width: 100%; height: auto; padding-block: 9px;
+    border: 0; border-top: 3px ridge var(--menu-brass);
+  }
 }
 
 /* Three size labels would overlap the end plates on narrow landscape rails. */

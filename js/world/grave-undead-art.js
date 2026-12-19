@@ -12,13 +12,13 @@ const GraveUndeadArt = (() => {
   // contact pose. The hold and victim anchor must use that same group.
   const grabCells = Array.from({length:13},()=>[]);
   for(let i=0;i<count;i++) grabCells[Math.round(i*12/(count-1))].push(i);
-  let first = null;
+  let first = null, listed = false;
   const firstReady = manifest && typeof Image === 'function' ? (async () => {
     try {
       const image = new Image();
       image.src = new URL('first-poses.png',manifest).href;
       await image.decode();
-      if(image.naturalWidth===1296 && image.naturalHeight===1308) first=image;
+      if(image.naturalWidth===1296 && [1308,1420].includes(image.naturalHeight)) first=image;
     } catch { /* The full rows and native drawing still work without this sheet. */ }
   })() : Promise.resolve();
   const namesReady = manifest && typeof fetch === 'function' ? fetch(manifest)
@@ -26,7 +26,7 @@ const GraveUndeadArt = (() => {
     .then(names => {
       for (const name of names) rows.set(name, null);
     }).catch(() => {}) : Promise.resolve();
-  const ready = Promise.all([namesReady,firstReady]);
+  const ready = Promise.all([namesReady.then(()=>{listed=true;}),firstReady]);
 
   function available(key) {
     const entry=rows.get(key);
@@ -56,10 +56,26 @@ const GraveUndeadArt = (() => {
     // A held dwarf must use the exact authored contact cell, never idle.
     const grab=pose==='grab';
     const die=pose==='die';
+    const diagonal=view==='SE'||view==='NE';
+    if(diagonal && (pose==='idle'||pose==='walk')) {
+      // Only a pending download can use the still diagonal pose. Older
+      // manifests and partial caches must keep the current animation clock.
+      if(rows.get(key+pose)?.failed || (listed && !rows.has(key+pose))) {
+        const side='skel'+look+'-E-'+pose;
+        if(!rows.has(side) || rows.get(side)?.failed) return null;
+        return skeleton(look,'E',pose);
+      }
+      const idle=available(key+'idle');
+      if(idle)return idle;
+      // Older cached sheets stop at y=1308. Keep their side-view fallback.
+      if(first?.naturalHeight===1420 && Number.isInteger(look) && look>=0 && look<4)
+        return {first,diagonal:true,cell:2*look+Number(view==='NE')};
+    }
     if(!grab && !die && rows.get(key+pose)?.failed) return null;
-    const idle=!grab && !die && available(key+'idle');
+    const fallbackView=diagonal?'E':view;
+    const idle=!grab && !die && available('skel'+look+'-'+fallbackView+'-idle');
     if(idle) return idle;
-    const column=['S','E','N'].indexOf(view);
+    const column=['S','E','N'].indexOf(fallbackView);
     if(!first || column<0 || !Number.isInteger(look) || look<0 || look>3) return null;
     return {first,grab,die,cell:grab?20*look:die?80+look:3*look+column};
   }
@@ -101,14 +117,13 @@ const GraveUndeadArt = (() => {
         if(rows.get(key+'-atk2')?.failed && rows.get(key+'-atk')?.failed) return {sheet:null,frame,x:0,y:0};
         return waiting();
       }
-      active={key,sheet,matched:!!matched,elapsed:0,time};
+      active={key,sheet,elapsed:0,time};
       attackLooks.set(g,active);
     }
     active.elapsed=g.atkT;
     active.time=time;
-    if(!active.matched) return {sheet:active.sheet,frame,x:0,y:0};
-
-    // The twenty shipped idle cells are integer translations at 2×.
+    // Both attack rows share the grip and blade anchors, including their
+    // 2× offsets in the first and last six frames.
     // Match that bob at the edges without moving the world anchor.
     const idle=reaperFrame(g,'idle',time);
     const edge=Math.max(0,1-Math.min(frame,count-1-frame)/6);
@@ -131,7 +146,10 @@ const GraveUndeadArt = (() => {
     if(pose==='grab')return skeletonGrabFrame(s,legacy);
     if(pose==='die')return once(s.t/SKA.DIE_DUR);
     if(pose==='hit')return once((Game.time-s.hitT)/SKA.HIT_DUR);
-    if(pose==='atk')return s.scared>0&&!(s.atk>0)?7:once((Game.time-s.atk)/SKA.ATK_DUR);
+    if(pose==='atk'){
+      const age=Game.time-s.atk;
+      return s.scared>0 && !(s.atk>0 && age>=0 && age<SKA.ATK_DUR) ? 7 : once(age/SKA.ATK_DUR);
+    }
     return loop((pose==='walk'?s.phase*1.4:Game.time*2+s.phase)/(2*Math.PI));
   }
   function reaperFrame(g,pose,time) {
@@ -145,7 +163,7 @@ const GraveUndeadArt = (() => {
     if(image.first) {
       const cell=image.cell+(image.grab?index:0);
       const sx=(image.reaper?cell:cell%12)*width*2;
-      const sy=image.reaper?(image.die?1102:0):(image.grab||image.die)?318+Math.floor(cell/12)*112:206;
+      const sy=image.reaper?(image.die?1102:0):image.diagonal?1308:(image.grab||image.die)?318+Math.floor(cell/12)*112:206;
       c.drawImage(image.first,sx,sy,width*2,height*2,x,y,width,height);
       return;
     }

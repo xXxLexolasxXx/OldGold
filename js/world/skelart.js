@@ -330,13 +330,25 @@ function skelFrameOf(s, view) {
   return ['idle', ((Math.floor((t * 2 + s.phase) / 6.2832 * 12) % 12) + 12) % 12, view];
 }
 
+// Keep the signed direction through extra renders between simulation steps.
+const skelOblique = new WeakMap();
 function skelDraw(c, s) {
+  const dx = s.x - s._lx, dy = s.y - s._ly;
   const view0 = skelView(s);
   const [pose, frame, view] = skelFrameOf(s, view0);
   const art = typeof GraveUndeadArt !== 'undefined' && GraveUndeadArt;
   const look = skelLook(s);
   if (art && (pose === 'atk' || s.state === 'fight')) art.skeleton(look,'E','grab');
-  const sheet = art && art.skeleton(look,view,pose);
+  // Keep the last heading on stopping. Combat poses have a single side view.
+  if ((pose !== 'walk' && pose !== 'idle') || s.state === 'fight') skelOblique.delete(s);
+  else if (dx*dx+dy*dy > 4e-6) {
+    if (Math.min(Math.abs(dx), Math.abs(dy)) > .4142 * Math.max(Math.abs(dx), Math.abs(dy)))
+      skelOblique.set(s,(dy < 0 ? -1 : 1) * (dx < 0 ? 2 : 1));
+    else skelOblique.delete(s);
+  }
+  const diagonal = skelOblique.get(s);
+  const artView = diagonal ? (diagonal < 0 ? 'NE' : 'SE') : view;
+  const sheet = art && art.skeleton(look,artView,pose);
   const spr = sheet ? null : skelSprite(s, view, pose, frame);
   if (!sheet && !spr) return;
   const f = s.face < 0 ? -1 : 1, dead = s.state === 'dead';
@@ -350,7 +362,7 @@ function skelDraw(c, s) {
   c.translate(px, py);
   if (k < 1) { c.beginPath(); c.rect(-22, -42 * k, 52, 44 * k + 2); c.clip(); c.translate(0, (1 - k) * 8); }
   if (s.scared > 0) c.translate(Math.round(Math.sin(Game.time * 50) * 0.8), 0);
-  if (view === 'E' && f < 0) c.scale(-1, 1);
+  if (sheet && diagonal ? Math.abs(diagonal) === 2 : view === 'E' && f < 0) c.scale(-1, 1);
   c.imageSmoothingEnabled = false;
   if (sheet) GraveUndeadArt.draw(c,sheet,GraveUndeadArt.skeletonFrame(s,pose,frame),-SKA.AX,-SKA.AY,SKA.W,SKA.H);
   else blitFine(c, spr.cv, -SKA.AX, -SKA.AY, SKA.W, SKA.H);

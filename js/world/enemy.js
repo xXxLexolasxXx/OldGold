@@ -541,6 +541,59 @@ function foeSummon(N, k, n) {
   }
   sfxAt('wail', N.x * TILE, N.y * TILE, 0.9);
 }
+
+// Первый элемент — сам Малгор. Даже если все призванные уже повержены,
+// его фаза не даёт повторно выдать рыцаря и Эхо при следующем такте.
+const FOE_FIGHT_FIELDS = ['hx','hy','face','t','ph','cdA','atkT','hit','prov','scan','hurtT','castT','lv'];
+const FOE_BOSS_FIELDS = ['cdF','cdS','cdB','inv','_ps','_trw'];
+function foeSaveFight(B) {
+  const allies = Game.raiders.filter(n => n.summoned && foeLive(n) &&
+    (n.k === 'echo' || n.k === 'knight' && n.id === B.guard || n.k === 'thrall' && n.noSafeHold));
+  return [B, ...allies].map(n => {
+    const r = { k: n.k, x: n.x, y: n.y, st: n.st, hp: n.hp, mhp: n.mhp };
+    for (const key of FOE_FIGHT_FIELDS) r[key] = n[key];
+    if (n.tg) r.target = Game.units.findIndex(u => u.id === n.tg);
+    if (n === B) {
+      r.fz = n.fz; r.woke = !!n.woke; r.shield = !!n.shield;
+      for (const key of FOE_BOSS_FIELDS) r[key] = n[key];
+    } else if (n.k === 'echo') {
+      r.ename = n.ename; r.look = { ...n.look };
+    }
+    return r;
+  });
+}
+
+function foeLoadFight(F, rows) {
+  const B = F.boss;
+  if (!B || !Array.isArray(rows) || rows[0]?.k !== 'malgor' || ![1,2,3].includes(rows[0].fz)) return;
+  const valid = r => r && [r.x,r.y,r.hp,r.mhp].every(Number.isFinite) && r.hp > 0 && r.mhp >= r.hp &&
+    inb(Math.floor(r.x), Math.floor(r.y)) && ['emerge','idle','chase','atk'].includes(r.st);
+  if (!valid(rows[0])) return;
+  function restore(n, r) {
+    n.x = r.x; n.y = r.y; n.hp = r.hp; n.mhp = r.mhp; n.st = r.st;
+    for (const key of FOE_FIGHT_FIELDS) if (Number.isFinite(r[key])) n[key] = r[key];
+    const u = Number.isInteger(r.target) && Game.units[r.target];
+    if (u && !u.dead) n.tg = u.id;
+  }
+  const boss = rows[0];
+  restore(B, boss);
+  B.fz = boss.fz; B.woke = !!boss.woke; F.bossHp = B.hp;
+  // В mhp уже учтены сделки, ослабление и численность отряда.
+  for (const key of FOE_BOSS_FIELDS) if (Number.isFinite(boss[key])) B[key] = boss[key];
+  for (const r of rows.slice(1)) {
+    if (!valid(r) || !['echo','knight','thrall'].includes(r.k)) continue;
+    if (r.k === 'knight' && B.guard) continue;
+    if (r.k === 'echo' && (typeof r.ename !== 'string' || typeof r.look?.k !== 'string' || typeof r.look.c !== 'string')) continue;
+    const n = foeMake(r.k, r.x, r.y);
+    restore(n, r);
+    n.summoned = n.hunt = true;
+    if (r.k === 'echo') { n.ename = r.ename; n.look = { k: r.look.k, c: r.look.c }; }
+    else n.noSafeHold = true;
+    if (r.k === 'knight') B.guard = n.id;
+  }
+  B.shield = !!(boss.shield && B.guard && B.fz === 2);
+}
+
 function foePhase(N, ph) {
   N.inv = 1.4; N.castT = 1.2;
   fxBurst(N.x * TILE, N.y * TILE - 24, 40, ['#9cff66', '#b07cff', '#e8ffc8'], 110, 70, 1.2, 2.4, 80);
@@ -745,6 +798,9 @@ function foeTick(dt) {
   serializeGame = function () {
     const s = _ser(), F = Game.foe;
     if (F) s.fo = { tx: F.tx, ty: F.ty, w: +F.wrath.toFixed(1), s: F.stage, n: F.nights, k: F.kills, kn: F.known ? 1 : 0, d: F.defeated ? 1 : 0, ni: F.ni, bh: Math.round(F.bossHp), f: F.fires, st: F.stat };
+    const B = F && F.boss;
+    if (B && !F.camp && !F.defeated && foeLive(B) && (B.woke || B._ps || B.fz > 1 || B.hp < B.mhp || B.mhp !== FSPEC.malgor.mhp))
+      s.fo.fight = foeSaveFight(B);
     return s;
   };
   const _apply = applySave;
@@ -756,7 +812,10 @@ function foeTick(dt) {
     const o = s.fo;
     Game.foe = { tx: o.tx, ty: o.ty, wrath: o.w || 0, stage: o.s || 0, nights: o.n || 0, kills: o.k || 0, known: !!o.kn, defeated: !!o.d, ni: o.ni ?? -1, plan: [], fires: o.f || [], bossHp: o.bh || FSPEC.malgor.mhp, stat: Object.assign({ ravens: 0, raids: 0, loot: 0, hurt: 0, curses: 0 }, o.st) };
     foeMarkTower(Game.foe);
-    if (!isMirror()) foeSpawnBoss(Game.foe);
+    if (!isMirror()) {
+      foeSpawnBoss(Game.foe);
+      if (!o.camp && (!o.tr || o.tr.none || o.tr.o >= o.tr.n)) foeLoadFight(Game.foe, o.fight);
+    }
   };
   const _step = step;
   step = function (dt) { _step(dt); if (foeOnSim()) foeTick(dt); };

@@ -180,6 +180,8 @@ test('network startup survives unavailable cache storage and respects no-store',
 test('install includes all local entry scripts and activates only after the shell succeeds', async () => {
   const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
   for (const missing of [null, 'js/main.js']) {
+    const manifest = 'assets/fantasy/grave-undead/rows.json';
+    const rows = JSON.parse(fs.readFileSync(path.join(__dirname,'..',manifest),'utf8'));
     let install, pending, activated = false;
     const core = new Set(), extras = new Set();
     const cache = {
@@ -193,7 +195,8 @@ test('install includes all local entry scripts and activates only after the shel
     load('sw.js', {
       self: { addEventListener(type, cb) { if (type === 'install') install = cb; }, skipWaiting() { activated = true; } },
       caches: {open: async () => cache},
-      fetch: async url => new Response(url === 'index.html' ? html : '[]'),
+      fetch: async url => new Response(url === 'index.html' ? html :
+        url === manifest ? JSON.stringify([...rows, '../other', 'skel0-E-../../invalid']) : '[]'),
       Request: class { constructor(url) { this.url = url; } },
     });
     install({waitUntil(p) { pending = p; }});
@@ -203,6 +206,17 @@ test('install includes all local entry scripts and activates only after the shel
     assert.ok(core.has('assets/fantasy/roster-v4/frog-troll-artwork.js'));
     if (!missing) {
       assert.ok(core.has('index.html') && core.has('./'));
+      assert.ok(extras.has(manifest));
+      const trollIdle='assets/fantasy/bog-troll-combat/idle.webp';
+      assert.ok(extras.has(trollIdle));
+      assert.ok(fs.statSync(path.join(__dirname,'..',trollIdle)).size>0);
+      for (const key of rows) assert.ok(extras.has('assets/fantasy/grave-undead/'+key+'.png'),key);
+      assert.ok(![...extras].some(url=>url.includes('../')));
+      for (const name of ['jelly-beach']) {
+        const url='assets/fantasy-waterlife/'+name+'.png';
+        assert.ok(extras.has(url),url);
+        assert.ok(fs.statSync(path.join(__dirname,'..',url)).size>0,url);
+      }
       assert.ok(extras.has('assets/fantasy/roster-v4/native-keys/goblin-v10.png'));
       assert.ok(extras.has('assets/fantasy/dwarf-mask-bank-v1.bin.gz'));
       assert.ok(extras.has('assets/fantasy/forest-neutrals-v4/fairy-motion-v1.webp'));

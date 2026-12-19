@@ -192,7 +192,7 @@ function campMarchTick() {
 function campMarchStop() { const C = Game.camp; if (C) C.flags.march = null; for (const u of Game.units) if (u.march) { u.march = 0; u.proc = null; u.action = null; } }
 
 // ---------- Шаги ----------
-// s — состояние шага (не сохраняется: после загрузки шаг начинается заново), S — описание шага из сценария
+// s — состояние шага. При загрузке шаг начинается заново с уже зачтёнными целями и решениями.
 
 // кооп: строка у всех одна (s.k); листается, когда «Дальше» нажали все игроки (s.rd — их ники), или сама через CAMP_COOP_LINE
 function campTalkTick(s, n, dt) {
@@ -222,7 +222,15 @@ const CAMP_STEP = {
     },
   },
   goal: {
-    init(C, s, S) { s.got = {}; s.tk = 9; if (S.init) S.init(C, s); campGoalEval(C, s, S); },
+    init(C, s, S) {
+      s.got = {};
+      if (Array.isArray(C.flags.got)) for (const o of S.objs) {
+        const key = o.id || o.t;
+        if (C.flags.got.includes(key)) s.got[key] = 1;
+      }
+      delete C.flags.got;
+      s.tk = 9; if (S.init) S.init(C, s); campGoalEval(C, s, S);
+    },
     tick(C, s, S, dt) {
       if (S.during) S.during(C, s, dt);
       s.tk += dt;
@@ -241,7 +249,12 @@ const CAMP_STEP = {
   do: { init(C, s, S) { S.fn(C); }, tick() { return true; } },
   // выбор (дилемма): вопрос и варианты; выбранный вариант применяет fx и показывает итог. Без интерфейса — вариант def
   choice: {
-    init(C, s) { s.pick = -1; s.done = false; },
+    init(C, s, S, resumed) {
+      // Плата и эффект уже прошли до сохранения. Открываем итог, включая выбор с индексом 0.
+      const pick = resumed && C.flags.choices && C.flags.choices[S.id];
+      s.pick = Number.isInteger(pick) && S.opts[pick] ? pick : -1;
+      s.done = false;
+    },
     tick(C, s, S, dt) {
       // кооп: выбирает хост (команда campaign/pick); молчит CAMP_COOP_PICK с — вариант по умолчанию. Итог висит, пока все не прочли
       if (campSrv()) {
@@ -255,9 +268,9 @@ const CAMP_STEP = {
         }
         return s.done;
       }
-      if (!campHasUI() && s.pick < 0) {
+      if (!campHasUI()) {
         const pre = Game.__campPick && Game.__campPick[S.id];
-        if (pre != null) campChoose(C, pre);
+        if (s.pick < 0 && pre != null) campChoose(C, pre);
         if (s.pick < 0) campChoose(C, Math.max(0, S.opts.findIndex(o => o.def)));
         s.done = s.pick >= 0;
       }
@@ -318,6 +331,7 @@ function campStepNow(C) { const A = CAMP_ACTS[C.act]; return A && A.steps[C.i] |
 
 function campEnter(C, i) {
   const A = CAMP_ACTS[C.act];
+  const resumed = !C.st && C.i === i;
   C.i = i;
   C.seq = (C.seq || 0) + 1;              // интерфейс по нему узнаёт новый шаг
   C.objs = null; C.hint = ''; C.mark = null;
@@ -327,7 +341,7 @@ function campEnter(C, i) {
   if (S.when && !S.when(C)) { C.st.skip = 1; return; }       // шаг не для этой ветки сюжета
   if (S.mark) C.mark = S.mark;
   if (S.label) C.label = S.label;
-  CAMP_STEP[S.k].init(C, C.st, S);
+  CAMP_STEP[S.k].init(C, C.st, S, resumed);
 }
 
 function campTick(dt) {
@@ -444,6 +458,39 @@ function campCoopMsg(m) {
   else if (m.a === 'fx' && Array.isArray(m.p) && typeof fxBurst === 'function') fxBurst(...m.p);
 }
 
+// Сценарные противники в отличие от случайного налёта определяют исход шага.
+// В снимке флагов оставляем только живых. Маршруты пересчитывает ИИ, а цель
+// восстанавливаем по позиции в списке жителей (их id при загрузке меняются).
+const CAMP_FOE_FIELDS = ['hx','hy','face','t','ph','cdA','atkT','hit','prov','scan','hurtT','hold','halt','boss','parry'];
+function campSaveFlags(C) {
+  const flags = { ...C.flags };
+  if (C.st && C.st.got) flags.got = Object.keys(C.st.got);
+  if (C.act === 3 || C.act === 4) flags.zb = C.zb ? { ...C.zb } : null;
+  flags.foes = campFoes().filter(N => N.ctag && N.hp > 0).map(N => {
+    const o = { id: N.id, k: N.k, ctag: N.ctag, x: N.x, y: N.y, hp: N.hp, st: N.st, hunt: N.hunt };
+    for (const k of CAMP_FOE_FIELDS) if (N[k] !== undefined) o[k] = N[k];
+    if (N.tg) o.target = Game.units.findIndex(u => u.id === N.tg);
+    return o;
+  });
+  return flags;
+}
+
+function campLoadFoes(rows) {
+  const types = ['goblin', 'goblinChamp', 'campTroll', 'rockling', 'kremen', 'champDuel', 'shnyr'];
+  for (const o of rows) {
+    if (!o || !types.includes(o.k) || !FSPEC[o.k] || typeof o.ctag !== 'string' ||
+        ![o.x, o.y, o.hp].every(Number.isFinite) || o.hp <= 0 ||
+        !inb(Math.floor(o.x), Math.floor(o.y)) || !['emerge','idle','chase','atk'].includes(o.st)) continue;
+    const N = campFoe(o.k, o.x, o.y, o.ctag, { hunt: o.hunt });
+    if (Number.isSafeInteger(o.id) && o.id > 0 && o.id < N.id && !Game.unitMap.has(o.id) &&
+        !Game.raiders.some(M => M.id === o.id)) N.id = o.id;
+    N.hp = Math.min(o.hp, N.mhp); N.st = o.st;
+    for (const k of CAMP_FOE_FIELDS) if (Number.isFinite(o[k])) N[k] = o[k];
+    const u = Number.isInteger(o.target) && Game.units[o.target];
+    if (u && !u.dead) N.tg = u.id;
+  }
+}
+
 // ---------- Подключение к игре ----------
 
 {
@@ -451,11 +498,20 @@ function campCoopMsg(m) {
   // кооп-клиент без связи (сервер перезапускается) — по-прежнему зеркало: своё состояние шага не полное, считать сценарий нельзя
   step = function (dt) { _step(dt); if (Game.camp && !(typeof isMirror === 'function' && isMirror()) && !campMir()) campTick(dt); };
   const _reset = resetGameState;
-  resetGameState = function () { _reset(); Game.camp = null; };
+  resetGameState = function () {
+    // Быстрая загрузка из диалога. Снять только сценарную паузу старого мира,
+    // иначе новый шаг не получает первый такт и остаётся прежняя реплика.
+    if (Game.camp && CampUI.el) {
+      campHideDlg();
+      if (CampUI.end) campHideEnd();
+      CampUI.seq = -1; CampUI.choiceKey = ''; CampUI.sig = '';
+    }
+    _reset(); Game.camp = null;
+  };
   const _ser = serializeGame;
   serializeGame = function () {
     const s = _ser(), C = Game.camp;
-    if (C) s.camp = { v: 1, act: C.act, i: C.i, t: Math.round(C.t), cp: C.cp, cpN: C.cpN, flags: C.flags, tilt: C.tilt, lost: C.lost, over: C.over, label: C.label, timer: C.timer || null, meter: C.meter || null };
+    if (C) s.camp = { v: 1, act: C.act, i: C.i, t: Math.round(C.t), cp: C.cp, cpN: C.cpN, flags: campSaveFlags(C), tilt: C.tilt, lost: C.lost, over: C.over, label: C.label, timer: C.timer || null, meter: C.meter || null };
     return s;
   };
   const _apply = applySave;
@@ -465,9 +521,13 @@ function campCoopMsg(m) {
     Game.camp = null;
     const o = s && s.camp;
     if (!o || !CAMP_ACTS[o.act]) return;
-    const C = Game.camp = { v: 1, act: o.act, i: Math.max(0, o.i | 0), st: null, seq: 0, t: o.t || 0, cp: o.cp ?? -1, cpN: o.cpN || 0, flags: o.flags || {}, tilt: o.tilt || 0, lost: o.lost || 0, over: o.over || null, objs: null, mark: null, label: o.label || '', timer: o.timer || null, meter: o.meter || null };
+    const { foes, zb, ...flags } = o.flags || {};
+    const C = Game.camp = { v: 1, act: o.act, i: Math.max(0, o.i | 0), st: null, seq: 0, t: o.t || 0, cp: o.cp ?? -1, cpN: o.cpN || 0, flags, tilt: o.tilt || 0, lost: o.lost || 0, over: o.over || null, objs: null, mark: null, label: o.label || '', timer: o.timer || null, meter: o.meter || null };
     const A = CAMP_ACTS[o.act];
-    if (A.onLoad) A.onLoad(C);
+    if (Game.foe) { Game.foe.camp = 1; Game.foe.defeated = false; Game.foe.stage = 0; Game.foe.boss = null; }
+    if (Array.isArray(foes) && !campMir()) campLoadFoes(foes);
+    if (zb && [zb.x, zb.y, zb.ph, zb.cd, zb.said].every(Number.isFinite)) C.zb = { ...zb };
+    if (A.onLoad) A.onLoad(C, { oldFoes: !Array.isArray(foes), oldZb: zb === undefined });
     // колонна на марше: пометки u.march в сейв юнитов не попадают, флаг — попадает; без этого после загрузки (контрольная точка,
     // перезапуск кооп-сервера) шаг «Дойти до стоянки» ждал вечно, а гномы стояли
     if (C.flags.march) { const [mx, my, ms] = C.flags.march; campMarch(Game.units.filter(u => !u.dead && isPerson(u) && u.type !== 'hero' && u.type !== 'carter'), mx, my, ms); }
@@ -484,11 +544,9 @@ function campCoopMsg(m) {
     const _fe = foeEvening;
     foeEvening = function (F, ni) { if (F && F.camp) { F.nights++; return; } _fe(F, ni); };
     const _sb = foeSpawnBoss;
-    foeSpawnBoss = function (F) { if (F && F.camp) return; _sb(F); };
+    foeSpawnBoss = function (F) { if (CampBoot.on || (F && F.camp)) return; _sb(F); };
     const _ser2 = serializeGame;
     serializeGame = function () { const s = _ser2(); if (Game.foe && Game.foe.camp && s.fo) s.fo.camp = 1; return s; };
-    const _ap2 = applySave;
-    applySave = function (s) { _ap2(s); if (s && s.camp && Game.foe && !Game.foe.camp) { Game.foe.camp = 1; Game.foe.defeated = false; Game.foe.stage = 0; Game.foe.boss = null; Game.raiders = []; } };
   }
   // чужие здания кампании (b.foreign — соседская деревня): стоят как декорация — без значков-проблем, грузов и работников
   if (typeof Building === 'function') {
@@ -699,12 +757,12 @@ function campRenderChoice(C, S) {
   E.dlg.querySelector('.cd-who').textContent = S.t;
   E.dlg.querySelector('.cd-who').style.color = w.col;
   const tx = E.dlg.querySelector('.cd-text'), bt = E.dlg.querySelector('.cd-btns');
+  if (!Game.paused && !campMir()) { CampUI.wasPaused = true; Game.paused = true; }
   if (s.pick < 0) {
     tx.textContent = S.text;
     const wait = campMir() && !Coop.host;   // кооп: решает хост, остальные видят варианты
     bt.innerHTML = S.opts.map((o, i) => `<button data-camp="pick" data-i="${i}"${wait ? ' disabled' : ''}>${campEsc(o.t)}</button>`).join('') + (wait ? '<div class="cd-coop">Решает хост</div>' : '');
     bt.classList.add('choice');
-    if (!Game.paused && !campMir()) { CampUI.wasPaused = true; Game.paused = true; }
   } else {
     tx.textContent = S.opts[s.pick].out || '';
     bt.innerHTML = '<button data-camp="picked">Дальше ▸</button>';
@@ -777,7 +835,12 @@ function campShowEnd(C) {
   E.end.classList.remove('hidden');
   if (!campMir()) Game.paused = true;
 }
-function campHideEnd() { const E = campEls(); E.end.classList.add('hidden'); CampUI.end = null; }
+function campHideEnd() {
+  const E = campEls();
+  E.end.classList.add('hidden');
+  if (CampUI.end && !campMir()) Game.paused = false;
+  CampUI.end = null;
+}
 
 function campUiTick() {
   if (!campHasUI()) return;
@@ -794,6 +857,7 @@ function campUiTick() {
     return;
   }
   campHudRender(C);
+  if (!C.st) return;  // до первого такта после загрузки шаг ещё не открыт
   const S = campStepNow(C);
   if (S && S.k === 'choice' && !C.st.done && !C.st.skip && C.st.pick !== undefined) { if (!campBlocked()) campRenderChoice(C, S); return; }
   const talk = S && (S.k === 'say' || S.k === 'cut') && !C.st.done && !C.st.skip;

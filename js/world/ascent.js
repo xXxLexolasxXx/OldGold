@@ -161,13 +161,12 @@ function asLampDown(u) {
   if (T) {
     T.as.lamp = 'dead';
     T.as.dark = +((T.as.dark || 0) + 0.15).toFixed(2); T.dark = T.as.dark;      // тьма гуще до конца подъёма
-    if (T.fallen.length < 16) T.fallen.push({ n: 'Фонарщик ' + AS_LAMP.name.split(' ')[0], k: 'gnome', c: 'lamplighter' });
+    gdRememberFallen(T, u, 'Фонарщик ' + AS_LAMP.name.split(' ')[0], 'lamplighter');
     if (T.fallen.length < 16) T.fallen.push({ n: 'Огонёк Лампы', k: 'gnome', c: 'lamp' });
     T.clean = 0;
   }
   toast(`Фонарщик ${AS_LAMP.name} пал. Лампа предков погасла — затмение над шпилем стало гуще. В последнем бою Малгор поднимет его призраком.`);
   logEvent('night', `Пал фонарщик ${AS_LAMP.name}, Лампа предков погасла`, u.x, u.y);
-  u._ecDn = true;
   fallenDwarfDeath(u);
 }
 
@@ -209,9 +208,8 @@ function asFree(cg, by) {
 
 function asFreedFall(u) {
   const T = asT();
-  if (T && T.fallen.length < 16) { T.fallen.push({ n: u.rec.name, k: 'rec', c: u.rec.cls }); T.clean = 0; }
+  if (T) gdRememberFallen(T, u);
   floater(u.x, u.y - 2.4, 'Вернётся призраком…', '#c8a8ff');
-  u._ecDn = true;
   logEvent('night', `Пал освобождённый пленник ${u.rec.name}`, u.x, u.y);
   fallenDwarfDeath(u);
 }
@@ -276,7 +274,7 @@ function asDealApply(fx, chips) {
   }
   if (fx.pris) {
     const list = asFreed();
-    for (const u of list) { if (T.fallen.length < 16) T.fallen.push({ n: u.rec.name, k: 'rec', c: u.rec.cls }); u._ecDn = true; fallenDwarfDeath(u); }
+    for (const u of list) { gdRememberFallen(T, u); fallenDwarfDeath(u); }
     if (list.length) { T.clean = 0; chips.push({ k: 'dn', t: 'Отдано пленных: ' + list.length }); }
   }
   if (fx.malgor === 'weak') {
@@ -364,8 +362,6 @@ function asTick(dt) {
     if (h) asFree(cg, h);
   }
   if (A.dq >= 0 && !(Game.dil && Game.dil.cur)) asDealTry(A.dq);
-  // эхо помнит каждого павшего один раз: герой, упавший пять раз, — одна тень, а не пять
-  if (T.fallen.length > 1) { const seen = new Set(); T.fallen = T.fallen.filter(f => { const k = f.k + '|' + f.n; if (seen.has(k)) return false; seen.add(k); return true; }); }
 }
 
 // ---------- Подключение ----------

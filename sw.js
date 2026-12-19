@@ -1,7 +1,7 @@
 'use strict';
 // Офлайн-кэш OldGold. Сеть в приоритете (чтобы не залипали старые js после обновления), при обрыве — кэш.
 // Предзагрузка: index.html + все его скрипты/стили + шрифты + иконки. Кооп (/coop, /e, ws) и чужие домены не кэшируются.
-const CACHE = 'oldgold-0.12.34';
+const CACHE = 'oldgold-0.12.35';
 const EXTRA = ['assets/ui/parchment-toast.png', 'assets/fantasy/spore-native-frames-v1.png', 'assets/fantasy/serf-duck-ink-v1.bin.gz', 'assets/fantasy-waterlife/jelly-beach.png', 'assets/fantasy-smallfauna/rain-frog.png', 'favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kurale-Regular.ttf', 'fonts/RuslanDisplay-Regular.ttf',
   'fonts/PTSerif-Regular.ttf', 'fonts/PTSerif-Bold.ttf', 'assets/fantasy/ui-rough-wood-v3.png',
   ...['house','well','tradepost','infirmary','pier','fisherhut','library','herohall','watchtower','armory',
@@ -38,6 +38,7 @@ const EXTRA = ['assets/ui/parchment-toast.png', 'assets/fantasy/spore-native-fra
   'assets/fantasy-birds/gold-goose-runtime-v1.png',
   ...['heron-fly','heron-idle','heron-strike','stork-basket','stork-chick','stork-fly','stork-idle','stork-nest'].map(name=>'assets/fantasy-birds/'+name+'.png'),
   ...['field-birds.json','gull-field.png','corm-field.png','raven-field.png'].map(name=>'assets/fantasy-birds/'+name),
+  'assets/fantasy/bog-troll-combat/idle.webp',
   'assets/fantasy/bog-troll-combat/atlas.png', 'assets/fantasy/bog-troll-combat/frames.json',
   'js/elemental-land-art/land-parts.json', 'js/elemental-land-art/land-parts.png',
   'js/elemental-rock-art/rock-parts.json', 'js/elemental-rock-art/rock-parts.png',
@@ -70,7 +71,7 @@ self.addEventListener('install', e => {
     try {
       const response=await fetch(graveManifest, {cache:'reload'});
       if(response.ok)for(const key of await response.json()){
-        if(/^(skel[0-3]-[SEN]-[a-z]+|reaper-R2-h[0-3]-T[12]-(?:[a-z]+|atk2))$/.test(key))urls.add('assets/fantasy/grave-undead/'+key+'.png');
+        if(/^(skel[0-3]-(?:S|SE|E|NE|N)-[a-z]+|reaper-R2-h[0-3]-T[12]-(?:[a-z]+|atk2))$/.test(key))urls.add('assets/fantasy/grave-undead/'+key+'.png');
       }
     } catch {}
     // Bound concurrent art downloads on phones. Revalidate images already fetched by the first page.

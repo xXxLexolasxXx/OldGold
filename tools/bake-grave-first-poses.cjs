@@ -7,7 +7,8 @@ const core = process.env.OG_PLAYWRIGHT || path.join(__dirname, 'browsers/node_mo
 const {PNG} = require(path.join(path.resolve(core), 'lib/utilsBundle.js'));
 const dir = path.join(__dirname, '../assets/fantasy/grave-undead');
 const output = path.join(dir,'first-poses.png');
-const atlas = new PNG({width:1296, height:1308});
+// Append oblique rest poses without moving any of the original sources.
+const atlas = new PNG({width:1296, height:1420});
 atlas.data.fill(0);
 const sources = new Map();
 function copy(key,frame,x,y,w,h) {
@@ -22,6 +23,7 @@ for (let look=0;look<4;look++) {
   for (let rag=0;rag<2;rag++) copy('reaper-R2-h'+look+'-T'+(rag+1)+'-die',12,(look*2+rag)*162,1102,162,206);
   copy('skel'+look+'-E-die',12,(8+look)*104,990,104,112);
   for (const [view,name] of ['S','E','N'].entries()) copy('skel'+look+'-'+name+'-idle',0,(look*3+view)*104,206,104,112);
+  for (const [view,name] of ['SE','NE'].entries()) copy('skel'+look+'-'+name+'-idle',0,(look*2+view)*104,1308,104,112);
   for (let frame=0;frame<20;frame++) {
     const cell=20*look+frame;
     copy('skel'+look+'-E-grab',frame,cell%12*104,318+Math.floor(cell/12)*112,104,112);

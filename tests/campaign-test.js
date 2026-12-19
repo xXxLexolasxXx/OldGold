@@ -19,6 +19,201 @@ function host(seed) {
   return { h, errors };
 }
 
+// Сохраниться можно и между выбором и «Дальше», и посреди нападения.
+// Прогоны изолированы от бота, который сам убирает противников через 25 с.
+{
+  const { h, errors } = host(1912);
+  const probe = (title, body, expected) => {
+    const result = JSON.parse(h.run('JSON.stringify((() => { ' + body + ' })())'));
+    if (JSON.stringify(result) !== JSON.stringify(expected)) fail(title + ' — ' + JSON.stringify(result) + ', ожидалось ' + JSON.stringify(expected));
+    else console.log('Проверка: ' + title + ' — ' + JSON.stringify(result));
+  };
+  h.run(`
+    function reloadCamp(old = false) {
+      if (!saveGame('camp')) throw Error('Кампания не сохранилась');
+      if (old) {
+        const s = JSON.parse(localStorage.getItem(SAVE_KEY + 'camp'));
+        for (const k of ['kremIds', 'zb', 'foes', 'got']) delete s.camp.flags[k];
+        localStorage.setItem(SAVE_KEY + 'camp', JSON.stringify(s));
+      }
+      if (!loadGame('camp')) throw Error('Кампания не загрузилась');
+    }
+    function findStep(pred) {
+      const i = campAct().steps.findIndex(pred);
+      if (i < 0) throw Error('Шаг не найден');
+      campEnter(Game.camp, i);
+    }
+  `);
+  probe('Кремнёвка до первой стройки, старый сейв', `
+    campStart(3); findStep(s => s.objs && s.objs[0].id === 'house');
+    const ids = () => Game.buildings.filter(b => b.foreign).map(b => b.id).join(',');
+    const before = ids();
+    reloadCamp(true); step(.05);
+    const houses = Game.buildings.filter(b => b.foreign);
+    return [houses.length, ids() === before, Game.camp.flags.resp, Game.camp.objs[0].cur,
+      houses.every(b => b.paused && (!b.def.worker || b.worker && b.worker.foreign && b.worker.home === b))];
+  `, [12, true, 0, 0, true]);
+  probe('Снос дома и своя постройка на том же месте', `
+    campStart(3);
+    const b = Game.buildings.find(b => b.foreign && b.type === 'house');
+    removeBuilding(b);
+    const ours = placeBuilding('house', b.x, b.y, true, 0);
+    ours.paused = true;
+    const out = [];
+    for (let i = 0; i < 2; i++) {
+      reloadCamp(); step(.05);
+      out.push([Game.camp.flags.kremN, Game.camp.flags.resp, camp3Built('house'), !!Game.buildings.find(x => x.id === ours.id).foreign]);
+    }
+    return out;
+  `, [[11,-2,1,false],[11,-2,1,false]]);
+  probe('Старое сохранение, своя постройка на месте последней чужой', `
+    const out = [];
+    for (const all of [false, true]) {
+      campStart(3);
+      const homes = Game.buildings.filter(b => b.foreign);
+      const last = homes.pop();
+      if (all) for (const b of homes) removeBuilding(b);
+      removeBuilding(last);
+      const ours = placeBuilding(last.type, last.x, last.y, true, 0);
+      ours.paused = true;
+      step(.05);
+      reloadCamp(true); step(.05); reloadCamp(); step(.05);
+      const own = Game.buildings.find(b => b.id === ours.id);
+      out.push([Game.camp.flags.kremN, !!own.foreign, own.paused, camp3Built(own.type)]);
+    }
+    return out;
+  `, [[11,false,true,1],[0,false,true,1]]);
+  probe('Плата за гребень один раз, даже при повторном входе в итог выбора', `
+    campStart(3); findStep(s => s.id === 'comb');
+    const gold = campStock('gold');
+    campChoose(Game.camp, 1);
+    const out = [];
+    for (let i = 0; i < 2; i++) {
+      reloadCamp(i === 0);
+      const C = Game.camp;
+      campEnter(C, C.i); campChoose(C, 1);
+      out.push([C.st.pick, C.flags.resp, gold - campStock('gold')]);
+    }
+    step(.05);
+    return [out, Game.camp.flags.choices.comb, campStepNow(Game.camp).k];
+  `, [[[1,1,5],[1,1,5]],1,'wait']);
+  probe('Жабьен, хлеб и переход в четвёртый акт', `
+    campStart(3); Game.camp.flags.zbMet = 1; findStep(s => s.id === 'zhab');
+    const bread = campStock('bread');
+    campChoose(Game.camp, 0); reloadCamp(true); step(.05);
+    const out = [Game.camp.flags.choices.zhab, bread - campStock('bread'), !!Game.camp.zb];
+    campFinish(Game.camp, 'win', ''); campStart(4);
+    if (Game.camp.zb) Object.assign(Game.camp.zb, { x: 112.25, y: 32.5, cd: .7 });
+    reloadCamp(); reloadCamp();
+    const z = Game.camp.zb;
+    return out.concat([z && z.x, z && z.y, z && z.cd]);
+  `, [0,2,true,112.25,32.5,.7]);
+  probe('Отказ Жабьену сохраняется', `
+    campStart(3); Game.camp.flags.zbMet = 1; findStep(s => s.id === 'zhab');
+    campChoose(Game.camp, 2); reloadCamp(); step(.05);
+    return [Game.camp.flags.choices.zhab, !!Game.camp.zb, campStepNow(Game.camp).k];
+  `, [2,false,'wait']);
+  probe('Кремень не проигрывает при выходе из дуэли', `
+    campStart(3); Game.camp.flags.duel = 1; findStep(s => s.label === 'Дуэль');
+    const N = campFoes('duel')[0]; N.hp = 73; N.tg = campHero().id;
+    reloadCamp();
+    const D = campFoes('duel')[0], same = D && D.hp === 73 && D.tg === campHero().id;
+    step(.05);
+    return [!!same, !!Game.camp.flags.duelWon, Game.camp.flags.resp, campFoes('duel').length];
+  `, [true,false,0,1]);
+  probe('Набег, возвращение посреди боя и после победы', `
+    campStart(3);
+    const raid = campAct().steps.findIndex(s => s.label === 'Набег на Кремнёвку');
+    campEnter(Game.camp, raid - 1); campEnter(Game.camp, raid + 1);
+    const [a,b,c] = campFoes('kraid');
+    a.st = 'die'; b.hp = 9; c.hp = 16;
+    const team = () => campFoes('kraid').map(n => [n.id, n.k, n.x, n.y, n.hp, n.t, n.st, n.hunt]).sort((a,b) => a[0]-b[0]);
+    const before = JSON.stringify(team());
+    reloadCamp(); reloadCamp();
+    const same = JSON.stringify(team()) === before;
+    step(.05);
+    const out = [same, campFoes('kraid').length, Game.camp.flags.resp];
+    for (const n of campFoes('kraid')) n.st = 'die';
+    reloadCamp(); step(.05); reloadCamp(); step(.05);
+    return out.concat([campFoes('kraid').length, Game.camp.flags.resp]);
+  `, [true,6,0,0,2]);
+  probe('Номера бойцов после повторной загрузки и нового нападения', `
+    campStart(1); camp1Wave(Game.camp, 4, true, 1);
+    const ids = () => campFoes('w').map(n => n.id);
+    const original = JSON.stringify(ids());
+    reloadCamp(); reloadCamp();
+    const same = JSON.stringify(ids()) === original;
+    camp1Wave(Game.camp, 2, false);
+    const all = ids();
+    return [same, all.length, new Set(all).size, all.every(id => id < Game.nextId && !Game.unitMap.has(id))];
+  `, [true,7,7,true]);
+  probe('Удар на границе контакта не теряется и не проходит дважды', `
+    campStart(1); camp1Wave(Game.camp, 1, false);
+    const N = campFoes('w')[0], H = campHero();
+    Object.assign(N, {st:'atk',x:H.x+1.1,y:H.y,tg:H.id,hit:0,atkT:.21,cdA:1.75});
+    let hits = 0;
+    const advance = () => {
+      reloadCamp();
+      const n = campFoes('w')[0];
+      foeAttackCycle(n, foeUnit(n.tg), .05, () => { hits++; });
+      return [hits, n.hit, n.cdA];
+    };
+    return [advance(), advance()];
+  `, [[1,1,1.75],[1,1,1.75]]);
+  probe('Сдвиг цели при исключении неизвестной профессии', `
+    campStart(1); camp1Wave(Game.camp, 2, false);
+    const [a,b] = campFoes('w');
+    a.tg = campHero().id; b.tg = Game.units.find(u => !u.hero && !u.dead).id;
+    const s = JSON.parse(JSON.stringify(serializeGame()));
+    s.units.unshift({type: 'unknown', x: 24, y: 30});
+    s.camp.flags.foes[0].target++; s.camp.flags.foes[1].target = 0;
+    if (loadSaveText(JSON.stringify(s))) throw Error('Ошибка загрузки');
+    const [x,y] = campFoes('w');
+    return [x.tg === campHero().id, !y.tg];
+  `, [true,true]);
+  probe('Отсутствующая цель и обработка повторного id', `
+    campStart(1); camp1Wave(Game.camp, 2, false);
+    const s = JSON.parse(JSON.stringify(serializeGame()));
+    const [a,b] = s.camp.flags.foes;
+    a.target = s.units.length + 1; b.id = a.id;
+    if (loadSaveText(JSON.stringify(s))) throw Error('Ошибка загрузки');
+    const [x,y] = campFoes('w');
+    return [!x.tg, x.id !== y.id, x.id < Game.nextId && y.id < Game.nextId];
+  `, [true,true,true]);
+  probe('Глыбы перед спасением Васьки, раненые и побеждённые', `
+    campStart(2); reloadCamp(true);
+    const out = [campFoes('rock').length];
+    if (campFoes('rock').length === 3) {
+      const [a,b,c] = campFoes('rock'); a.hp = 11; b.hp = 17; c.st = 'die';
+      reloadCamp(); reloadCamp();
+      out.push(campFoes('rock').map(n => [n.hp, n.hold]));
+      for (const n of campFoes('rock')) n.st = 'die';
+      reloadCamp(); out.push(campFoes('rock').length);
+    }
+    return out;
+  `, [3,[[11,1],[17,1]],0]);
+  probe('Дорога разведана, герой уже ушёл', `
+    campStart(4); findStep(s => s.objs && s.objs.some(o => o.id === 'scout'));
+    const H = campHero();
+    [H.x,H.y] = CAMP4.scouts[0]; H.inside = null; campTick(.05);
+    [H.x,H.y] = CAMP4.start;
+    reloadCamp(); step(.05);
+    return Game.camp.objs.map(o => o.cur);
+  `, [0,1]);
+  probe('Три находки, одна награда за лагерь', `
+    campStart(4);
+    const gold = campStock('gold'), out = [];
+    for (const [j, s] of campAct().steps.entries()) if (s.k === 'say' && s.fx) {
+      campEnter(Game.camp, j);
+      reloadCamp(true); step(.05); reloadCamp(); step(.05);
+      out.push([Game.camp.flags.found, campStock('gold') - gold]);
+    }
+    return out;
+  `, [[1,0],[2,10],[3,10]]);
+  if (errors.length) fail('Возврат в кампанию, ошибки в логе: ' + errors.slice(0, 3).join(' | '));
+  if (process.argv.includes('--resume')) process.exit(fails.length ? 1 : 0);
+}
+
 const BOT = `(function () {
   const C = Game.camp; if (!C || C.over) return;
   const hero = campHero();
