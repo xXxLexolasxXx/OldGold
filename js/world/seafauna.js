@@ -500,12 +500,12 @@ function slDraw(c, o) {
   const px = o.x * TILE, py = o.y * TILE;
   switch (o.k) {
     case 'shoal': {
-      const f = Math.floor(o.ph * 8);
+      const f = o.ph * 8;
       for (let j = 0; j < o.n; j++) {
         const a = o.seed + j * 2.39, r = (2 + (j % 3) * 2.5) * (1 + o.scat * 1.5);
         const sx = px + Math.cos(a + o.ph * 0.3) * r, sy = py + Math.sin(a + o.ph * 0.3) * r * 0.55;
         seaBlit(c, 'sprat', 'swim', f + j, sx, sy, o.face, 0.9);
-        if (((f + j * 3) % 23) === 0) { c.fillStyle = '#e8f4f8'; c.fillRect(Math.round(sx), Math.round(sy) - 2, 1, 1); }   // серебряный блик
+        if (((Math.floor(f) + j * 3) % 23) === 0) { c.fillStyle = '#e8f4f8'; c.fillRect(Math.round(sx), Math.round(sy) - 2, 1, 1); }   // серебряный блик
       }
       return;
     }
@@ -517,21 +517,23 @@ function slDraw(c, o) {
       c.fillStyle = 'rgba(30,20,10,0.25)'; c.fillRect(Math.round(px) - 5, Math.round(py) + 1, 10, 2);
       return seaBlit(c, 'crab', a, f, px, py + 2, o.face);
     }
-    case 'star': case 'urchin': return slIce() > 0.5 ? null : seaBlit(c, o.k, 'idle', Math.floor(o.ph * 1.5), px, py, o.face, 0.92);
+    case 'star': case 'urchin': return slIce() > 0.5 ? null : seaBlit(c, o.k, 'idle', o.ph * 1.5, px, py, o.face, 0.92);
     case 'shell': return seaBlit(c, o.pearl && Math.floor(o.ph * 2) % 9 === 0 ? 'pearl' : 'shell', o.pearl && Math.floor(o.ph * 2) % 9 === 0 ? 'idle' : 'idle', o.pearl ? 2 : o.v, px, py, 1);
     case 'jelly': {
-      if (o.st === 'beach' && seaBlitBeachedJelly(c, o.ph * 6, px, py + 3)) return;
-      const a = o.st === 'atk' ? 'atk' : o.st === 'die' ? 'die' : 'swim';
-      const f = a === 'swim' ? o.ph * 6 : o.ph * 10;
-      // A stranded jelly retains its shoreline anchor during its sting and drying-out death.
+      const a = o.st === 'atk' || o.st === 'die' || o.st === 'beach' ? o.st : 'swim';
+      const f = o.ph * (a === 'atk' ? 9 / .75 : a === 'die' ? 6 / .8 : 6);
       const onShore = o.st === 'beach' || (a !== 'swim' && o.dry != null);
-      return seaBlit(c, 'jelly', a, f, px, py + (onShore ? 3 : 0), 1, onShore ? 0.85 : 0.75);
+      if (onShore) {
+        const fade = a === 'die' ? 1 - Math.min(.8, o.ph) : 1;
+        return seaBlit(c, 'jellyBeach', a, f, px, py + 3, 1, .85 * fade);
+      }
+      return seaBlit(c, 'jelly', a, f, px, py, 1, .75);
     }
     case 'turtle': {
       const a = o.st === 'swim' ? 'swim' : o.st === 'lay' ? 'idle' : 'walk';
       return seaBlit(c, 'turtle', a, o.ph * (a === 'swim' ? 6 : a === 'walk' ? 7 : 3), px, py + 2, o.face);
     }
-    case 'hatch': return seaBlit(c, 'hatch', 'walk', Math.floor(o.ph * 12), px, py + 1, o.face);
+    case 'hatch': return seaBlit(c, 'hatch', 'walk', o.ph * 12, px, py + 1, o.face);
     case 'gull': {
       // A rising gull can already have a catch while its altitude is still zero.
       const ground = o.st === 'stand' || (o.z < 2 && o.st !== 'dive' && o.st !== 'fly');
@@ -589,7 +591,7 @@ function slDraw(c, o) {
     case 'whale': return o.st === 'spout' ? seaBlit(c, 'whale', 'spout', (1.4 - o.t) / 1.4 * 6, px, py, o.face) : seaBlit(c, 'whale', 'swim', o.ph * 1.6, px, py, o.face);
     case 'octo': {
       const a = o.st === 'die' ? 'die' : o.st === 'atk' ? 'atk' : o.st === 'swim' ? 'swim' : 'idle';
-      const f = a === 'die' || a === 'atk' ? o.ph * 10 : o.ph * 6;
+      const f = a === 'atk' ? o.ph * (9 / .75) : o.ph * 6;
       return seaBlit(c, 'octo', a, f, px, py, o.face, 0.85);
     }
     case 'serpent': {

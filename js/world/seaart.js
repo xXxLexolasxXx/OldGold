@@ -2,7 +2,7 @@
 // Спрайты морских обитателей (МОРЕ.md, кадры — КАДРЫ.md): пиксель-арт рампами тона, лицом вправо.
 // Каждый кадр строится при первом показе и кэшируется: SEA_ART[вид].draw(P, анимация, кадр, всего).
 // Опорная точка (ax, ay) — середина низа (линия воды или земли). Под водой части рисуются тоном «в воде».
-// Наборы кадров:
+// Родные единицы времени (в атласах у живых обитателей до 20 поз на действие):
 //   килька 4 (мелкие, исключение) · лосось плавание 8, прыжок 6 · краб покой 6, бег 8, атака 9, смерть 6, нора 6
 //   звезда и ёж покой 6 · медуза плавание 8, атака 9, смерть 6 · черепаха покой 6, плавание 8, ход 8, детёныш 6
 //   чайка полёт 8, покой 6, атака 9, смерть 6 · баклан покой 6 (сушит крылья), полёт 8, нырок 9
@@ -11,6 +11,60 @@
 
 const SA_CACHE = new Map();
 const SA_TAU = Math.PI * 2;
+const SEA_PHASES = 20;
+
+// Берег. Координаты в полупикселях, центр опоры (24,46). Один рисунок для атласа
+// и первого кадра во время загрузки. Укол и высыхание начинаются с осевшего купола.
+function saShoreJelly(P, a, f, n) {
+  const attack = a === 'atk', die = a === 'die';
+  const t = f / (a === 'beach' ? n : n - 1);
+  // После укола движок продолжает отсчёт с ph=0,75, т.е. с 7-й фазы двухсекундного цикла.
+  const phase = SA_TAU * t * (attack ? 7 / SEA_PHASES : 1);
+  const lash = attack ? Math.sin(Math.PI * t) : 0, dry = die ? t : 0;
+  const swell = Math.sin(phase) * .46 - lash * 1.65 + dry;
+  const [ink, shade, veil, rose, foam] = ['#3c284f', '#76558d', '#ad88ba', '#dcb7d9', '#f9e0ed'];
+  const dot = (x,y,w,h,c) => P.r(x/2,y/2,w/2,h/2,c);
+  const oval = (x,y,w,h,c) => P.e(x/2,y/2,w/2,h/2,c);
+  // Восемь тяжей. Дальние уходят под диск, ближние опираются на песок.
+  // Волна идёт от основания к кончику, длина выброса растёт к середине взмаха.
+  for (const i of [4,5,6,7,0,3,1,2]) {
+    const angle = (i + .5) * SA_TAU / 8, x = Math.cos(angle), y = Math.sin(angle);
+    const rope = [];
+    for (let j = 0; j <= 24; j++) {
+      const u = j/24, curl = Math.sin(phase + i * 1.6 - u * 5);
+      const reach = 6 + u * (4 + 5.5 * lash - dry * 2);
+      // Наружная пара расходится по песку, просвет между тяжами виден и в масштабе 1:1.
+      const spread = y > 0 && y < .5 ? 1.5 * u * (1 - lash) : 0;
+      const dx = x * (reach + spread) + y * u * (curl * 1.4 + lash * Math.sin(9*t+i));
+      const dy = y * reach * .48 + u * (7.5 + .83 * curl - 1.4 * dry);
+      const X = Math.round(23.5 + dx), Y = Math.round(38 + dy - lash * (1-u));
+      dot(X-1,Y-1,3,3,ink);
+      rope.push([X,Y,y < 0 ? shade : j < 20 ? veil : rose]);
+    }
+    for (const [X,Y,c] of rope) dot(X,Y,1,1,c);
+  }
+  const x = 23.5, y = 37.5 + dry * 2.4 - lash * .55;
+  const w = 9.9 + swell, h = 5.1 - swell * .5 - dry * 1.9;
+  oval(x,y,w+1,h+1,ink);
+  oval(x,y,w,h,shade);
+  // Волнистая нижняя кромка выставлена перед основаниями щупалец.
+  for (let i = -2; i <= 2; i++) {
+    const X = x + i*w*.38, Y = y + h*(.91 - .077*i*i) + .36*Math.sin(phase+i);
+    oval(X,Y,2,1.35,ink);
+    oval(X,Y-.5,1.5,.85,i > 0 ? shade : veil);
+  }
+  oval(x,y-.55,w-.4,h-.45,veil);
+  oval(x-1,y-1,w-1.6,h-1,rose);
+  oval(x-3,y-1.6,w*.44,Math.max(.5,h*.46),foam);
+  dot(x-4,y-h+1,3,1,'#fffcf6');
+  dot(x-6,y-1.4,1,1,'#fffcf6');
+  dot(x+1,y-h+1,2,1,foam);
+  for (let i = -1; i <= 1; i++) {
+    const X = x + w * i * .45;
+    dot(X,y+h*.35,2,1,veil);
+    dot(X-1,y+h*.35-1,1,1,foam);
+  }
+}
 
 // Пиксельная «кисть» поверх 2d-контекста: только целые пиксели, без сглаживания
 // q — клеток сетки на игровой пиксель: при мелком пикселе (PX_FINE, pixel.js) кисть рисует те же формы
@@ -165,7 +219,7 @@ const SEA_ART = {
     P.p(3, 3, C[3]); P.p(5, 3, C[0]);
   } },
   // ---- медуза: плавание 8 (купол сжимается), атака 9 (щупальца хлещут), смерть 6
-  jelly: { w: 13, h: 16, ax: 6, ay: 12, anims: { swim: 8, atk: 9, die: 6 }, draw(P, a, f, n) {
+  jelly: { w: 13, h: 19, ax: 6, ay: 12, anims: { swim: 8, atk: 9, die: 6 }, draw(P, a, f, n) {
     const C = SAC.jel;
     let sq = 0, lash = 0, fade = 1, drop = 0;
     if (a === 'swim') sq = Math.sin(f / n * SA_TAU);
@@ -182,6 +236,7 @@ const SEA_ART = {
     P.p(5, cy - 1, '#ffffff');
     P.a(1);
   } },
+  jellyBeach: { w: 24, h: 32, ax: 12, ay: 23, anims: { beach: 12, atk: 9, die: 6 }, draw: saShoreJelly },
   // ---- черепаха: покой 6 (голова прячется), плавание 8, ход по песку 8; детёныш 6
   turtle: { w: 20, h: 13, ax: 10, ay: 11, anims: { idle: 6, swim: 8, walk: 8 }, draw(P, a, f, n) {
     const C = SAC.tur;
@@ -383,28 +438,189 @@ const SEA_ART = {
 };
 
 // Кадр: { cv, ax, ay } — строится при первом обращении
-// Стандарт 12 кадров (КАДРЫ.md): у этих видов любое действие — 12 кадров. Игра передаёт кадр в прежних единицах
-// (дробный: фаза × скорость или ход × число поз); здесь он делится на 12 ступеней, а рисовалке уходит дробная поза —
-// таблицы поз она читает с плавным переходом (saL). Мелочь у берега (килька, черепашата, ракушки, звёзды, ежи) — как была.
+// Прежняя сетка процедурных кадров для птиц и резерва во время загрузки атласов.
 const SEA_12 = new Set(['salmon', 'crab', 'jelly', 'turtle', 'gull', 'corm', 'dolphin', 'whale', 'octo', 'serpent', 'tent', 'kraeye']);
 const SEA_ONCE = new Set(['atk', 'die', 'jump', 'dive', 'spout', 'rise', 'hide']);
+// Generated by tools/bake-waterlife.cjs from the four small coast rows.
+const marineMini = {
+  "hatch": {
+    "palette": [
+      null,
+      "#27362b",
+      "#aeb36c",
+      "#e0cd91",
+      "#74864c",
+      "#46583a",
+      "#192331"
+    ],
+    "frames": [
+      "+EghWAECAwIMGTABGgwFAgYEASABAiQFBA0BMBEVBBFAAQIRBAFQAQIBAAEEAVgBEAH4UA==",
+      "+EghWAECAwIMGTgBGgQFAgYEASgBAhwNBAUBOAECFQQRQAECEQQBWAEIAQQBeAH4UA==",
+      "+FAZYAEDAgwRQAEaBAUCBgEwAQIcDQwBOAECFQIRQAEFEQQBWAEIAQQBeAH4UA==",
+      "+FAZYAEDAgQCEUABIgUKATABBSQFDAEwAQUCFQIROAECGQIBUAEQAQQFAXAJ+Eg=",
+      "+FARaAEKBBlAARoEBQoBOAECHAUEBgEwASUCETgBBBkEBQFIARgBBAF4AfhI",
+      "+FARaAEKBAkAAUABGgQFAQIBOAECHAUEBgEwASUCETgBBCEEAUgBGAEEAXgB+Eg=",
+      "+FAZYAEDAgQCEUABIgUKATgBJAUEBgEwAQUCFQIROAEEIQQBOAEEASABBAE4ASgBBAF4AbA=",
+      "+FAZYAEDAgwRQAEaBAUDAgEwAQIcDQQGATgBAhUMCTgBBAUZAgE4AQQJGAEEATgBMAH4QA==",
+      "+EghWAECAwIMEUABGgQFAgYBMAECHA0EBgE4AQIVDAk4AQQFGQwBMAECCRgBBAE4ATAB+EA=",
+      "+EghWAECAwIMEUABEgwFAgYBMAEkBQwGATgBAhUMCTgBBAUZDAEwAQIFARgBAgE4CSgBAgF4Aag=",
+      "+EghWAECAwIMEUABEgwFAgYBMAEkBQwGATgBAhUMCTgBBAUZDAEwAQIFARgBBAE4CSgB+EA=",
+      "+EghWAECAwIMEUABGgQFAwYBMAEkDQQGATgBAhUEAgk4AQIFGQQCATgBBAEYAQQBQAEoAfhA",
+      "+FAZYAEDAgwRQAEaBAUDAgEwAQIcDQIGATgBAhUEAglAAQUZDAE4AQIBGAECAUABKAH4QA==",
+      "+EABABlQAQIBAwIEAgEAAUABIgUBAgEwAQIkBQIGATgBAhUEAglAAQQZDAE4AQQFARABBAFACSAB+EA=",
+      "+FARYAkKBAkAATgBBBoEBQECATgBAhwFAgYBOAECFQIECUABAhkEAUgBBQEQAVgB+HA=",
+      "+FARWBEKBAkAATABAgQaBAUBAgEwCQIcBQIGATgBAhUCBAlAAQIZAgFIAQIBEAFYAfhw",
+      "+FAZUBEDAgQCETABAgQiBQMCATABAiQFBAYBOAEEFQIRSAEFCQIFAUgBAgEICVABAgF4AeA=",
+      "+FAZWAkDAgwROAEiBAUCBgEoAQUCHA0MATAJBBUCEUgBBQkCAVABAgUBAAFYAQIBeAHg",
+      "+EghWAECAwIMETgBIgQFAgYBKAECJA0MATAJBBUEEUgBBQkCAVABAgUJAgFQAQIBCAFgAeA=",
+      "+EghWAECAwIMETgBGgwFAgYBKAEsBQQNATARFQQRSAEFCQQBUAECAQABBAFYARAB+FA="
+    ]
+  },
+  "sprat": {
+    "palette": [
+      null,
+      "#142b3d",
+      "#83acb9",
+      "#29485b",
+      "#4d7489",
+      "#192331",
+      "#b6d8d5"
+    ],
+    "frames": [
+      "+MgBeAECQTgBEgsaASgBEwwaBQQBKCkCAxFgCfjY",
+      "+MgBeAECCQApOAEKAQsaASgBQgUEASgpAgMRYAn42A==",
+      "+MgBeAECAQgpOAECCQMiATABBjIFBAEwIQIEEWAJ+Ng=",
+      "+PhgAQgpOAECCQsaATABOgUEASABAyECBBEwASAJ+Ng=",
+      "+PhgAQgpOAECCQsaATABDCoFBAEgAQYCAxECAxEwEQgBAgF4AfhQ",
+      "+Ph4KUARCxoBMAEEMgUEASgBBBMBAgMROCEEAXgB+FA=",
+      "+Ph4KUARCxoBMAEDMgUEASgBIwIDESgBAjFIAfiA",
+      "+Ph4KUARCxoBMAEEMgUEASgBAwILAQIDESgBAxkACUgB+IA=",
+      "+Ph4KTgZCxoBKAEMMgUEASgBAwILAQIDESgBAxkACUgB+IA=",
+      "+Ph4KTgZCxoBKAEMMgUEASgBAwIRAgMRKAECCRAJSAH4gA==",
+      "+Ph4KTgZCxoBKAEUKgUEASgBAxkCAxEoAQMBGAlIAfiA",
+      "+Ph4KTgZCxoBKAEUKgUEASABAwIZAgMRMAkYCfjY",
+      "+PhwMTgRAgsaASgBEwQiBQQBIAECIQIDETABIAn42A==",
+      "+PhoOTgJCgsaASgBBAsEIgUEARgBBikCAxEoASgJ+Ng=",
+      "+PhQUSgBIgsaASgBBgIBBCIFBAEoCQARAgMRYAn42A==",
+      "+PhYSTABGgsaASABBgIDAQQiBQQBIBEAEQIDEWAJ+Ng=",
+      "+PhYSTABBBILGgEgAQIDESIFBAEgCRAJAgMRYAn42A==",
+      "+MAJcAEKQTABAgMKCxoBMBkiBQQBSAkCAxFgCfjY",
+      "+MgBeAECQTABAgQSAxoBMBEEIgUEAUARAgQRYAn42A==",
+      "+MgBEAFYAQIRAyEwAQIECgsaATARBCIFBAFAEQIDEWAJ+Ng="
+    ]
+  },
+  "star": {
+    "palette": [
+      null,
+      "#613227",
+      "#f2b06c",
+      "#ffe1a0",
+      "#d9793f",
+      "#a64a2c"
+    ],
+    "frames": [
+      "+PigCRAJWAECAxECBAFQAQQCCwoEAVgBBAIDAgMKEUgBBAIDAgQaAUABGgUUDQEwAQoECgUhOAEMBQEKAVABAgQFCQoBUAEECQABCgFYARgBAgGAAQIBiAH4+Bg=",
+      "+PgwAWAJEAEEAVABAgMRAgQBUAEEAgsKBAFYAQQCAwIDChFIAQQCAwIEGgFAARoFFA0BMAECDAoFITgBDAUBCgFQAQIEEQoBUAEEAQgBAgQBWAEYAQIBgAECAYgB+PgY",
+      "+PgwAWAJEAEEAVABChECBAFQAQoLCgQBWAEKAwIDChFIAQQCAwIEGgFAARoFJAEwAQoEEiE4AQwFAQoBUAECBBEKAVgJEAEEAYABAgGAAQQBiAH4+Bg=",
+      "+PgwAWABGAEEAVABAhkCBAFQAQITCgQBWAEKAwIDChFIAQQCAwIEGgFAARoFFAoBMAEKBBIhMAECDAUBCgFQAQQFEQoBWAkQAQIBgAECAYgBBQGAAQQBiAH4cA==",
+      "+PgwAYgBBAFYIQIEAVABAhMKBAFYAQoDAgMKCVABBAIDAgQSCUABGgUMEgEwAQIMEiEwAQIFBAUBCgFIAQIEBREKAVAREAECAYABAgUBgAEEAYABAgGIAfhw",
+      "+JABiAECAYABBAFQKQIEAUgBChMKBAFQAQUKAwIDCglICQoDAgQSCUABGgUMEgEwAQIMEiEwAQINCQoBSAEEBQkAAQoBUAkYAQIBgAEMAYABBAGAAQQBiAH4cA==",
+      "+JABiAECAYABBAFQKQIEAUgBChMKBAFQARIDAgMKCUgJCgMCBBIJQAECBAoFBAoMATABAgwSITABAg0JCgFIAQ0JAAEKAVAJGAECAYABDAGAAQIBiAH4+BA=",
+      "+JABiAECAYABBAFYIQIEAVABAhMKBAFIAQUSAwIDCglACQQKAwIEEgFIAQIECgUECgQBOAECDBIRDAEoAQQNCQoBCAkoAQURAAEKAVABIAECAYABDAGAAQIBiAH4+BA=",
+      "+PgwAYgBBAFYIQIEAVABAhMKBAFIARoDAgMKCUAJBAoDAgQSAUgBAgQKBQQKBAEwCQIMEgkEDQEgAQIEDQkCBAEAESgBBREAAQoBUAEgAQIBgAEMAYABAgGIAfj4EA==",
+      "+JgBiAEFAXgBAgFYIQIEAVABAhMKBAFIAQIECgMCAwoJQAkECgMCBBIBSAECBAoFBAoFATgBAgwSAQwNASgBBA0JAgQhKAENCQABCgFQCRgBAgGAAQwBgAECAYgB+PgQ",
+      "+JgBiAEEAXgBAgFYIQIEAVABAhMKBAFIAQIECgMCAwoJQAkECgMCBBIBSAEaBQQKBQE4AQIMEgEMDQEoAQINCQohKAEEBQkAAQoBUAkYAQIBgAEEAgGACfj4sA==",
+      "+JgBiAEEAXgBAgUBUCECBAFQAQITCgQBSAECBAoDAgMKCUAJBAoDAgQSAUgBGgUECgUBOAECDBIJBA0BKAECBQQFAQoBABEoAQIEBREKAVAREAECAYABBAGIAfj4uA==",
+      "+JgBiAECAXgBAgQBSCkCBAFIAQoTCgQBSAEFBAoDAgMKCUAJBAoDAgQSCUABGgUECgUEATABAgwSEQ0BKAECBQQFAQoBCAkoAQIEBREKAUgBBQkQAQIBUAEgAQQBiAH4+Lg=",
+      "+JgBiAECAXgBAgQBSCkCBAFIAQoTCgQBUAEFCgMCAwoJSAkKAwIEEglAARoFDAIFBAEwAQoEEiEwAQIMBQEKAVABDBEKAUgBBAkQAQIBUAEgAQIBiAH4+Lg=",
+      "+PgwCYABAgQBSCkCBAFIAQoTCgQBUAEFCgMCAwoJSAkKAwIEEglAARoFDAIFBAEwAQIMCgUhOAEMBQEKAVABAgQRCgFIAQIEARABAgFQCRgBAgGIAfj4uA==",
+      "+PgwCYABAgQBSCkCBAFIAQQCEwoEAVAJCgMCAwoJUAEEAgMCBBIJQAEaBSQBMAECDAoFITgBDAUBCgFQAQIEBQkKAVABBAkIAQIBSAEEARgBAgFQASgB+Pi4",
+      "+PgwCVAJGAECBAFAAQoZAgQBUAECEwoEAVgBCgMCAwoRSAEEAgMCBBIEAUABGgUUBQQBOAECBAoFITgBAgQFAQoBUAECBAUJAgQBUAEECQABCgFIAQIBGAECAVABKAH4+Lg=",
+      "+PgwCVAREAECBAFAAQoEEQIEAVABCgsKBAFYAQoDAgMKEUgBBAIDAgQSBAFAARoFFA0BOAECBAoFITgBAgQFAQoBUAECBAUJAgQBUAECCQABCgFIAQIBGAECAVABKAH4+Lg=",
+      "+PgwAWAJEAECAVABAgMRAgQBUAEKCwoEAVgBBAIDAgMKEUgBBAIDAgQaAUABGgUUDQE4AQIECgUhOAECBAUBCgFQAQIEBQkKAVABAgkAAQoBWAEYAQIBgAECAYgB+PgY",
+      "+PigCRAJWAECAxECBAFQAQQCCwoEAVgBBAIDAgMKEUgBBAIDAgQaAUABGgUUDQE4AQIECgUhOAEMBQEKAVABAgQFCQoBUAECCQABCgFYARgBAgGAAQIBiAH4+Bg="
+    ]
+  },
+  "urchin": {
+    "palette": [
+      null,
+      "#211d32",
+      "#9e6998",
+      "#6d446f",
+      "#44304e",
+      "#d4a0ba"
+    ],
+    "frames": [
+      "+PhIARgBcAECAQAJAwkAAVABAwkDAQQNAQIBQAEDAQUaBQECAUABAwEDIgsJSAECAxITBAEEATgBBAIDBAoLAgwJMAECCSsMAgEFATARBDMROAELASwBCgFAEQQZAhFgARgB4A==",
+      "+PhIARgBaAkCAQAJAwkAAUABAwEDCQMJCwECAUABAwEFGgUBAgk4AQQBAyILAgECATgBBQQSEwQBBAE4AQQCAwQKCwIMCTABAgkrDAIBBQEwEQQzETgBCwEsAQoBQBEEGQIRYAEYAeA=",
+      "+PhIARgBaAkFAQgBAwkAAUABAzkDAQQBQAEDAQUaBQMEAUABBAEDIgsJSAEFBBITBAEEATgBBAIDBAoLAgwJMAECCSsMAgEFATARBCsCETgBCwEsAQoBQBEEGQIRYAEYAeA=",
+      "+MABeAEQAQIBYAkFAQgBAwEIAUABA0kEAUABAwEFGgUDBAFQAQMiCwlIAQUEEhsBBAE4AQQCAwQKCwIMAQABKAECCSsMAgkCASgRBCsCAQgBMAELASwBAgFIEQQZAgloARgB4A==",
+      "+MABeAEQAQMBYAkFARABEAFAAQRJBAFAAQMCBRoFAwQBQAEAAQMiCwk4AQMBBQQSGwECATgBBAIDBAoLAgwBAAEoAQUJKwwCCQUBKBEEKwQBCAEwAQQDASwBAgFIEQQZAgloARgB4A==",
+      "+PhIASgBYAECARgBBQlQSQQBQAEDAgUaBQMEAUABAwEDIgMECTgBAwEFBBIbAQIBOAEEAgMECgsCDAE4AQUJKwwCAUARBCsCAUgBBAMBLAECAUgRBBkCCWgBGAHg",
+      "+KgBkAkCARABYAECCRABBQlQSQIBQAEDAgUaBQEEAUABBQEDIgMEAQMBMAEDAQUEEhsBAgQBMAEEAgMECgsCDAkwAQUBBCsMAgFAEQQrAgECATgBCwEsAQIBSBEEGQIJaAEYAeA=",
+      "+PhYARgBWAEIAQIBCAEFCUABBEkCAUABCwUaBQECAUABBQsiAwQBAwFAAQUDEhsBCgEoCQQCCwoLAgwJKAEFCQQrDAoBMAEACQQrAgECATgBCwEsAQIBSBEEGQIJaAEYAeA=",
+      "+PhYARABYAEIAQIBAAEFAVABAzkAAVABCwUaBQECAUABBQsiAwQBAgFAAQUDEhsJAgEoCQQCCwoLAhQBKAEFCQQrDAoBMAkDAQQrAgECATgBCwEsAQoBQAkDBBkCEVgJGAHg",
+      "+PhYARABYAEACQIBAAEFAVABAwEFKQMBUAELBRoFAQIBSAELIgMMCUABBQMSGwkEATABAwILCgsCFAFAAQQrDAoBOAEDAQQzAQIBMAEECwEsARIBMBEDBBkCGVAJGAHg",
+      "+PhYAZAJAgEICWABBSELCUgBCwUaBQECBAFIAQMiAwwJQAEFAxIbCQQBMAEDAgsKCwIUATgBBAErDAoBOAEDAQQCKwECATABEwEsAQoDATAZBBkCGVgBGAHg",
+      "+PhYAZAJAgEICWABBSEFAwlIAQsFGgUJBAFIAQMiAwwJQAEFAxIbCQQBMAEDAgsKAwoUATgBAwErDAIBQAEDAQQCKwECATABEwEsAQoDATAZBBkKEVgBGAnY",
+      "+MABiAEAAQMBaBECAQARWAEDBSEFAwlIAQsFGgUJAgE4AQQBAyIDDAkwAQMBBQMSGwkEATABAwILBAILAhQJMAEDASsMAgkFASgBAwEEAisBAwkwAQsBLAECAwFAEQMZCglgARgJ2A==",
+      "+MABiAEAAQMBcAkCCQQJYAEFIQ0JSAELBRoFCQIBOAEDAQMiAwwJMAEDAQsSEwQJBAEwAQMCCwQCCwIUCTgJKwwCCQMBKAEDAQQCIwQJAAE4AQMBLAECAwFICQMZCglgARgJ2A==",
+      "+KgBCAGAAQMJAgEAAWAJAgkDCQMBUAEFCQMRBQlICQMFGgUJAgE4AQMBAyIDDAE4AQMBAgMSEwQJQAEDAgsEAgMEAhQBQAkrDAIBBQEwAQMBBCsEEUABAwEsAQIDAUgJAxkCEWABGAHg",
+      "+KgBmAECAQABCAFgAQABAwEDCQMBUAEFCQMRBQlICQMFGgUJAgE4AQMBAyILBAIBQAECAxITBAEKATABAwILBAIDBAIMCUAJKwwCAQUBMAEDAQQrBBFAAQMBLAECAwFICQMZAhFgARgB4A==",
+      "+KgBmAECAQABCAFgAQABAwEDCQUBUAEFCQMBBAEFCUgJAwUaBQkCATgBAgEDIgsMAUABAgMSEwwCATAJAwILBAILAgwJKAECESsMAgEFASgJAwEEKwQRQAEDASwBAgMBSAkDGQIRYAEYAeA=",
+      "+PhgAQABCAFgAQABAgEDCQUBUAECCQMBBAEFAVABCwUaBRFAAQIBAyILDAFAAQIDEhMEAQIBMAkDAgsEAgsCDAkoAQMRKwwCAQUBKAkDAQQrBBFAAQMBLAECAwFICQIZAhFgARgB4A==",
+      "+PhwAQgBeAkDCQMBUAEACQMBBAEFAVABAwEFGgUBAgFAAQIBAyILBAFIAQIDEhMEAQIBOAEDAgsEAgsCDAkwAQIJKwwCAQUBMBEEKwQROAELASwBAgMBQBECGQIRYAEYAeA=",
+      "+PhwAXgBCAkDCWABAwkDAQQNAVABAwEFGgUBAgFAAQIBAyILCUgBAgMSEwQBBAE4AQMCAwQKCwIMCTABAgkrDAIBBQEwEQQrBBE4AQsBLAECAwFAEQQZAhFgARgB4A=="
+    ]
+  }
+};
+// End marineMini
+// Only expand the requested cell while the PNG is unavailable. Each run stores
+// its length minus one in the top five bits and its palette index in the rest.
+function marineMiniSprite(kind, frame) {
+  const {palette, frames} = marineMini[kind];
+  const [,w,h,ax,ay] = marineRows[kind];
+  const cv = mkCanvas(w,h), g = cv.getContext('2d');
+  cv.fine = 2;
+  let offset = 0;
+  for (const ch of atob(frames[frame])) {
+    const run = ch.charCodeAt(0), ink = run & 7, length = 1 + (run >> 3);
+    if (ink) {
+      g.fillStyle = palette[ink];
+      g.fillRect(offset % w, Math.floor(offset/w), length, 1);
+    }
+    offset += length;
+  }
+  return {cv, ax:ax/2, ay:ay/2};
+}
 const saL = (A, f) => { const q = Math.max(0, Math.min(A.length - 1, f)), i = Math.floor(q), t = q - i; return i + 1 < A.length && typeof A[i] === 'number' ? A[i] + (A[i + 1] - A[i]) * t : A[i]; };
 function seaSprite(kind, anim, f) {
   const A = SEA_ART[kind];
   if (!A) return null;
   const n = A.anims[anim] || 1;
-  if (SEA_12.has(kind) && n > 1) {
+  const mini = marineMini[kind] && typeof atob === 'function';
+  if (mini) f = marineIndex(anim, f, n, SEA_PHASES);
+  else if (kind === 'jellyBeach') {
+    const i = marineIndex(anim, f, n, SEA_PHASES);
+    f = SEA_ONCE.has(anim) ? i * (n - 1) / (SEA_PHASES - 1) : i * n / SEA_PHASES;
+  } else if (SEA_12.has(kind) && n > 1) {
     const once = SEA_ONCE.has(anim), q = once ? Math.max(0, Math.min(11, Math.floor(f * 12 / n))) : ((Math.floor(f * 12 / n) % 12) + 12) % 12;
     f = once ? q * (n - 1) / 11 : q * n / 12;
   } else f = ((Math.floor(f) % n) + n) % n;
   const key = kind + ':' + anim + ':' + f;
   let s = SA_CACHE.get(key);
   if (s) return s;
-  const q = typeof PX_FINE !== 'undefined' ? PX_FINE : 1;   // без pixel.js (тесты) — как раньше
-  if (q > 1 && A.px && typeof fzPxKit === 'function') {   // ручной пиксель-арт на сетке ×3 (pxbeasts.js): свой размер и опора
-    const K = fzPxKit(A.pw * 3, A.ph * 3, A.pax * 3, A.pay * 3);
-    A.px(pbScaled(K, 3), anim, f, n);
-    const pcv = K.done(); pcv.fine = 3;
+  if (mini) {
+    s = marineMiniSprite(kind, f);
+    SA_CACHE.set(key, s);
+    return s;
+  }
+  const q = kind === 'jellyBeach' ? 2 : typeof PX_FINE !== 'undefined' ? PX_FINE : 1;
+  if (A.px && typeof fzPxKit === 'function') {
+    // Keep the boss geometry and world pivot while the atlas decodes, even at 1×.
+    const K = fzPxKit(A.pw * q, A.ph * q, A.pax * q, A.pay * q);
+    A.px(pbScaled(K, q), anim, f, n);
+    const pcv = K.done(); pcv.fine = q;
     s = { cv: pcv, ax: A.pax, ay: A.pay };
     SA_CACHE.set(key, s);
     return s;
@@ -419,40 +635,79 @@ function seaSprite(kind, anim, f) {
 }
 const seaFrames = (kind, anim) => (SEA_ART[kind] && SEA_ART[kind].anims[anim]) || 1;
 
-const jellyBeachAtlasUrl = typeof URL === "function" && typeof document === "object" && document.currentScript?.src
-  ? new URL("../../assets/fantasy-waterlife/jelly-beach.png", document.currentScript.src).href : null;
-let jellyBeachAtlas = null, jellyBeachReady = false;
-
-// Beach art is a pre-baked slice of the existing authored waterlife model.
-function seaBlitBeachedJelly(c, phase, px, py) {
-  if (!jellyBeachAtlas && jellyBeachAtlasUrl && typeof Image === "function") {
-    jellyBeachAtlas = new Image();
-    jellyBeachAtlas.src = jellyBeachAtlasUrl;
-    jellyBeachAtlas.decode().then(() => {
-      jellyBeachReady = jellyBeachAtlas.naturalWidth === 576 && jellyBeachAtlas.naturalHeight === 64;
-    }).catch(() => {});
+const marineBase = typeof URL === 'function' && typeof document === 'object' && document.currentScript?.src
+  ? new URL('../../assets/fantasy-waterlife/', document.currentScript.src) : null;
+const marineBankCount = (kind, n) => kind === 'shell' || kind === 'pearl' ? n : SEA_PHASES;
+function marineIndex(anim, f, n, count) {
+  const raw = Math.floor(f * count / n);
+  return SEA_ONCE.has(anim) ? Math.max(0, Math.min(count-1, raw)) : ((raw % count) + count) % count;
+}
+function marineLoad(bank, name) {
+  const image = bank.image = new Image();
+  const fail = reason => { bank.ready = false; bank.error = name + ': ' + reason; };
+  const ready = () => {
+    if (image.naturalWidth === bank.w && image.naturalHeight === bank.h) bank.ready = true;
+    else fail('size ' + image.naturalWidth + '×' + image.naturalHeight);
+  };
+  if (typeof image.decode !== 'function') {
+    image.onload = ready;
+    image.onerror = () => fail('load');
   }
-  if (!jellyBeachReady) return false;
-  const f = ((Math.floor(phase) % 12) + 12) % 12;
+  image.src = new URL(name + '.png', marineBase).href;
+  if (typeof image.decode === 'function') image.decode().then(ready, () => fail('decode'));
+}
+
+// Pre-rendered at two art pixels per world pixel. Only request a bank on its first sighting.
+// Each tuple is [row origin, width, height, pivot x, pivot y] in source pixels.
+const marineRows = {
+  jellyBeach:[0,48,64,24,46],
+  jelly:[0,26,34,14,24], crab:[204,38,48,18,28], turtle:[684,34,22,14,18],
+  octo:[816,48,36,24,26], salmon:[1104,30,36,16,28], dolphin:[1248,66,54,32,42],
+  whale:[1464,92,44,54,30], hatch:[1640,18,12,8,8], sprat:[1664,18,12,10,8],
+  star:[1688,20,20,10,14], urchin:[1728,22,16,12,14], shell:[1760,16,14,8,12],
+  pearl:[1774,12,12,6,10], tent:[0,144,196,32,174], kraeye:[1568,128,66,64,54],
+  serpent:[0,240,118,118,102]
+};
+const marineBanks = {
+  'jelly-beach':{w:480,h:384},
+  coast:{w:920,h:1786}, kraken:{w:1440,h:1700}, serpent:{w:2400,h:708}
+};
+for (const k of Object.keys(marineRows)) marineRows[k].push(Object.keys(SEA_ART[k].anims));
+function seaBlitBank(c, kind, anim, f, px, py, face, alpha) {
+  const row=marineRows[kind];
+  if (!row || !marineBase || typeof Image !== 'function') return false;
+  const name=kind==='jellyBeach'?'jelly-beach':kind==='serpent'?'serpent':kind==='tent'||kind==='kraeye'?'kraken':'coast';
+  const bank=marineBanks[name];
+  if (!bank.image) marineLoad(bank,name);
+  if (!bank.ready) return false;
+  const [origin,w,h,ax,ay,actions]=row, action=actions.indexOf(anim);
+  if (action<0) return false;
+  const n=SEA_ART[kind].anims[anim], count=marineBankCount(kind,n);
+  const i=marineIndex(anim,f,n,count);
+  const top=origin+(action*Math.ceil(count/10)+Math.floor(i/10))*h;
   c.save();
-  c.imageSmoothingEnabled = false;
-  c.globalAlpha *= 0.85;
-  c.drawImage(jellyBeachAtlas, f * 48, 0, 48, 64, Math.round(px) - 12, Math.round(py) - 23, 24, 32);
+  c.imageSmoothingEnabled=false;
+  c.globalAlpha*=alpha;
+  c.translate(Math.round(px),Math.round(py));
+  if (face<0) c.scale(-1,1);
+  c.drawImage(bank.image,(i%10)*w,top,w,h,-ax/2,-ay/2,w/2,h/2);
   c.restore();
   return true;
 }
 
 // Нарисовать кадр в точке мира (px): face — 1 вправо / −1 влево
 function seaBlit(c, kind, anim, f, px, py, face = 1, alpha = 1) {
+  if (seaBlitBank(c,kind,anim,f,px,py,face,alpha)) return;
   const s = seaSprite(kind, anim, f);
   if (!s) return;
-  const ga = c.globalAlpha;
-  if (alpha !== 1) c.globalAlpha = ga * alpha;
+  c.save();
+  c.globalAlpha *= alpha;
   c.imageSmoothingEnabled = false;
-  if (face < 0) { c.save(); c.translate(Math.round(px), Math.round(py)); c.scale(-1, 1); blitFine(c, s.cv, -s.ax, -s.ay); c.restore(); }
-  else blitFine(c, s.cv, Math.round(px) - s.ax, Math.round(py) - s.ay);
-  c.imageSmoothingEnabled = R.smooth;
-  c.globalAlpha = ga;
+  c.translate(Math.round(px), Math.round(py));
+  if (face < 0) c.scale(-1,1);
+  if (kind === 'jellyBeach' || (marineMini[kind] && s.cv.fine === 2)) c.drawImage(s.cv, -s.ax, -s.ay, s.cv.width/2, s.cv.height/2);
+  else blitFine(c, s.cv, -s.ax, -s.ay);
+  c.restore();
 }
 
 // Лист всех кадров (для проверки художником: ?seasheet=1 в консоли — seaSheet())

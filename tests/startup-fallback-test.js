@@ -212,7 +212,7 @@ test('install includes all local entry scripts and activates only after the shel
       assert.ok(fs.statSync(path.join(__dirname,'..',trollIdle)).size>0);
       for (const key of rows) assert.ok(extras.has('assets/fantasy/grave-undead/'+key+'.png'),key);
       assert.ok(![...extras].some(url=>url.includes('../')));
-      for (const name of ['jelly-beach']) {
+      for (const name of ['jelly-beach','coast','kraken','serpent']) {
         const url='assets/fantasy-waterlife/'+name+'.png';
         assert.ok(extras.has(url),url);
         assert.ok(fs.statSync(path.join(__dirname,'..',url)).size>0,url);

@@ -39,6 +39,7 @@ const WadingBirdArt = (() => {
     if (!base || typeof Image !== 'function' || typeof URL !== 'function') return null;
     if (!textures.has(key)) {
       const image = new Image();
+      if (key.endsWith('-fly')) image.fetchPriority = 'low';
       textures.set(key, null);
       image.src = new URL('../../assets/fantasy-birds/' + key + '.png', base).href;
       image.decode().then(() => {
@@ -78,6 +79,10 @@ const WadingBirdArt = (() => {
     c.restore();
     return true;
   }
+
+  // Start loading flight sheets before either bird enters the field of view.
+  texture('stork-fly');
+  texture('heron-fly');
 
   const flightFrame = time => Math.floor(time * flightCount / .8) % flightCount;
   return {draw,flightFrame};

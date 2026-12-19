@@ -1,7 +1,7 @@
 'use strict';
 // Офлайн-кэш OldGold. Сеть в приоритете (чтобы не залипали старые js после обновления), при обрыве — кэш.
 // Предзагрузка: index.html + все его скрипты/стили + шрифты + иконки. Кооп (/coop, /e, ws) и чужие домены не кэшируются.
-const CACHE = 'oldgold-0.12.35';
+const CACHE = 'oldgold-0.12.36';
 const EXTRA = ['assets/ui/parchment-toast.png', 'assets/fantasy/spore-native-frames-v1.png', 'assets/fantasy/serf-duck-ink-v1.bin.gz', 'assets/fantasy-waterlife/jelly-beach.png', 'assets/fantasy-smallfauna/rain-frog.png', 'favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kurale-Regular.ttf', 'fonts/RuslanDisplay-Regular.ttf',
   'fonts/PTSerif-Regular.ttf', 'fonts/PTSerif-Bold.ttf', 'assets/fantasy/ui-rough-wood-v3.png',
   ...['house','well','tradepost','infirmary','pier','fisherhut','library','herohall','watchtower','armory',
@@ -46,6 +46,7 @@ const EXTRA = ['assets/ui/parchment-toast.png', 'assets/fantasy/spore-native-fra
   'assets/fantasy/forest-neutrals-v4/pixie-idle-v1.bin.gz',
   'assets/fantasy/haunt-layers-v1.bin.gz',
   'assets/fantasy/grave-undead/first-poses.png',
+  ...['coast','kraken','serpent'].map(name=>'assets/fantasy-waterlife/'+name+'.png'),
   ...['normal','focus','off'].flatMap(state => ['left','right'].map(side =>
     'assets/fantasy/pim-button-' + state + '-' + side + '.png')),
   'assets/fantasy/golem-first-idle.png', 'assets/fantasy/dwarf-mask-bank-v1.bin.gz', 'js/fantasy-pixel-read-worker.js',

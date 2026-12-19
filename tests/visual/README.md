@@ -20,7 +20,7 @@ node tests/visual-test.js --only sprite               # только кадры,
 
 Код выхода: 0 — всё совпало, 1 — есть отличия, 2 — тест не запустился.
 
-## Скелеты и Жнецы
+## Скелеты, Жнецы и море
 
 Проверка из корня игры. Используются установленный Chrome и `playwright-core` из `tools/browsers/node_modules`.
 Для общего экземпляра браузерных инструментов укажите полный путь к каталогу `playwright-core` в `OG_PLAYWRIGHT`.
@@ -30,6 +30,8 @@ node tests/visual-test.js --only sprite               # только кадры,
 node tools/bake-grave-motion.cjs --check
 node tools/bake-grave-first-poses.cjs --check
 node tests/grave-first-poses-test.js
+node tools/bake-waterlife.cjs --check
+node tests/marine-bank-test.js
 node tests/run.js --quick --only startup-recovery,skelart,ghosts,spire-resume
 ```
 
@@ -45,6 +47,8 @@ node tests/run.js --quick --only startup-recovery,skelart,ghosts,spire-resume
 появления лезвия кисти не перескакивают на другую рукоять до конца взмаха.
 В сцене захвата проверьте голову жертвы и положение пальцев до контакта и при переносе.
 
+В море сравните появление медузы на берегу, укол и гибель. Для малька, детёныша черепахи,
+звезды и ежа сравните тот же кадр с доступным и заблокированным `coast.png`.
 Проверку поз дополните повторным входом по старому ярлыку без сети и проверкой
 продолжения тестовой партии. Проверка файлов сама по себе не подтверждает вид в игре.
 

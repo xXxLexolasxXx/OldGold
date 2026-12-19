@@ -1415,9 +1415,21 @@ function pbKraEye(Q, a, f) {
 function pbTent(Q, a, f, n) {
   const C = PBS.KR, PALE = [[150, 90, 120], [196, 134, 160], [230, 180, 200], [246, 214, 226]];
   let H = 64, bend = 0;
-  if (a === 'idle') bend = Math.sin(f / n * Math.PI * 2) * 5;
-  if (a === 'rise') H = 10 + f * 10;
-  if (a === 'atk') { if (f < 3) { H = 64 + f * 6; bend = -f * 3.4; } else if (f < 6) { H = 82 - (f - 3) * 24; bend = 7 + (f - 3) * 5; } else { H = 10 + (f - 6) * 16; bend = 10 - (f - 6) * 3; } }
+  if (a === 'idle') {
+    bend = Math.sin(f / n * Math.PI * 2) * 5;
+    H += 3 * (Math.cos(f / n * Math.PI * 2) - 1);
+  }
+  if (a === 'rise') H = 10 + f * 54 / (n - 1);
+  if (a === 'atk') {
+    // Wind back, hit on the existing slam beat, return to the idle root.
+    // Continuous bend avoids snapping across the base at f=3 and f=6.
+    const sample = values => {
+      const i = Math.max(0, Math.min(7, Math.floor(f)));
+      return values[i] + (values[i + 1] - values[i]) * Math.min(1, f - i);
+    };
+    H = sample([64, 71, 79, 82, 49, 10, 23, 50, 63]);
+    bend = sample([0, -4, -8, -6, 9, 21, 17, 7, 0]);
+  }
   if (a === 'die') { H = Math.max(0, 64 - f * 7); bend = Math.sin(f * 1.7) * 6; }
   const N = 22, pts = [];
   for (let i = 0; i <= N; i++) { const t = i / N, curl = t > 0.72 ? (t - 0.72) * (t - 0.72) * 120 : 0; pts.push([Math.sin(t * 2.2) * bend * t + bend * t * t * 0.8 + curl, -t * H + (t > 0.72 ? (t - 0.72) * (t - 0.72) * 50 : 0), 8.4 * (1 - t) + 1]); }
@@ -1507,7 +1519,7 @@ function pbSerpent(Q, a, f, n) {
 }
 if (typeof SEA_ART !== 'undefined') {
   Object.assign(SEA_ART.kraeye, { px: pbKraEye, pw: 68, ph: 40, pax: 34, pay: 34 });
-  Object.assign(SEA_ART.tent, { px: pbTent, pw: 64, ph: 100, pax: 24, pay: 92 });
+  Object.assign(SEA_ART.tent, { px: pbTent, pw: 92, ph: 108, pax: 24, pay: 92 });
   Object.assign(SEA_ART.serpent, { px: pbSerpent, pw: 124, ph: 72, pax: 60, pay: 50 });
 }
 
