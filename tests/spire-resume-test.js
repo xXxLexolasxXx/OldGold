@@ -116,6 +116,42 @@ run(`load(home);const mage=person('mage','Night');fallenDwarfDeath(mage);load(sa
 const nightStats=read('stats()');
 run('load(save());load(save());fallenNightTick()');
 check('[night().length,night()[0].profession,night()[0].slain,ghHoly(night()[0],Game.hero),stats()]',[1,'mage',true,0,nightStats]);
+
+// Сохранение зелёного огня до и после прекращения слежения за героем.
+run(`const fireAtHero = fraction => {
+    load(start); hp(fraction); B().cdF=0; B().atkT=9; rdBoss(B(),.05);
+    foeShotsTick(.1);
+  };
+  const fire = () => Game.foeShots[0];
+  const flight = () => Game.foeShots.map(s=>[s.x,s.y,s.gx,s.gy,s.t,s.dur,s.ph,s.tg===Game.hero.id]);
+  fireAtHero(.5);
+  const early=save(), fireHp=Game.hero.hero.hp;
+  const shiftedShot=save();
+  shiftedShot.units.unshift({type:'unknown',x:10,y:12});
+  for(const n of [...shiftedShot.fo.fight,...shiftedShot.fo.shots]) if(n.target!==undefined)n.target++;`);
+const flying=read('flight()');
+run('load(shiftedShot);load(save())');
+check('flight()',flying);
+check('[B().fz,B().cdF,fire().ph,fire().tg===Game.hero.id]',[2,3.2,2,true]);
+run('Game.hero.x+=2;foeShotsTick(.1)');
+check('fire().gx===Game.hero.x',true);
+run('foeShotsTick(.2);const late=save(),locked=fire().gx;load(late);Game.hero.x+=2;foeShotsTick(.05)');
+check('[fire().gx===locked,fire().gx!==Game.hero.x,Game.hero.hero.hp===fireHp]',[true,true,true]);
+run('Game.hero.x=locked;foeShotsTick(.06);const hitHp=Game.hero.hero.hp;load(save());foeShotsTick(1)');
+check('[hitHp<fireHp,Game.hero.hero.hp===hitHp,Game.foeShots.length,save().fo.shots===undefined]',[true,true,0,true]);
+run(`shiftedShot.fo.shots[0].target=0;load(shiftedShot);Game.hero.x+=2;foeShotsTick(.1);`);
+check('[fire().tg,fire().gx===early.fo.shots[0].gx]',[0,true]);
+run(`fireAtHero(.22);
+  Game.foeShots.push({...fire(),vis:true,fix:true});
+  const thirdFire=save();load(thirdFire);`);
+check('[Game.foeShots.length,fire().ph,B().cdF]',[1,3,2]);
+run(`const invalidShot=save();
+  invalidShot.fo.shots=[null,{...fire(),vis:true},{...fire(),t:fire().dur},{...fire(),ph:5},{...fire(),gx:null}];
+  load(invalidShot);`);
+check('Game.foeShots.length',0);
+run('delete thirdFire.fo.shots;load(thirdFire)');
+check('[B().fz,Game.foeShots.length]',[3,0]);
+console.log('OK: fire tracking, locked target, one impact, missing targets and legacy shots');
 assert.deepEqual(errors,[]);
 console.log('OK: distinct losses, party/deal HP, shield, partial and defeated wave, targets, legacy and village night');
 console.log(JSON.stringify({initial,partial,after,oldCount,oldStats,nightStats,fightBytes:Buffer.byteLength(run('JSON.stringify(partial.fo.fight)'))}));

@@ -22,17 +22,72 @@
   const pose = mkCanvas(width, height), context = pose.getContext('2d');
   const pixels = context.createImageData(width, height);
   pixels.data.set(Uint8ClampedArray.from(atob(rgba), ch => ch.charCodeAt(0)));
+  // The pick and the smelter hammer have a baked-in white gap. Remove
+  // that bit of background before moving the tool away from the face.
+  if(key==='gstonemason'||key==='gsmelter'){
+   const low=key==='gstonemason'?17:24, high=key==='gstonemason'?25:28;
+   for(let j=low;j<=high;j++)for(let i=27;i<31;i++){
+    const p=(j*width+i)*4;
+    if(pixels.data[p]>120&&Math.abs(pixels.data[p]-pixels.data[p+2])<=12)pixels.data.fill(0,p,p+4);
+   }
+  }
   context.putImageData(pixels, 0, 0);
   const art = {pose, pivot};
   approvedPoses.set(key, art);
   return art;
  }
 
- function paintApproved(c, art, an, f) {
+ // Texture coordinates of the grip, the elbow and the top of the free sleeve.
+ // The palm moves with the wood. The handle never rotates inside the fist.
+ const grips = {
+  gbuilder: [29,33,25,37,8,35,46],
+  gstonemason: [29,33,25,37,8,35,46],
+  gsmelter: [29,33,25,37,8,34,46],
+  gfarmer: [26,38,23,37,8,35,46],
+  gwoodcutter: [26,37,23,36,8,35,46],
+ };
+ function separate(art,key) {
+  const {pose}=art, w=pose.width,h=pose.height, [x,y,ex,ey,l,sy,hem]=grips[key];
+  const base=pose.getContext('2d').getImageData(0,0,w,h);
+  function layer(mask){
+   const cv=mkCanvas(w,h), ctx=cv.getContext('2d'), pixels=ctx.createImageData(w,h);
+   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const p=(j*w+i)*4;
+    if(base.data[p+3]&&mask(i,j)){
+     pixels.data.set(base.data.subarray(p,p+4),p);
+     base.data.fill(0,p,p+4);
+    }
+   }
+   ctx.putImageData(pixels,0,0);return cv;
+  }
+  const arm=layer((i,j)=>{
+   if(key==='gwoodcutter')return false;
+   if(key==='gfarmer')return (i>=26&&j>=35&&j<=49)||(i>=23&&j>=33&&j<=41);
+   if(key==='gstonemason'&&j<30){
+    if(j<13)return false;
+    if(j<21)return i>=Math.max(27,j+11);
+    return i>=(j<23?30:j<26?29:28);
+   }
+   if(j<28)return i>=30&&j>=16;
+   if(j<=34)return i>=27;
+   return i>=26&&i+j>=60&&j<=ey+1;
+  });
+  const robe=layer((i,j)=>j>=hem);
+  const hand=layer((i,j)=>j>=sy&&j<45&&i>=l+(j>38?1:0)&&i<=l+(j<39?5:7));
+  // Continue the shaded cloth under the forearm, sampling this costume only.
+  for(let j=sy;j<45;j++)for(let i=l;i<=l+7;i++){
+   const p=(j*w+i)*4, q=(j*w+(i<l+3?l-1:l+8))*4;
+   if(!base.data[p+3]&&base.data[q+3])base.data.set(base.data.subarray(q,q+4),p);
+  }
+  const torso=mkCanvas(w,h);torso.getContext('2d').putImageData(base,0,0);
+  return {x,y,ex,ey,l,sy,hem,arm,hand,robe,torso};
+ }
+ function paintApproved(c, art, an, f, key) {
   const phase = f / frames * Math.PI * 2, progress = f / (frames - 1);
   const swing = an === 'atk' ? ecA([0,-.4,-1,-1,.6,1,.8,.3,0], f, frames) : 0;
   const recoil = an === 'hurt' ? ecA([1,.9,.65,.4,.15,0],f,frames) : 0;
   const hover = an === 'hov' ? Math.sin(phase) * 1.25 : 0;
+  const {pose,pivot}=art;
   c.save();
   if (an === 'in') {
    c.beginPath(); c.rect(-EC_OX,-EC_OY,EC_W,EC_OY+1); c.clip();
@@ -41,7 +96,28 @@
   c.translate(Math.round((swing*2.5-recoil*1.5)*2)/2,
    -2.5 + Math.round((hover - recoil - (an === 'out' ? progress*3 : 0))*2)/2);
   c.rotate(swing*.09-recoil*.055);
-  c.drawImage(art.pose,-art.pivot/2,-art.pose.height/2,art.pose.width/2,art.pose.height/2);
+  // The resting pose uses the unsplit source on first draw and every loop.
+  if(an==='hov'&&f===0){
+   c.drawImage(pose,-pivot/2,-pose.height/2,pose.width/2,pose.height/2);
+   c.restore();return;
+  }
+  const {x,y,ex,ey,l,sy,hem,arm,hand,robe,torso}=art.parts||(art.parts=separate(art,key));
+  c.scale(.5,.5);c.translate(-pivot,-pose.height);
+  // The smoke stream curls out of the hem in successive overlapping tufts.
+  for(let j=hem;j<pose.height;j++){
+   const k=(j-hem)/(pose.height-hem), lag=k*2.6;
+   const d=k*(3.7*Math.sin(phase-lag)+3.7*Math.sin(lag)+swing*2);
+   c.drawImage(robe,0,j,pose.width,1,Math.round(d),j,pose.width,1);
+  }
+  c.drawImage(torso,0,0);
+  function pivotDraw(layer,px,py,a){
+   c.save();c.translate(px,py);c.rotate(a);c.drawImage(layer,-px,-py);c.restore();
+  }
+  // Wrist and tool share a pivot, elbow rotation precedes the grip turn.
+  const wind=swing<0?swing*.22:swing;
+  c.save();c.translate(ex,ey);c.rotate(.17*wind+.08*Math.sin(phase)-.075*recoil);c.translate(-ex,-ey);
+  pivotDraw(arm,x,y,(key==='gfarmer'?-.49:.48)*wind+.055*Math.sin(phase));c.restore();
+  pivotDraw(hand,l+2,sy,.24*Math.sin(phase)-(key==='gwoodcutter' ? .78 : .32)*swing+.12*recoil);
   c.restore();
  }
 
@@ -92,7 +168,7 @@
   const art = approvedPose(artKey);
   const key=[art?'pim:'+artKey:V.wisp?'wisp':'unavailable',an,f].join('|');if(cache.has(key))return cache.get(key);
   const cv=mkCanvas(EC_W*2,EC_H*2),c=cv.getContext('2d');c.scale(2,2);c.lineJoin='round';c.lineCap='round';c.imageSmoothingEnabled=false;c.translate(EC_OX,EC_OY);
-  if(art){paintApproved(c,art,an,f);cv.approvedEcho=artKey;}else if(V.wisp)paintWisp(c,an,f);
+  if(art){paintApproved(c,art,an,f,artKey);cv.approvedEcho=artKey;}else if(V.wisp)paintWisp(c,an,f);
   if(an==='out'&&art)dissolveApproved(c,f);
   else if(an==='out'&&V.wisp){
    const image=c.getImageData(0,0,cv.width,cv.height),p=f/(frames-1);

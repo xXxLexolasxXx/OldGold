@@ -540,9 +540,9 @@ function drawGhosts(c) {
       }
     } else if (g.kind === 'banshee' && typeof fzBansheeSprite === 'function') {
       const k = atk ? g.atkT / GHOST_ATK_DUR : 0;
-      // 12 кадров (КАДРЫ.md): гибель — FZ_N, руки при ударе поднимаются 6 ступенями и опускаются в конце удара
+      // 20 кадров: гибель — FZ_N, руки при ударе поднимаются 6 ступенями и опускаются в конце удара
       const up = k < 0.2 ? Math.ceil(k / 0.2 * 6) / 6 : k > 0.85 ? Math.max(1 / 6, Math.ceil((1 - k) / 0.15 * 6) / 6) : 2;
-      const lv = atk ? Math.min(2, up) : g.mode === 'boo' ? 2 : 0, bp = Math.floor(t * 4.4 + g.ph) % 12;
+      const lv = atk ? Math.min(2, up) : g.mode === 'boo' ? 2 : 0, bp = fzPhase(t * 4.4 + g.ph, 1);
       // новые кадры (и гибели) — по бюджету тяжёлых сборок, пока прошлый кадр этой банши (fzLive, fairy2.js)
       const cv = fzLive(g, () => g.slain && typeof FZ_DIE !== 'undefined' ? FZ_DIE.ban(Math.min(FZ_N - 1, Math.floor((1 - g.alpha / (g.da || 1)) * FZ_N)))
         : fzBansheeSprite(lv, bp));

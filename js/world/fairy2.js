@@ -965,7 +965,7 @@ function fzNoonPx(lv, p) {
 }
 function fzNoonSprite(lv, p) { return fzPxSprite('noon' + lv + p, 60, 88, 30, 80, () => fzNoonPx(lv, p)); }
 // Кадр Полудницы по времени кружения над жертвой: замах — удар серпом — опускание — покой
-const fzNoonLv = t => { const s = t % 2.2; if (s >= 1.05) return 0; const u = (Math.floor(s / 1.05 * FZ_N) + 0.5) / FZ_N * 1.05;   // 12 кадров удара
+const fzNoonLv = t => { const s = t % 2.2; if (s >= 1.05) return 0; const u = (Math.floor(s / 1.05 * FZ_N) + 0.5) / FZ_N * 1.05;   // 20 кадров удара
   return fzQ(u < 0.45 ? u / 0.45 : u < 0.6 ? 1 + (u - 0.45) / 0.15 : u < 0.8 ? 2 : 2 * (1 - (u - 0.8) / 0.25)); };
 // Огонёк рисуется мягкой кистью
 function fzWispDraw(c, w) {
@@ -1905,12 +1905,15 @@ let FZ_NOOUT = false;
 const fzH = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 const fzCl = v => v < 0 ? 0 : v > 1 ? 1 : v;
 const fzRamp = (rs, c, a) => { const l = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) / 255, r = rs[Math.min(rs.length - 1, Math.floor(l * rs.length * 1.15))]; return a === undefined ? r : [...r, a]; };
+// Поля нужны только распаду. Размеры источника и его точка опоры прежние.
+const FZ_DIE_PAD = { noon: [8, 16], les: [18, 8], vod: [16, 4], rus: [4, 8] };
 function fzPxDie(make, W, H, OX, OY, t, sp) {
   FZ_NOOUT = true;
   let src;
   try { src = make(); } finally { FZ_NOOUT = false; }
-  const sd = src.getContext('2d').getImageData(0, 0, W, H).data, ss = src.fzSol, K = fzPxKit(W, H, OX, OY);
-  for (let y = -OY; y < H - OY; y++) for (let x = -OX; x < W - OX; x++) {
+  const [mx, my] = (sp.pad || [0, 0]).map(v => v * FZ_SS);
+  const sd = src.getContext('2d').getImageData(0, 0, W, H).data, ss = src.fzSol, K = fzPxKit(W + 2 * mx, H + 2 * my, OX + mx, OY + my);
+  for (let y = -OY - my; y < H - OY + my; y++) for (let x = -OX - mx; x < W - OX + mx; x++) {
     const m = sp.map(x, y);
     if (!m) continue;
     const ix = Math.round(m[0]) + OX, iy = Math.round(m[1]) + OY;
@@ -1927,9 +1930,10 @@ function fzPxDie(make, W, H, OX, OY, t, sp) {
   K.outline(sp.edge);
   return K.done();
 }
-// Кадры (КАДРЫ.md, стандарт 12): парение/покой, шаг, гибель — по 12; замах — плавный ход lv 0…2, сэмплированный
-// на 12 ступеней (fzLv); рисовалки читают фазу и lv как числа, поэтому промежуточные кадры дорисовывать не надо.
-const FZ_N = 12;
+// Сохранены игровые длительности и периоды исходных поз 4, 6 и 12.
+// Двадцать равномерных отсчётов берём из исходного времени без накопления фазы в актёре.
+const FZ_N = 20;
+const fzPhase = (time, rate) => Math.floor(time * rate * FZ_N / 12) % FZ_N * 12 / FZ_N;
 const fzQ = (v, n = 4) => Math.round(v * n) / n;                                  // ступени lv: 0, ¼ … 2 — общий кэш спрайтов
 // замах по ходу 0…1 одного удара: вверх до up, держит, опускается после down
 const fzLv = (u, up = 0.35, down = 0.7, top = 2) => fzQ(u < up ? top * Math.sin(u / up * Math.PI / 2) : u < down ? top : top * Math.cos((u - down) / (1 - down) * Math.PI / 2));
@@ -1942,6 +1946,7 @@ function fzNoonDiePx(t) {
   const K2 = [124, 64, 24], K3 = [178, 110, 38], K4 = [216, 162, 60], K5 = [238, 206, 122], K6 = [250, 234, 186], DU = [K2, K3, K4, K5, K6];
   const tw = t * t, lift = tw * 14;
   return fzPxDie(() => fzNoonPx(0, 0), 180, 264, 90, 240, t, {
+    pad: FZ_DIE_PAD.noon,
     map: (x, y) => [x - Math.sin(y * 0.06 + t * 7) * tw * 12 * (0.4 - y / 200), y + lift],
     s: (x, y) => Math.hypot(x, y + 167) > 34 && y < -110 ? 0.42 : fzCl(-y / 225),
     mat: (c, x, y, v) => fzRamp(v > 0 ? [K2, K3, K4] : DU, c),
@@ -1977,15 +1982,15 @@ function fzNoonDiePx(t) {
 // Баньши: гибель — кадр покоя рассыпается по зёрнам (Байер + шум, снизу раньше), остаток оседает вниз и гаснет
 function fzBansheeDiePx(t) {
   const src = fzBansheeArt(0, 3, 3), W = src.width, H = src.height, o = document.createElement('canvas');
-  o.width = W; o.height = H;
-  const oc = o.getContext('2d'), sd = src.getContext('2d').getImageData(0, 0, W, H).data, img = oc.createImageData(W, H), d = img.data, dy = Math.round(t * 0.1 * H);
+  o.width = W; o.height = H + 10 * FZ_SS;
+  const oc = o.getContext('2d'), sd = src.getContext('2d').getImageData(0, 0, W, H).data, img = oc.createImageData(W, o.height), d = img.data, dy = Math.round(t * 0.1 * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = (y * W + x) * 4;
     if (sd[i + 3] < 10) continue;
     const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453, thr = (FZ_B4[y & 3][x & 3] / 16) * 0.55 + (h - Math.floor(h)) * 0.45;
     if (t >= 1 || thr < t * 1.05 + (y / H - 0.45) * 0.9 * Math.min(1, t * 2.2)) continue;
     const ny = y + dy;
-    if (ny >= H) continue;
+    if (ny >= o.height) continue;
     const j = (ny * W + x) * 4, f = 1 - 0.55 * t;
     d[j] = sd[i] * f; d[j + 1] = sd[i + 1] * f; d[j + 2] = sd[i + 2] * f; d[j + 3] = 255;
   }
@@ -2023,6 +2028,7 @@ function fzLeshyDiePx(t) {
   const rot = (x, y) => [PX + (x - PX) * ca - y * sa, (x - PX) * sa + y * ca];
   const pw = 8 + t * 30, phh = t * t * 14 + t * 4, top = x => -phh * Math.max(0, 1 - (x / pw) ** 2) - fzH(Math.floor(x / 2) * 3.1) * 2 * t;
   return fzPxDie(() => fzLeshyPx(0, 0), 108, 150, 54, 144, t, {
+    pad: FZ_DIE_PAD.les,
     map: (x, y) => [PX + (x - PX) * ca + y * sa, -(x - PX) * sa + y * ca],
     s: sF,
     mat: c => fzRamp(TR, c),
@@ -2095,6 +2101,7 @@ function fzVodDiePx(t) {
   const WT = [[16, 50, 60], [34, 90, 100], [70, 140, 150], [130, 196, 204], [190, 236, 240]], V1 = [30, 72, 64], V2 = [52, 110, 96], Y1 = [236, 214, 70], Y2 = [255, 246, 170], DK = [24, 10, 14];
   const q = 1 - 0.88 * t, rx = 16 + t * 24, ry = 3 + t * 3;
   return fzPxDie(() => fzVodPx(0, 0), 90, 84, 45, 78, t, {
+    pad: FZ_DIE_PAD.vod,
     map: (x, y) => { const w = 1 + t * 1.3 * fzCl((y + 6 + 30 * q) / (30 * q)); return [x / w, (y + 6) / q - 6]; },
     s: (x, y) => fzCl(0.55 + (-y / 78) * 0.15),
     mat: c => fzRamp(WT, c, 0.85),
@@ -2128,6 +2135,7 @@ function fzRusDiePx(t) {
     return d > r ? null : d > r - 0.9 ? FO[1] : x < bx && y < by && d < r * 0.6 ? FO[3] : FO[2];
   });
   return fzPxDie(() => fzRusPx(0, 0), 66, 90, 33, 84, t, {
+    pad: FZ_DIE_PAD.rus,
     map: (x, y) => [x + Math.sin(y * 0.3 + t * 8) * t, y],
     s: (x, y) => fzCl(-y / 76 * 0.9 - (x > 6 ? 0.1 : 0)),
     mat: c => fzRamp(FO, c),
@@ -2148,14 +2156,18 @@ function fzRusDiePx(t) {
     },
   });
 }
+function fzDeathSprite(kind, f, w, h, ox, oy, paint) {
+  const [mx, my] = FZ_DIE_PAD[kind];
+  return fzPxSprite(kind + 'D' + f, w + 2 * mx, h + 2 * my, ox + mx, oy + my, () => paint((f + 1) / FZ_N));
+}
 const FZ_DIE = {
-  noon: f => fzPxSprite('noonD' + f, 60, 88, 30, 80, () => fzNoonDiePx((f + 1) / FZ_N)),
-  ban: f => fzPxSprite('banD' + f, 64, 84, 32, 30, () => fzBansheeDiePx((f + 1) / FZ_N)),
+  noon: f => fzDeathSprite('noon', f, 60, 88, 30, 80, fzNoonDiePx),
+  ban: f => fzPxSprite('banD' + f, 64, 94, 32, 30, () => fzBansheeDiePx(f / FZ_N)),
   wolf: f => fzPxSprite('wolfD' + f, 84, 54, 42, 46, () => fzWolfDiePx((f + 1) / FZ_N)),
-  les: f => fzPxSprite('lesD' + f, 36, 50, 18, 48, () => fzLeshyDiePx((f + 1) / FZ_N)),
+  les: f => fzDeathSprite('les', f, 36, 50, 18, 48, fzLeshyDiePx),
   kik: f => fzPxSprite('kikD' + f, 26, 32, 13, 30, () => fzKikDiePx((f + 1) / FZ_N)),
-  vod: f => fzPxSprite('vodD' + f, 30, 28, 15, 26, () => fzVodDiePx((f + 1) / FZ_N)),
-  rus: f => fzPxSprite('rusD' + f, 22, 30, 11, 28, () => fzRusDiePx((f + 1) / FZ_N)),
+  vod: f => fzDeathSprite('vod', f, 30, 28, 15, 26, fzVodDiePx),
+  rus: f => fzDeathSprite('rus', f, 22, 30, 11, 28, fzRusDiePx),
 };
 function fzDrawHi(c, cv, x, y, a, face, dy) {
   const [ox, oy, w, h] = cv.fzO;
@@ -2211,8 +2223,8 @@ function fairy2DrawList(list, c, x0, y0, x1, y1) {
       fzShadow(c, L.x, L.y, 14, 0.3 * L.alpha);
       if (L.dying) fzDrawHi(c, fzLive(L, () => FZ_DIE.les(fzDieF(L.alpha, L.da))), L.x, L.y + 0.1, 1, 1, 4);
       else {
-        const lv = L.state === 'angry' ? fzQ(1 - Math.cos((Math.floor(L.ph * 9) % FZ_N) / FZ_N * Math.PI * 2)) : 0;     // гнев: 12 кадров — замах → руки вскинуты → опускает
-        fzDrawHi(c, fzLive(L, () => fzLeshySprite(lv, (Math.floor(L.ph * 4) % FZ_N) / 2, L.mv ? (Math.floor(L.ph * 12) % FZ_N) / 2 : -1)), L.x, L.y + 0.1, L.alpha, 1, 4 + (!L.mv && Math.sin(L.ph * 2) > 0.7 ? 1 : 0));
+        const lv = L.state === 'angry' ? fzQ(1 - Math.cos(fzPhase(L.ph, 9) / 12 * Math.PI * 2)) : 0;     // гнев: 20 кадров — замах → руки вскинуты → опускает
+        fzDrawHi(c, fzLive(L, () => fzLeshySprite(lv, fzPhase(L.ph, 4) / 2, L.mv ? fzPhase(L.ph, 12) / 2 : -1)), L.x, L.y + 0.1, L.alpha, 1, 4 + (!L.mv && Math.sin(L.ph * 2) > 0.7 ? 1 : 0));
       }
       if (L.gift) fzDraw(c, S.bread, L.gift.x, L.gift.y, { a: 1, dy: 2 });
     }]);
@@ -2232,8 +2244,8 @@ function fairy2DrawList(list, c, x0, y0, x1, y1) {
         fzShadow(c, k.x, k.y, 8, 0.25 * a);
         if (k.dying) fzDrawHi(c, fzLive(k, () => FZ_DIE.kik(fzDieF(a, k.da))), k.x, k.y, 1, k.face, dy);
         else {
-          const lv = k.state === 'chase' ? fzQ(1 - Math.cos((Math.floor(k.ph * 15) % FZ_N) / FZ_N * Math.PI * 2)) : k.state === 'drag' ? 1 : 0;   // рывок с замахом (12 кадров); тащит — когти вперёд
-          fzDrawHi(c, fzLive(k, () => fzKikSprite(lv, (Math.floor(k.ph * 9) % FZ_N) / 3, walk ? (Math.floor(k.ph * 16) % FZ_N) / 2 : -1)), k.x, k.y, a, k.face, dy);
+          const lv = k.state === 'chase' ? fzQ(1 - Math.cos(fzPhase(k.ph, 15) / 12 * Math.PI * 2)) : k.state === 'drag' ? 1 : 0;   // рывок с замахом (20 кадров); тащит — когти вперёд
+          fzDrawHi(c, fzLive(k, () => fzKikSprite(lv, fzPhase(k.ph, 9) / 3, walk ? fzPhase(k.ph, 16) / 2 : -1)), k.x, k.y, a, k.face, dy);
         }
         if (k.state === 'rest') fzReeds(c, k.x, k.y, k.ph, a * 0.8);
       }
@@ -2246,28 +2258,37 @@ function fairy2DrawList(list, c, x0, y0, x1, y1) {
       fzRipple(c, v.x, v.y, v.ph, v.alpha, 14);
       const lv = v.state === 'grab' ? fzLv(Math.min(1, v.t / 1.8), 0.17, 0.8) : 0, vy = v.y + (lv ? 0.05 : 0.18 + Math.sin(v.ph * 2) * 0.03);   // замах → схватка → лапы опускаются
       if (v.dying) fzDrawHi(c, fzLive(v, () => FZ_DIE.vod(fzDieF(v.alpha, v.da))), v.x, vy, 1, v.face, 4);
-      else fzDrawHi(c, fzLive(v, () => fzVodSprite(lv, (Math.floor(v.ph * 6) % FZ_N) / 3)), v.x, vy, v.alpha, v.face, 4);
+      else fzDrawHi(c, fzLive(v, () => fzVodSprite(lv, fzPhase(v.ph, 6) / 3)), v.x, vy, v.alpha, v.face, 4);
     }]);
     list.push([r.y + 0.2, () => {
       c.fillStyle = '#7a7872'; c.beginPath(); c.ellipse(Math.round(r.x * TILE), Math.round(r.y * TILE + 3), 9, 3, 0, 0, 7); c.fill();       // камень
       if (r.dying) fzDrawHi(c, fzLive(r, () => FZ_DIE.rus(fzDieF(r.alpha, r.da))), r.x, r.y, 1, 1, 3);
-      else fzDrawHi(c, fzLive(r, () => fzRusSprite(r.state === 'sing' ? fzLv(Math.min(1, r.t / 6), 0.09, 0.91) : 0, (Math.floor(r.ph * 6) % FZ_N) / 3)), r.x, r.y, r.alpha, 1, 3);   // вдох → песня → выдох
+      else fzDrawHi(c, fzLive(r, () => fzRusSprite(r.state === 'sing' ? fzLv(Math.min(1, r.t / 6), 0.09, 0.91) : 0, fzPhase(r.ph, 6) / 3)), r.x, r.y, r.alpha, 1, 3);   // вдох → песня → выдох
     }]);
   }
   for (const w of F.wisps || []) if (vis(w.x, w.y) && w.alpha > 0) list.push([w.y + 0.5, () => fzWispDraw(c, w)]);
   const N = F.noon;
   if (N && vis(N.x, N.y) && N.alpha > 0) list.push([N.y + 0.2, () => N.dying
     ? fzDrawHi(c, fzLive(N, () => FZ_DIE.noon(fzDieF(N.alpha, N.da))), N.x, N.y, 0.9, N.face, 6)
-    : fzDrawHi(c, fzLive(N, () => fzNoonSprite(N.state === 'haunt' ? fzNoonLv(N.t) : 0, (Math.floor(N.ph * 6) % FZ_N) / 2)), N.x, N.y, N.alpha, N.face, 6)]);
+    : fzDrawHi(c, fzLive(N, () => fzNoonSprite(N.state === 'haunt' ? fzNoonLv(N.t) : 0, fzPhase(N.ph, 6) / 2)), N.x, N.y, N.alpha, N.face, 6)]);
   for (const b of F.ban) if (vis(b.x, b.y) && b.alpha > 0) list.push([b.y + 0.3, () => {
     const dy = -14 + Math.sin(b.ph * 1.7) * 3;
     if (b.dying) fzDrawHi(c, fzLive(b, () => FZ_DIE.ban(fzDieF(b.alpha, b.da))), b.x, b.y, 0.94, b.face, dy);
-    else fzDrawHi(c, fzLive(b, () => fzBansheeSprite(b.wail > 2.1 ? Math.min(1, Math.ceil((2.4 - b.wail) / 0.3 * 6) / 6) : b.wail > 0.3 ? 2 : b.wail > 0 ? Math.min(1, Math.ceil(b.wail / 0.3 * 6) / 6) : 0, Math.floor(b.ph * 4.4) % 12)), b.x, b.y, Math.min(1, b.alpha * 1.25), b.face, dy);
+    else fzDrawHi(c, fzLive(b, () => fzBansheeSprite(b.wail > 2.1 ? Math.min(1, Math.ceil((2.4 - b.wail) / 0.3 * 6) / 6) : b.wail > 0.3 ? 2 : b.wail > 0 ? Math.min(1, Math.ceil(b.wail / 0.3 * 6) / 6) : 0, fzPhase(b.ph, 4.4))), b.x, b.y, Math.min(1, b.alpha * 1.25), b.face, dy);
   }]);
   for (const w of F.wolves) if (vis(w.x, w.y) && w.alpha > 0) list.push([w.y + 0.1, () => {
     const hl = w.howlT > 0 ? fzLv(1 - w.howlT / 1.8, 0.17, 0.83) : 0;   // морда поднимается → вой → опускается
-    if (w.dying) fzDrawHi(c, fzLive(w, () => FZ_DIE.wolf(fzDieF(w.alpha, w.da))), w.x, w.y, 0.87, w.face, 4);
-    else fzDrawHi(c, fzLive(w, () => fzWolfSprite((Math.floor(w.ph * 3) % FZ_N) / 3, hl)), w.x, w.y, Math.min(1, w.alpha * 1.4), w.face, 4);
-    if (w.stole) { c.save(); c.globalAlpha *= w.alpha + 0.3; c.fillStyle = '#ffd880'; c.fillRect(Math.round(w.x * TILE + w.face * 14), Math.round(w.y * TILE - 6), 3, 4); c.restore(); }
+    const frame = fzLive(w, () => w.dying ? FZ_DIE.wolf(fzDieF(w.alpha, w.da)) : fzWolfSprite(fzPhase(w.ph, 3) / 3, hl));
+    fzDrawHi(c, frame, w.x, w.y, w.dying ? 0.87 : Math.min(1, w.alpha * 1.4), w.face, 4);
+    if (w.stole) {
+      // Точка укуса именно показанного кадра, включая отложенную сборку и поворот.
+      const jaw = frame.wolfJaw || [14, -18];
+      c.save(); c.globalAlpha *= Math.min(1, w.alpha + 0.3);
+      c.translate(Math.round(w.x * TILE) + Math.round(w.face * jaw[0]), Math.round(w.y * TILE + 4) + Math.round(jaw[1]));
+      c.fillStyle = '#271e27'; c.fillRect(-1, 0, 2, 6); c.fillRect(-3, 5, 6, 8);
+      c.fillStyle = '#b87941'; c.fillRect(0, 1, 1, 5); c.fillRect(-2, 6, 4, 6);
+      c.fillStyle = '#ffd880'; c.fillRect(-2, 7, 4, 4);
+      c.fillStyle = '#fff8ce'; c.fillRect(-1, 7, 2, 3); c.restore();
+    }
   }]);
 }

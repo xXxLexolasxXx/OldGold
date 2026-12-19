@@ -33,7 +33,7 @@ function host(seed) {
       if (!saveGame('camp')) throw Error('Кампания не сохранилась');
       if (old) {
         const s = JSON.parse(localStorage.getItem(SAVE_KEY + 'camp'));
-        for (const k of ['kremIds', 'zb', 'foes', 'got']) delete s.camp.flags[k];
+        for (const k of ['kremIds', 'zb', 'foes', 'got', 'waitT']) delete s.camp.flags[k];
         localStorage.setItem(SAVE_KEY + 'camp', JSON.stringify(s));
       }
       if (!loadGame('camp')) throw Error('Кампания не загрузилась');
@@ -210,6 +210,29 @@ function host(seed) {
     }
     return out;
   `, [[1,0],[2,10],[3,10]]);
+  probe('На 39-й секунде праздника осталась одна секунда до нападения', `
+    campStart(1); Game.time = NIGHT_START + 2;
+    const wait = campAct().steps.findIndex(s => s.k === 'wait' && s.sec === 40);
+    campEnter(Game.camp, wait - 1); Game.camp.st.done = true;
+    const advance = n => { for (let i=0; i<n; i++) { Game.time += .05; campTick(.05); } };
+    advance(781);
+    const elapsed = Game.camp.st.t;
+    const arrival = () => {
+      let n = 0;
+      while (Game.camp.i === wait && n < 23) { advance(1); n++; }
+      return [n, Game.camp.label, campFoes('w').length];
+    };
+    const saved = JSON.stringify(serializeGame());
+    const reference = arrival();
+    if (loadSaveText(saved)) throw Error('Ошибка загрузки праздника');
+    reloadCamp(); reloadCamp(); campTick(0);
+    const same = elapsed === Game.camp.st.t, result = arrival();
+    reloadCamp(); advance(1);
+    const count = campFoes('w').length;
+    if (loadSaveText(saved)) throw Error('Ошибка загрузки праздника');
+    reloadCamp(true); advance(1);
+    return [same, reference[0] <= 21, reference[0] === result[0], result.slice(1), count, Game.camp.st.t];
+  `, [true,true,true,['Нападение',4],4,.05]);
   if (errors.length) fail('Возврат в кампанию, ошибки в логе: ' + errors.slice(0, 3).join(' | '));
   if (process.argv.includes('--resume')) process.exit(fails.length ? 1 : 0);
 }

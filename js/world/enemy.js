@@ -690,6 +690,27 @@ function foeShotsTick(dt) {
   }
 }
 
+// Зелёный огонь уже оплачен перезарядкой. Для продолжения полёта нужны и
+// цель, и последняя точка прицеливания после прекращения слежения на 70%.
+// Вспышки стражей и башен (vis) не наносят урон, не превращаем их в огонь.
+function foeSaveShots() {
+  return Game.foeShots.filter(s => !s.vis && (s.ph === 2 || s.ph === 3)).map(s => ({
+    x: s.x, y: s.y, gx: s.gx, gy: s.gy, t: s.t, dur: s.dur, ph: s.ph,
+    target: s.tg ? Game.units.findIndex(u => u.id === s.tg) : undefined,
+  }));
+}
+
+function foeLoadShots(rows) {
+  if (!Array.isArray(rows)) return;
+  for (const s of rows) {
+    if (!s || s.vis || (s.ph !== 2 && s.ph !== 3) ||
+        ![s.x, s.y, s.gx, s.gy, s.t, s.dur].every(Number.isFinite) || s.t < 0 || s.t >= s.dur) continue;
+    const u = Number.isInteger(s.target) && Game.units[s.target];
+    Game.foeShots.push({ id: Game.nextId++, x: s.x, y: s.y, gx: s.gx, gy: s.gy,
+      t: s.t, dur: s.dur, ph: s.ph, tg: u && !u.dead ? u.id : 0 });
+  }
+}
+
 // ---------- Такт ----------
 
 function foeTick(dt) {
@@ -801,6 +822,10 @@ function foeTick(dt) {
     const B = F && F.boss;
     if (B && !F.camp && !F.defeated && foeLive(B) && (B.woke || B._ps || B.fz > 1 || B.hp < B.mhp || B.mhp !== FSPEC.malgor.mhp))
       s.fo.fight = foeSaveFight(B);
+    if (F && !F.camp && Game.foeShots.length) {
+      const shots = foeSaveShots();
+      if (shots.length) s.fo.shots = shots;
+    }
     return s;
   };
   const _apply = applySave;
@@ -814,7 +839,10 @@ function foeTick(dt) {
     foeMarkTower(Game.foe);
     if (!isMirror()) {
       foeSpawnBoss(Game.foe);
-      if (!o.camp && (!o.tr || o.tr.none || o.tr.o >= o.tr.n)) foeLoadFight(Game.foe, o.fight);
+      if (!o.camp && (!o.tr || o.tr.none || o.tr.o >= o.tr.n)) {
+        foeLoadFight(Game.foe, o.fight);
+        foeLoadShots(o.shots);
+      }
     }
   };
   const _step = step;

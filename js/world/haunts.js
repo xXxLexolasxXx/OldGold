@@ -131,7 +131,7 @@ function fzNear(F, s, d) {
           fzDrawHi(c, frame, vx, vy, 1, v.face, 4);
         } else {
           const lv = v.state === 'grab' ? fzLv(Math.min(1, v.t / 1.8), 0.17, 0.8) : 0;
-          const phase = (Math.floor(v.ph * 6) % FZ_N) / 3;
+          const phase = fzPhase(v.ph, 6) / 3;
           const frame = fzLive(v, () => fzVodSprite(lv, phase));
           fzDrawHi(c, frame, vx, vy, v.alpha, v.face, 4);
         }

@@ -243,7 +243,12 @@ const CAMP_STEP = {
     },
   },
   wait: {
-    init(C, s) { s.t = 0; },
+    init(C, s, S, resumed) {
+      // Общее время акта не показывает, сколько длилось ожидание на этом шаге.
+      const t = C.flags.waitT;
+      s.t = resumed && Number.isFinite(t) && t >= 0 && t < S.sec ? t : 0;
+      delete C.flags.waitT;
+    },
     tick(C, s, S, dt) { s.t += dt; if (S.during) S.during(C, s, dt); return S.until ? !!S.until(C, s) : s.t >= (S.sec || 0); },
   },
   do: { init(C, s, S) { S.fn(C); }, tick() { return true; } },
@@ -464,6 +469,8 @@ function campCoopMsg(m) {
 const CAMP_FOE_FIELDS = ['hx','hy','face','t','ph','cdA','atkT','hit','prov','scan','hurtT','hold','halt','boss','parry'];
 function campSaveFlags(C) {
   const flags = { ...C.flags };
+  const step = campStepNow(C);
+  if (C.st && step?.k === 'wait' && step.sec > 0) flags.waitT = C.st.t;
   if (C.st && C.st.got) flags.got = Object.keys(C.st.got);
   if (C.act === 3 || C.act === 4) flags.zb = C.zb ? { ...C.zb } : null;
   flags.foes = campFoes().filter(N => N.ctag && N.hp > 0).map(N => {
