@@ -45,34 +45,104 @@
    stroke(c,path.map(([x,y])=>[x+d,y+d]),colors[j],Math.max(.5,r*w));
   }
  }
- function arm(c,a,h,side,t,gripping){
-  const [x,y]=h,cols=side<0?dark:light;
-  const spread=a[0]<0?-1:1,raised=clamp((-y-22)/17);
-  const elbow=[a[0]+(x-a[0])*.48+spread*(5.2+1.15*Math.cos(t)),(a[1]+y)*.5+2+raised*9];
-  // Keep the cuff between the two joints even when the off hand folds
-  // towards the chest during the wind-up. Never displace the contact point.
-  const vertical=y-elbow[1];
-  if(Math.abs(vertical)<8.6){
-   const gap=Math.sqrt(8.6*8.6-vertical*vertical);
-   elbow[0]=x+spread*Math.max(gap,spread*(elbow[0]-x));
+ // A single silhouette joins the shoulder, elbow and wrist on the half-pixel
+ // grid. The depth of each overlapping wave controls the shaded ridges.
+ const sea=['#091831','#0b283a','#123c56','#1d5469','#237383','#388893','#61a5ad','#8ccadd','#d2eef6','#f5fbfd'];
+ const deep=['#060f24','#0b172b','#0e2843','#123655','#104358','#1a5a6f','#388893','#61a5ad','#a9d8de','#d2eef6'];
+ const armPaint=surface(128,128),paint=armPaint.getContext('2d');
+ const armInk=paint.createImageData(128,128),depths=new Float32Array(128*128);
+ const rgb=colors=>colors.map(v=>[1,3,5].map(i=>parseInt(v.slice(i,i+2),16)));
+ const nearRGB=rgb(sea),farRGB=rgb(deep);
+ function swell(c,a,h,j,t,far){
+  const tone=far?deep:sea;
+  const [ax,ay]=a,[x,y]=h,[ex,ey]=j;
+  const span=(u,v,q,b)=>[u[0]+(v[0]-u[0])*q,u[1]+(v[1]-u[1])*q+b];
+  const s=ax<0?-1:1;
+  const shoulder=span(a,j,.21,-.5),bicep=span(a,j,.55,-.58);
+  const ulna=span(j,h,.27,.25),wrist=span(j,h,.68,.12);
+  const left=Math.floor((Math.min(ax,ex,x)-8)*2),top=Math.floor((Math.min(ay,ey,y)-8)*2);
+  const w=Math.ceil((Math.max(ax,ex,x)+8)*2)-left,b=Math.ceil((Math.max(ay,ey,y)+8)*2)-top;
+  const shades=far?farRGB:nearRGB,ink=armInk.data;
+  ink.fill(0,0,b*512);depths.fill(0,0,b*128);
+  const advance=.22*Math.sin(t);
+  const upper=span(bicep,j,.65,-.3),lower=span(j,ulna,.55,.18);
+  const crook=span(upper,lower,.5,0),bend=span(crook,j,.47,0);
+  const knots=[[a,3.75],[shoulder,5.2],[bicep,4.8+advance],[upper,4.05],[bend,3.85],[lower,3.74],[ulna,3.95],[wrist,2.95],[h,2.5]];
+  for(let m=1;m<knots.length;m++){
+   const [[u,v],r0]=knots[m-1],[[p,q],r1]=knots[m],n=Math.ceil(Math.hypot(p-u,q-v)*2);
+   for(let k=0;k<=n;k++){
+    const f=n?k/n:1,cx=(u+(p-u)*f)*2-left,cy=(v+(q-v)*f)*2-top,r=(r0+(r1-r0)*f)*2;
+    const i0=Math.floor(cx-r),i1=Math.ceil(cx+r),j0=Math.floor(cy-r),j1=Math.ceil(cy+r);
+    for(let j=j0;j<j1;j++){
+     const dy=j+.5-cy,sy=dy*dy;
+     for(let i=i0;i<i1;i++){
+      const dx=i+.5-cx,d2=dx*dx+sy;if(d2>=r*r)continue;
+      const at=j*128+i,d=r-Math.sqrt(d2);if(d<=depths[at])continue;
+      depths[at]=d;
+      const lit=d/r*.69-(dy*.57+dx*.23)/r;
+      // Fade the inside of the shoulder into the actual chest and foam.
+      const root=s*((i+left+.5)*.5-ax),blend=m<3?clamp((root+3.3)/4.3):1;
+      const col=shades[d<1.38?(blend<.75?2:0):lit<-.22?1:lit<-.01?2:lit<.23?3:lit<.42?4:lit<.58?5:6];
+      const id=at*4;ink[id]=col[0];ink[id+1]=col[1];ink[id+2]=col[2];ink[id+3]=Math.abs((j+top+.5)*.5-ay)<5.4?255*blend:255;
+     }
+    }
+   }
   }
-  ribbon(c,[a,[(a[0]+elbow[0])*.5+spread*1.6,(a[1]+elbow[1])*.5-1.6],elbow],8.6,cols);
-  const mid=[(elbow[0]+x)*.5+spread*1.5,(elbow[1]+y)*.5+1.25];
-  ribbon(c,[elbow,mid,h],6.8,cols);
-  // Raised foam breaks at the crook of the elbow and follows the wrist.
-  const [ex,ey]=elbow;
-  stroke(c,[[ex-3,ey-1],[ex-2,ey-2.5],[ex+.5,ey-2],[ex+2,ey-2.6]],cols[4],1);
-  stroke(c,[[ex-2,ey+.2],[ex-1,ey-1.6],[ex+.6,ey-1]],cols[5],.55);
-  for(let i=1;i<=3;i++){
-   const k=i*.21;
-   c.fillStyle=cols[i%2?4:2];
-   c.fillRect(round(ex+(x-ex)*k-1.8),round(ey+(y-ey)*k+1),1,.5);
+  paint.putImageData(armInk,0,0,0,0,w,b);
+  c.drawImage(armPaint,0,0,w,b,left/2,top/2,w/2,b/2);
+  // The shoulder cap and the folding forearm have different crests.
+  // Arc coordinates follow the same joints as the silhouette and hand.
+  const edge=(u,v,sign)=>{
+   const dx=v[0]-u[0],dy=v[1]-u[1],d=Math.hypot(dx,dy)||1;
+   return (p,o)=>[u[0]+dx*p-dy/d*o*sign,u[1]+dy*p+dx/d*o*sign];
+  };
+  const topEdge=edge(a,j,-s),outer=edge(j,h,-s);
+  const line=(q,w,k,...p)=>stroke(c,p.map(([f,g])=>q(f,g)),tone[k],w);
+  line(topEdge,1.28,3,[.16,3.55],[.23,1.35],[.4,1.9],[.58,2.55],[.7,2.3]);
+  line(topEdge,1.35,4,[-.04,.2],[.07,2.6],[.26,3.9],[.43,3.55],[.66,2.4]);
+  line(topEdge,1.23,7,[-.09,.7],[-.03,2.2],[.10,3.6],[.23,3.92],[.38,3.68],[.45,3.1],[.6,2.8]);
+  line(topEdge,.78,9,[-.01,2.07],[.04,3.41],[.18,4.23],[.28,3.87],[.31,3.48]);
+  line(topEdge,.65,8,[.34,2.8],[.44,2.55],[.52,3.03]);
+  line(topEdge,1.05,3,[.02,-1.7],[.22,-2.9],[.37,-2.7],[.59,.05],[.79,.24]);
+  line(topEdge,.83,7,[.02,-.8],[.16,-1.7],[.34,-1.25],[.38,.22],[.26,.68],[.23,.14]);
+  line(topEdge,.54,9,[.10,-1.3],[.2,-1.66],[.28,-1.36]);
+  line(topEdge,.73,8,[.44,.52],[.56,1.76],[.71,1.66],[.81,1.16]);
+  line(topEdge,.5,9,[.58,1.5],[.65,1.7]);
+  line(topEdge,.56,6,[.44,-2.95],[.56,-2.22],[.66,-2.22]);
+  line(topEdge,.55,7,[.78,1.5],[.91,1.23],[1,.37]);
+  line(topEdge,.8,8,[-.08,.12],[-.09,.99],[-.03,1.64],[.02,1.35],[.07,1.72]);
+  line(topEdge,.6,9,[.38,3.2],[.4,3.22]);
+  line(outer,1.5,2,[.13,-2.5],[.12,-.4],[.31,1.3],[.54,1.55]);
+  line(outer,1.05,6,[.11,-2.3],[.17,-.55],[.32,.72],[.48,1.1],[.71,1.82]);
+  line(outer,.78,8,[.11,-1.8],[.14,-.65],[.23,.05],[.41,.7]);
+  line(outer,.55,9,[.15,-.82],[.28,.13]);
+  line(outer,1.05,6,[-.12,1.65],[-.02,2.41],[.09,2.75],[.24,2.35],[.29,1.75],[.43,2.21]);
+  line(outer,.65,8,[.0,2.29],[.08,2.88],[.19,2.53]);
+  line(outer,.62,4,[.18,-2.5],[.32,-1.35],[.62,-1.31]);
+ }
+ function arm(c,a,h,side,t,gripping,strike){
+  const [x,y]=h,cols=side<0?dark:light,spread=a[0]<0?-1:1;
+  const dx=x-a[0],dy=y-a[1],lift=clamp((5-dy)/20);
+  const extension=clamp((Math.hypot(dx,dy)-19)/13);
+  const fold=clamp(1-Math.abs(dy)/14);
+  const elbow=[a[0]+dx*.46+spread*(8.4+lift*2+fold*2.6-extension*5.2+.48*Math.cos(t)),
+   a[1]+dy*.42-1.2+lift*6.6+fold*5.5];
+  // In a strike the elbow leads while the hand rises, then passes beneath
+  // the wrist. Keep the same side of the arc throughout the follow-through.
+  if(strike){
+   const length=Math.hypot(dx,dy)||1;
+   const arc=11.2-7.7*clamp((length-17)/14);
+   elbow[0]=Math.max(a[0]+1,a[0]+dx*.5-dy*arc/length);
+   elbow[1]=a[1]+dy*.5+dx*arc/length;
   }
+  // Leave room between the elbow and cuff in strongly foreshortened poses.
+  const vertical=y-elbow[1],reach=8.6;
+  if(Math.abs(vertical)<reach){
+   const along=Math.sqrt(reach*reach-vertical*vertical),dir=strike?-1:spread;
+   elbow[0]=x+dir*Math.max(along,dir*(elbow[0]-x));
+  }
+  swell(c,a,h,elbow,t,side<0);
   const theta=Math.atan2(y-elbow[1],x-elbow[0]);
-  // A crest rolls down the outer forearm. Leave the underside dark.
-  const foam=(k,d)=>[ex+(x-ex)*k-Math.sin(theta)*d,ey+(y-ey)*k+Math.cos(theta)*d];
-  stroke(c,[foam(.08,1.8),foam(.28,2.4),foam(.31,1),foam(.48,2),foam(.64,1)],cols[3],.95);
-  stroke(c,[foam(.16,1.6),foam(.26,2),foam(.33,1.25)],cols[4],.65);
   c.save();c.translate(x,y);c.rotate(theta);
   ribbon(c,[[-5,-2.8],[-4,.5],[-5,2.8]],2.2,['#2d1f24','#60432b','#94603b','#cd9352','#fae098','#fff2c2']);
   if(!gripping){
@@ -115,12 +185,15 @@
    if(se||profile){far=thrust;lead=brace;}else{lead=thrust;far=brace;}
   }
   if(held)far=[-13,-15-swing];
+  // In profile the near arm hangs down beside the wave. In the three-quarter
+  // view its wrist turns towards the belly. Keep the gripping arm independent.
+  if(profile&&!held)lead=[lead[0]-(hit?1.5:3),lead[1]+1];
   const highGrip=held;
   // The actual holding hand is always driven by waterGrabHand, including the throw.
   const raisedFar=(profile||se)&&(hit||highGrip);
-  const other=()=>arm(c,profile||se?[13,-30]:[-14,-29],highGrip?lead:far,raisedFar?1:-1,t,highGrip&&gripping);
+  const other=()=>arm(c,profile||se?[13,-30]:[-14,-29],highGrip?lead:far,raisedFar?1:-1,t,highGrip&&gripping,hit&&(profile||se));
   if(view!=='S')other();
-  const front=()=>arm(c,shoulder,highGrip?far:lead,1,t+.8,!highGrip&&gripping);
+  const front=()=>arm(c,shoulder,highGrip?far:lead,1,t+.8,!highGrip&&gripping,hit&&!profile&&!se);
   if(rear)front();
   // Foam stays at the ground while the wave rises above it.
   c.drawImage(b.cv,0,0,b.cv.width,b.cv.height-11,b.x,b.y+rise,b.w,b.h-5.5);

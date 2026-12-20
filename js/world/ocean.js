@@ -1,7 +1,7 @@
 'use strict';
 // Живая вода (МОРЕ.md). Земля (terrain.js) запекает воду рампой тонов своего водоёма: море, озеро, река, пруд, болото —
 // глубина по расстоянию до берега, оттенки дна и цветовые пятна привязаны к миру. Поверх каждый кадр:
-//  • волны — атлас 8 кадров на вид × слой (мель / глубь) × 4 варианта, соседние кадры смешиваются по альфе;
+//  • море — широкие гребни на шельфе, в других водоёмах атлас 8 кадров на вид × слой (мель / глубь) × 4 варианта, соседние кадры смешиваются по альфе;
 //  • прибой — плитка на каждое сочетание 3×3 соседей (вода/суша): накат пены, мокрый песок, галька, рябь к берегу;
 //  • днём блики солнца, в шторм барашки, в дождь круги от капель; ночью (поверх темноты) лунная дорожка и планктон;
 //  • зимой волны гаснут под льдом snow.js (Game.sea.ice).
@@ -12,7 +12,7 @@ const OC_KIND = ['', 'sea', 'lake', 'river', 'pond', 'swamp'];
 const OC_SEA = 1, OC_LAKE = 2, OC_RIVER = 3, OC_POND = 4, OC_SWAMP = 5;
 // рампы тона (от кромки к глубине), пена, блик
 const OC_PAL = {
-  sea:   { ramp: ['#a5b99b', '#649c92', '#407c82', '#315b74', '#243f5c'], foam: '#e0e1c4', foam2: '#acc9ba', hi: '#c7d9cb', crest: '#70a6a0', trough: '#345e71', wet: 'rgba(63,52,30,0.24)' },
+  sea:   { ramp: ['#c5ddae', '#78d4b8', '#41bab3', '#2197a8', '#197d9b', '#156387', '#174e77', '#193c67', '#14315a', '#10294e'], foam: '#edf7df', foam2: '#b5ebd6', hi: '#d7fff1', crest: '#70c8c0', trough: '#1b5b79', wet: 'rgba(63,52,30,0.25)' },
   lake:  { ramp: ['#acb798', '#779e8a', '#4c7c7c', '#315966'], foam: '#dfe0bd', foam2: '#a9c4aa', hi: '#ccdbc1', crest: '#83ab9e', trough: '#426c70', wet: 'rgba(67,53,29,0.23)' },
   river: { ramp: ['#b9ba95', '#81a792', '#4c8281'], foam: '#e3e1bd', foam2: '#bfd0b3', hi: '#d4dec2', crest: '#94b8a6', trough: '#517b78', wet: 'rgba(67,53,29,0.22)' },
   pond:  { ramp: ['#adb48c', '#80977c', '#526f68'], foam: '#d8d8b4', foam2: '#b2c3a4', hi: '#c3d2b1', crest: '#90a78c', trough: '#536e65', wet: 'rgba(55,48,27,0.22)' },
@@ -88,7 +88,7 @@ function oceanPrep(force) {
   // связные водоёмы → вид
   const coast = MapOpt.biome === 'coast', swamp = MapOpt.biome === 'swamp';
   const seen = new Uint8Array(N);
-  let waterN = 0;
+  let waterN = 0, hasSea = false;
   for (let s = 0; s < N; s++) {
     if (!isW(s) || seen[s]) continue;
     const comp = [s]; seen[s] = 1;
@@ -105,6 +105,7 @@ function oceanPrep(force) {
     const n = comp.length;
     waterN += n;
     const k = edge && n >= (coast ? 150 : 1200) ? OC_SEA : swamp ? OC_SWAMP : n >= 25 ? (narrow / n > 0.86 ? OC_RIVER : OC_LAKE) : OC_POND;
+    if (k === OC_SEA) hasSea = true;
     for (const i of comp) kind[i] = k;
   }
   // суша у воды: вид ближнего водоёма; маска 3×3 (бит — вода; за краем — как ближняя клетка, так же, как запекает земля)
@@ -128,24 +129,44 @@ function oceanPrep(force) {
     }
     cdep[y * CW + x] = s / 4;
   }
+  if (OCN.seaIdle != null && typeof cancelIdleCallback === 'function') cancelIdleCallback(OCN.seaIdle);
+  Object.assign(OCN, {hasSea, seaBed: null, seaRows: null, seaIdle: null, seaNext: 0});
   Object.assign(OCN, { kind, dep, near, m9, cdep, waterN, on: waterN > 0, ver: (OCN.ver || 0) + 1 });
   return OCN.on ? OCN : null;
 }
 
 // ---------- Запекание рампы в землю ----------
+// На плоском шельфе расстояние до берега обрывается на 7 клетках.
+// Мелкие банки и глубокие ложбины продолжают рельеф за этой отметкой.
+// Считаем один раз на углах, физическая глубина OCN.dep не меняется.
+function ocSeaBed(depth, stride) {
+  const bed = new Float32Array(depth.length);
+  for (let i = 0; i < bed.length; i++) {
+    const d = depth[i];
+    if (!d) { bed[i] = -.504; continue; }
+    const x = i % stride, y = Math.floor(i / stride);
+    const shelf = Math.sin(.79 * x + .42 * y) * .52 + Math.sin(.31 * x - .96 * y) * .38
+      + Math.cos(.55 * x - .34 * y) * .64 + Math.sin(1.31 * x + 1.77 * y) * .23;
+    bed[i] = (d - .45) * 1.12 + shelf * Math.min(1, d * .155);
+  }
+  return bed;
+}
+
 // A world-space bed texture breaks up contours gently and fades into deeper water.
 function oceanBakeColor(tx, ty, fx, fy, wx, wy, out, bed = .5, silt = .5) {
   const O = OCN;
   if (!O.on) return false;
   const i = ty * MAP_W + tx;
   const k = O.kind[i] || O.near[i] || OC_LAKE;
-  const C = O.cdep, CW = MAP_W + 1, c00 = ty * CW + tx;
+  const CW = MAP_W + 1, c00 = ty * CW + tx;
+  const C = k === OC_SEA ? (O.seaBed || (O.seaBed = ocSeaBed(O.cdep, CW))) : O.cdep;
   const top = C[c00] + (C[c00 + 1] - C[c00]) * fx, bot = C[c00 + CW] + (C[c00 + CW + 1] - C[c00 + CW]) * fx;
   const d = top + (bot - top) * fy;
   const colors = OC_DEPTH_COLORS[k];
   const shallow = Math.max(0, 1 - d / 3);
   const grain = (bed - .5) * (.16 + shallow * .7) + (silt - .5) * shallow * .33;
-  const pos = (d - .43) * (k === OC_SEA ? .95 : k === OC_LAKE ? 1.1 : 1.4) + grain;
+  const pos = k === OC_SEA ? d + (bed - .5) * 1.54 + (silt - .5) * .63
+    : (d - .43) * (k === OC_LAKE ? 1.1 : 1.4) + grain;
   const c = colors[Math.max(0, Math.min(colors.length-1, Math.round(pos*8)))];
   out[0] = c[0]; out[1] = c[1]; out[2] = c[2];
   return true;
@@ -188,6 +209,128 @@ function ocQuantize(d, w, h, dither, oy) {
     const p = PAL[palIndex(d[o] + t, d[o + 1] + t, d[o + 2] + t)];
     d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2];
   }
+}
+
+// На море контур волны пересекает границы клеток. Якоря принадлежат миру,
+// а не кадру или окну камеры. До берега оставляем запас под весь силуэт.
+const OC_SWELL_WIDTH = [104, 89, 76, 97, 82, 70, 91, 62, 52, 48, 41, 46, 37, 31, 44, 28];
+function ocSeaRows(kind, dep) {
+  const rows = Array.from({length: MAP_H}, () => []);
+  const add = (x, y, v, f, alpha) => {
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), i = ty * MAP_W + tx;
+    if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H || kind[i] !== OC_SEA || dep[i] < 2) return;
+    const group = .56 * Math.sin(x * .022 + y * .012) + .44 * Math.cos(y * .031 - x * .014);
+    // Ветровые полосы: за группой барашков тише, на мели тень легче.
+    if (group < -.24) {
+      if (v >= 8) return;
+      v = 4 + (v & 3);
+      alpha *= .66;
+    } else if (group > .45 && v < 8) alpha = Math.min(1, alpha * 1.16);
+    if (dep[i] === 2) v |= 8;
+    const w = OC_SWELL_WIDTH[v];
+    rows[ty].push({x: x - (w >> 1), y: y - 14, w, v, f, alpha: alpha * (dep[i] === 2 ? .34 : dep[i] === 3 ? .59 : 1)});
+  };
+  let n = 0;
+  for (let row = 0, y = 2; y < MAP_H * TILE + 12; row++, y += 17 + Math.floor(ocH(row, 20) * 13)) {
+    for (let x = -24; x < MAP_W * TILE + 40; n++) {
+      const px = x + Math.floor(ocH(n, 2) * 22);
+      const py = y + Math.round(6 * Math.sin(x / 63 + row * .54) + 10 * ocH(n, 6) - 5);
+      const phase = Math.floor(8 * ocH(n, 9));
+      const v = Math.floor(ocH(n, 14) * 8);
+      add(px, py, v, phase, .6 + .4 * ocH(n, 13));
+      if (ocH(n, 11) < .82) {
+        const dx = Math.floor((ocH(n, 7) - .5) * 84);
+        add(px + dx, py + 8 + Math.floor(ocH(n, 4) * 8), 8 + Math.floor(8 * ocH(n, 32)), (phase + 2) & 7, .54 + .4 * ocH(n, 17));
+      }
+      x += Math.round(OC_SWELL_WIDTH[v] * (.72 + .52 * ocH(n, 5)));
+    }
+  }
+  return rows;
+}
+
+// Профиль гребня. Сверху светится вода, за перегибом полоса тени от
+// нависающей кромки, на пологом склоне остаются расходящиеся отблески.
+function ocSeaStrip(v) {
+  const key = -1 - v;
+  let cv = OCN.waves.get(key);
+  if (cv) return cv;
+  const w = OC_SWELL_WIDTH[v], h = 28;
+  cv = mkCanvas(w * OC_FR, h);
+  const c = cv.getContext('2d'), img = c.createImageData(cv.width, h), D = img.data;
+  const ink = (x, y, len, rgb, a) => {
+    const end = Math.min(h, y + len);
+    for (let j = Math.max(0, y); j < end; j++) {
+      const i = (j * cv.width + x) * 4;
+      D[i] = rgb >> 16; D[i + 1] = (rgb >> 8) & 255; D[i + 2] = rgb & 255; D[i + 3] = a;
+    }
+  };
+  const small = v >= 8, breaking = v === 0 || v === 2 || v === 5 || v === 10;
+  const bend = ocH(v, 21) * 6.28, skew = v === 0 ? -7 : v === 2 ? 8 : v === 5 ? 2 : (ocH(v, 13) - .51) * (small ? 6 : 11);
+  const crown = .26 + ocH(v, 24) * .46;
+  for (let f = 0; f < OC_FR; f++) {
+    const a = f * (Math.PI * 2 / OC_FR), lift = Math.sin(a), drift = Math.cos(a);
+    for (let j = 0; j < w; j++) {
+      const t = (j + .5) / w, x = f * w + j, u = t - .5;
+      const phase = a - t * 3.8, curl = Math.sin(phase), edge = Math.sin(t * Math.PI);
+      const arc = Math.sin(t * 7.4 + bend + .44 * curl) + .4 * Math.sin(t * 18 + bend * 2) + .13 * Math.sin(t * 34 + a);
+      const peak = Math.max(0, 1 - Math.abs(t - crown - .095 * lift) * (breaking ? 3.2 : 2.5));
+      const power = edge * (.6 + .27 * curl + .16 * arc) + peak * (.3 + .32 * Math.cos(phase));
+      const y = Math.round(13 + skew * u + (small ? 1 : 2) * arc - (small ? 1 : 3.4) * peak + curl * 1.9);
+      const thickness = (small ? 3 : 6) * power, height = Math.round(thickness);
+      if (height <= 0) continue;
+      const rear = Math.ceil(height * .85), shade = Math.ceil(height * .44);
+      const strength = Math.min(1, .32 + .75 * power);
+      ink(x, y - rear, rear, 0x2e99b1, 79 * strength);
+      if (rear > 1) ink(x, y - Math.ceil(rear * .5), Math.ceil(rear * .5), 0x43c1c6, 108 * strength);
+      ink(x, y, height, 0x0b254e, 96 * strength);
+      ink(x, y, shade, 0x081d44, 160 * strength);
+      if (height > 2 && arc + curl > -.38) ink(x, y + shade, 1, 0x134977, 125);
+      if (power > .27) ink(x, y - 1, 1, 0x6ad4d1, 148 * strength);
+      if (power > .46 && Math.sin(t * 24 + bend + curl) > -.34) ink(x, y + height, 1, 0x24779e, 122);
+      const foam = Math.sin(t * 36 + bend - curl) + .62 * Math.sin(j * .31 + a) + .24 * Math.sin(j * 2.1 + v);
+      if (power > .66 && foam > -.5) ink(x, y - 1, 1, 0x9be2d7, (breaking ? 195 : 122) * strength);
+      const split = Math.cos(t * 58 + v * 3 + drift) + Math.sin(t * 23 + bend - a);
+      if (breaking && peak > .1 && power + foam * .21 > .88 && split > -.84) {
+        ink(x, y - 2, 1, 0xabeadf, 201);
+        ink(x, y - 1, 1 + (foam > .5 ? 1 : 0), 0xf0f6da, 245);
+        if (foam > 1) ink(x, y - 4, 1, 0xd7f9e9, 203);
+        if (split > .9 && height > 4) ink(x, y + 2, 1, 0x4ab4c4, 160);
+      }
+    }
+  }
+  c.putImageData(img, 0, 0);
+  OCN.waves.set(key, cv);
+  return cv;
+}
+// В свободное время после входа — максимум одна полоса за игровой кадр.
+// Если камера пришла раньше, ocSeaPaint берёт точно тот же рисунок сразу.
+function ocSeaPrepare(O) {
+  if (typeof StartMenu !== 'undefined' && StartMenu.open) return;
+  if (!O.seaRows) O.seaRows = ocSeaRows(O.kind, O.dep);
+  if (O.seaIdle != null || O.seaNext >= OC_SWELL_WIDTH.length || typeof requestIdleCallback !== 'function') return;
+  while (O.waves.has(-1 - O.seaNext)) O.seaNext++;
+  if (O.seaNext >= OC_SWELL_WIDTH.length) return;
+  const ver = O.ver;
+  O.seaIdle = requestIdleCallback(deadline => {
+    if (O.ver !== ver) return;
+    O.seaIdle = null;
+    if (deadline.timeRemaining() < 3 || (typeof StartMenu !== 'undefined' && StartMenu.open)) return;
+    if (typeof R !== 'undefined' && R.zoomPending > performance.now()) return;
+    ocSeaStrip(O.seaNext++);
+  });
+}
+function ocSeaPaint(c, O, f, x0, y0, x1, y1, ox, oy, base) {
+  if (!O.seaRows) return;
+  const left = x0 * TILE, right = (x1 + 1) * TILE;
+  const first = Math.max(0, y0 - 1), last = Math.min(MAP_H - 1, y1 + 1);
+  for (let row = first; row <= last; row++) {
+    for (const w of O.seaRows[row]) {
+      if (w.x + w.w <= left || w.x >= right) continue;
+      c.globalAlpha = base * w.alpha;
+      c.drawImage(ocSeaStrip(w.v), ((f + w.f) & 7) * w.w, 0, w.w, 28, w.x - ox, w.y - oy, w.w, 28);
+    }
+  }
+  c.globalAlpha = base;
 }
 
 // ---------- Плитки волн: 8 кадров в ряд (256×32) ----------
@@ -236,6 +379,18 @@ for (let frame = 0; frame < OC_FR; frame++) {
   ocFoamFront[frame] = 0.48 - 0.08 * phase;
   ocWetEdge[frame] = ocFoamFront[frame] - 0.05 - 0.06 * (1 - phase);
 }
+// Одинаковые значения на стыках масок. Движение фронта рассчитано один раз.
+let ocSurf, ocBackwash;
+function ocSeaFoamInit() {
+  ocSurf = new Float32Array(TILE * TILE);
+  ocBackwash = new Float32Array(OC_FR * TILE);
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    ocSurf[y * TILE + x] = .68 * Math.sin((x + y) * Math.PI / 16) + .32 * Math.cos((x - y) * Math.PI / 8);
+  }
+  for (let f = 0; f < OC_FR; f++) for (let x = 0; x < TILE; x++) {
+    ocBackwash[f * TILE + x] = .18 * Math.sin(x * Math.PI / 8 - f * Math.PI / 4);
+  }
+}
 let ocShoreScratch = null;
 function ocShoreStrip(k, m) {
   const key = k * 4096 + m;
@@ -247,9 +402,11 @@ function ocShoreStrip(k, m) {
   if (ocShoreScratch) ocShoreScratch.data.fill(0);
   else ocShoreScratch = g.createImageData(TILE * OC_FR, TILE);
   const img = ocShoreScratch, D = img.data;
-  const P = OC_PAL[OC_KIND[k]], sand = !!(m & 1024);
+  const P = OC_PAL[OC_KIND[k]], sand = !!(m & 1024), sea = k === OC_SEA;
   const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const FOAM = rgb(P.foam), FOAM2 = rgb(P.foam2), HI = rgb(P.hi), RIM = OC_RGB[OC_KIND[k]][0];
+  if (sea && !ocSurf) ocSeaFoamInit();
+  const shade = [16,104,121];
   const PEB = [[138, 132, 120], [176, 168, 152], [104, 98, 90]];
   const wet = P.wet.match(/[\d.]+/g).map(Number);
   const b = (dx, dy) => (m >> ((dy + 1) * 3 + dx + 1)) & 1;
@@ -259,12 +416,33 @@ function ocShoreStrip(k, m) {
   const wetAlpha = Math.round(wet[3] * 255);
   for (let py = 0; py < TILE; py++) for (let px = 0; px < TILE; px++) {
     const fx = (px + 0.5) / TILE, fy = (py + 0.5) / TILE;
-    const w = (c0 + (c1 - c0) * fx) * (1 - fy) + (c2 + (c3 - c2) * fx) * fy + (ocH(px * 3 + (m & 511), py) - 0.5) * 0.05;
+    const surf = sea ? ocSurf[py * TILE + px] : 0;
+    const w = (c0 + (c1 - c0) * fx) * (1 - fy) + (c2 + (c3 - c2) * fx) * fy + (ocH(px * 3 + (m & 511), py) - 0.5) * (sea ? .018 : .05) + surf * .014;
     const hh = ocH(px + m * 0.37, py * 1.7);
     const peb = sand && w > 0.27 && w < 0.43 && hh < 0.05;      // галька на сухом песке — во всех кадрах
     for (let f = 0; f < OC_FR; f++) {
       const o = (py * TILE * OC_FR + f * TILE + px) * 4;
       const front = ocFoamFront[f], wetEdge = ocWetEdge[f];
+      if (sea) {
+        const packet = surf + ocBackwash[f * TILE + ((px + py) % TILE)];
+        const run = w - Math.max(.415, front + packet * .016);
+        if (run >= 0 && run < .054) { put(o, FOAM, 221 + hh * 34); continue; }
+        if (run >= .054 && run < .115 + packet * .021) {
+          put(o, FOAM2, hh + packet * .15 > .28 ? 180 : 91);
+          continue;
+        }
+        if (run >= .095 && run < .159 && packet > .22) { put(o, HI, 141); continue; }
+        if (w >= .57 && w < .98) {
+          const reef = (w * 3.6 + f / OC_FR + .12 * surf) % 1;
+          if (reef < .106 && hh + packet * .22 > .14) put(o, HI, 118 + 70 * hh);
+          else if (reef < .22) put(o, FOAM2, 42 + 32 * hh);
+          else if (reef < .31) put(o, shade, 29);
+          continue;
+        }
+        if (w < front && w > wetEdge && sand) put(o, wet, wetAlpha);
+        else if (peb) put(o, PEB[Math.floor(hh * 60) % 3]);
+        continue;
+      }
       if (w >= front && w < front + 0.045) { put(o, FOAM); continue; }
       if (w >= front + 0.045 && w < front + 0.09) { if (hh < 0.55) put(o, FOAM2); continue; }
       if (w >= 0.56 && w < 0.95) {                                 // рябь бежит к берегу: светлые штрихи
@@ -328,7 +506,9 @@ function oceanIceTile(own, other, m, water, key) {
 }
 
 function ocMemMB() {
-  return (OCN.waves.size + OCN.shore.size) * TILE * TILE * OC_FR * 4 / 1048576;
+  let px = OCN.shore.size * TILE * TILE * OC_FR;
+  for (const cv of OCN.waves.values()) px += cv.width * cv.height;
+  return px * 4 / 1048576;
 }
 
 // Ветер: сильный дождь — шторм над морем (волны быстрее и выше, барашки)
@@ -394,24 +574,26 @@ function ocWarmShore(deadline) {
 }
 function ocPaintTiles(c, O, f, wx0, wy0, wx1, wy1, eco, ox, oy) {
   const W = MAP_W, kind = O.kind, dep = O.dep, m9 = O.m9;
+  ocSeaPaint(c, O, f, wx0, wy0, wx1, wy1, ox, oy, 1);
   for (let y = wy0; y <= wy1; y++) for (let x = wx0; x <= wx1; x++) {
     const i = y * W + x, k = kind[i], m = m9[i];
-    if (k && dep[i] >= 2) {
+    if (k && k !== OC_SEA && dep[i] >= 2) {
       const layer = dep[i] >= 4 && k !== OC_RIVER && k !== OC_POND ? 2 : 1;
       c.globalAlpha = k === OC_SWAMP ? 0.6 : 0.9;
       c.drawImage(ocWaveStrip(k, layer, (x * 7 + y * 13) & 3), f * TILE, 0, TILE, TILE, x * TILE - ox, y * TILE - oy, TILE, TILE);
     }
-    if (m && !(eco && ((x + y) & 1) && !k)) { c.globalAlpha = 1; const shore = ocShoreReady(k || O.near[i] || OC_LAKE, m); if (shore) c.drawImage(shore, f * TILE, 0, TILE, TILE, x * TILE - ox, y * TILE - oy, TILE, TILE); }
+    if (m && !(eco && ((x + y) & 1) && !k && O.near[i] !== OC_SEA)) { c.globalAlpha = 1; const shore = ocShoreReady(k || O.near[i] || OC_LAKE, m); if (shore) c.drawImage(shore, f * TILE, 0, TILE, TILE, x * TILE - ox, y * TILE - oy, TILE, TILE); }
   }
   c.globalAlpha = 1;
 }
 function ocPaintTilesDirect(c, O, f, x0, y0, x1, y1, eco) {
   const base = c.globalAlpha;
   const W = MAP_W, kind = O.kind, dep = O.dep, m9 = O.m9;
+  ocSeaPaint(c, O, f, x0, y0, x1, y1, 0, 0, base);
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * W + x, k = kind[i], m = m9[i];
-    if (k && dep[i] >= 2) { c.globalAlpha = base * (k === OC_SWAMP ? 0.6 : 0.9); c.drawImage(ocWaveStrip(k, dep[i] >= 4 && k !== OC_RIVER && k !== OC_POND ? 2 : 1, (x * 7 + y * 13) & 3), f * TILE, 0, TILE, TILE, x * TILE, y * TILE, TILE, TILE); }
-    if (m && !(eco && ((x + y) & 1) && !k)) { c.globalAlpha = base; const shore = ocShoreReady(k || O.near[i] || OC_LAKE, m); if (shore) c.drawImage(shore, f * TILE, 0, TILE, TILE, x * TILE, y * TILE, TILE, TILE); }
+    if (k && k !== OC_SEA && dep[i] >= 2) { c.globalAlpha = base * (k === OC_SWAMP ? 0.6 : 0.9); c.drawImage(ocWaveStrip(k, dep[i] >= 4 && k !== OC_RIVER && k !== OC_POND ? 2 : 1, (x * 7 + y * 13) & 3), f * TILE, 0, TILE, TILE, x * TILE, y * TILE, TILE, TILE); }
+    if (m && !(eco && ((x + y) & 1) && !k && O.near[i] !== OC_SEA)) { c.globalAlpha = base; const shore = ocShoreReady(k || O.near[i] || OC_LAKE, m); if (shore) c.drawImage(shore, f * TILE, 0, TILE, TILE, x * TILE, y * TILE, TILE, TILE); }
   }
   c.globalAlpha = base;
 }
@@ -450,6 +632,7 @@ function oceanDraw(c, x0, y0, x1, y1) {
   const ice = typeof SEA === 'function' ? Math.min(1, SEA().ice || 0) : 0;
   const vis = 1 - ice;
   if (vis < 0.03) { ocCacheFree(); return; }
+  if (O.hasSea) ocSeaPrepare(O);
   const eco = ocEco(), storm = oceanStorm();
   // окно кэша: клетки камеры с запасом, выровнено по OC_WIN_STEP — при прокрутке перерисовка редкая
   const S = OC_WIN_STEP;
@@ -515,7 +698,7 @@ function oceanDraw(c, x0, y0, x1, y1) {
     const i = y * W + x;
     if (!kind[i] || dep[i] < 2 || kind[i] === OC_SWAMP) continue;
     const h = hash(i + 991);
-    if (day > 0.3) {
+    if (day > 0.3 && (kind[i] !== OC_SEA || (h & 3) === 0)) {
       const s = Math.sin(t * (0.9 + (h % 7) / 9) + (h % 628) / 100);
       if (s > 0.86) {
         const sx = x * TILE + 4 + (h % 22), sy = y * TILE + 4 + ((h >>> 6) % 22);
