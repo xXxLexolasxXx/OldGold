@@ -63,9 +63,21 @@ const old = Object.assign({}, s); delete old.rush; h.ctx.__s = old; h.run('apply
 ok(h.run('Game.rush') === null, 'старый сейв без поля rush должен давать «выключено»');
 
 // 4. Отбой: начатое доделывают, нового не берут
-h.run('rushToggle(); Game.rush.k = "wood"; Game.rush.nT = 1e9;');
-S.stepN(base, 200);
-ok(h.run('Game.units.some(u => u.rushJob >= 0)'), 'после загрузки никто не навалился');
+ok(h.run('rushToggle() && rushOn()'), 'после загрузки не включилось «Навались!»');
+h.run('Game.rush.k = "wood"; Game.rush.nT = 1e9;');
+// После ночной тревоги строители могут ещё прятаться. Отбой проверяем
+// при первом настоящем назначении, пока дерево зарезервировано за гномом.
+const maxSteps = Math.ceil(h.run('2 * RUSH_RECHECK') / 0.05); // шаг S.stepN
+let assigned = false;
+for (let step = 0; step < maxSteps && h.run('rushOn()'); step++) {
+  S.stepN(base, 1);
+  if (!h.run('Game.units.some(u => u.rushJob >= 0)')) continue;
+  assigned = true;
+  ok(h.run('Game.units.filter(u => u.rushJob >= 0).every(u => !u.brk && rushMay(u) && World.obj[u.rushJob]?.t === "tree" && World.obj[u.rushJob].res)'),
+    'после загрузки задание получил занятый гном или дерево не зарезервировано');
+  break;
+}
+ok(assigned, 'после загрузки за два интервала проверки дефицита никто не навалился');
 h.run('rushToggle()');
 ok(!h.run('rushOn()'), 'повторное нажатие не выключило');
 S.stepN(base, 3000);   // 150 с — каждый доделал своё
