@@ -781,3 +781,226 @@ function naLairSprite(kind, v = '0') {
   naLairCache.set(key, s);
   return s;
 }
+
+// The combat sheets include a four-key walk painted for a different troll.
+// Reuse each encounter's own idle model, including tusks and carried weapon.
+// Pose numbers are visual only. Native selectors still own damage and duration.
+const TrollMotion = (() => {
+  const tau=Math.PI*2;
+  const cut={
+    forest:{S:[[160,247,196],[212,254,248]],SE:[[153,243,195],[202,256,227]],E:[[168,238,216]],NE:[[154,251,190],[190,242,230]],N:[[162,249,199],[216,247,256]]},
+    bog:{S:[[154,257,199],[218,264,264]],SE:[[146,252,203],[210,263,258]],E:[[160,246,221]],NE:[[151,257,196],[196,247,248]],N:[[161,250,209],[229,249,278]]}
+  };
+  const sets=new WeakMap();
+  // Paint the grain into a tiny opaque strip once. Rotating that strip with
+  // nearest-neighbour sampling keeps the dark edge and the highlights intact.
+  const wood = new Map();
+  // The cut-out bodies in the contact sheets have two remnants of the old
+  // handle in the forest set and clipped fingers in the marsh set. Keep a
+  // single cleaned body per source cell, so these pixels follow the wrist.
+  const grips = new WeakMap();
+  function gripLayer(atlas,map,kind,view,entry) {
+    if (grips.has(entry)) return grips.get(entry);
+    const [sx,sy,w,h] = entry.source, [x,y] = entry.offset;
+    const body = mkCanvas(w,h), c = body.getContext('2d');
+    c.translate(-x,-y);
+    c.drawImage(atlas,sx,sy,w,h,x,y,w,h);
+    if (kind === 'forest') {
+      if (view === 'S') {
+        c.clearRect(226,237,12,4);
+        c.clearRect(223,241,18,4);
+        c.clearRect(220,245,24,20);
+      } else if (view === 'E') {
+        for (let j=231; j<256; j++) c.clearRect(Math.max(264,273-Math.floor((j-231)*.56)),j,14,1);
+      }
+    } else {
+      const {source:[u,v],offset:[ox,oy]} = map.keys[map.views[view].a6];
+      const restore = (a,b,r,s) => c.drawImage(atlas,u+a-ox,v+b-oy,r-a,s-b,a,b,r-a,s-b);
+      if (view === 'S') {
+        restore(218,220,246,230);
+        restore(218,230,231,243);
+        // The original weapon obscured a strip of the far knee. Continue
+        // its shadow behind the grip and keep the whole leg behind the shaft.
+        c.clearRect(210,243,w,40);
+        body.rear = mkCanvas(w,h);
+        const rear = body.rear.getContext('2d');
+        rear.translate(-x,-y);
+        for (let j=227; j<244; j++) {
+          const end=248-Math.round(7*((244-j)/17)**2);
+          rear.drawImage(atlas,u+222-ox,v+251-oy,end-222,1,222,j,end-222,1);
+        }
+        rear.drawImage(atlas,u+211-ox,v+250-oy,37,8,211,243,37,8);
+        rear.drawImage(atlas,u+210-ox,v+251-oy,38,10,210,251,38,10);
+        rear.drawImage(atlas,u+210-ox,v+261-oy,47,17,210,261,47,17);
+      } else if (view === 'SE') {
+        restore(249,226,265,236);
+        restore(249,236,260,245);
+      } else if (view === 'E') {
+        restore(248,233,265,244);
+        restore(248,244,253,258);
+      } else if (view === 'NE') {
+        restore(260,221,269,228);
+        restore(260,228,266,239);
+      }
+    }
+    grips.set(entry,body);
+    return body;
+  }
+  function shaft(c, kind, length) {
+    let strip = wood.get(kind);
+    if (!strip) {
+      const swamp = kind === 'bog';
+      strip = mkCanvas(192, swamp ? 10 : 9);
+      const g = strip.getContext('2d');
+      const tones = swamp ? ['#34231b','#604329','#92643d','#a88051','#dbb97c'] :
+        ['#321e19','#55301f','#844626','#a26538','#db944d'];
+      const grain = (i,x,y,w,h) => {
+        g.fillStyle = tones[i];
+        g.fillRect(x,y,w,h);
+      };
+      grain(0,0,0,192,strip.height);
+      grain(1,0,1,192,strip.height-3);
+      grain(2,0,1,192,4);
+      grain(3,0,2,192,2);
+      for (let x=2; x<192; x+=26) {
+        grain(4,x,2,8,1);
+        grain(2,x+10,3,7,1);
+        grain(1,x+13,4,8,1);
+        grain(2,x+4,5,6,1);
+        grain(0,x+6,7,14,1);
+      }
+      if (swamp) for (let x=12; x<37; x+=5) {
+        grain(2,x,1,4,7);
+        grain(3,x,1,3,5);
+        grain(4,x+1,2,3,2);
+      }
+      wood.set(kind,strip);
+    }
+    const w = Math.min(strip.width,Math.ceil(length)+6);
+    c.drawImage(strip,0,0,w,strip.height,-6,-Math.floor(strip.height/2),length+6,strip.height);
+  }
+  // main.frame keeps the fraction of a game tick in acc, including on pause.
+  // Use only that remainder during a world render. A stopped clock, previews,
+  // portraits and a network mirror must never acquire wall-clock animation.
+  function remainder(){
+    return typeof R!=='undefined' && R.inFrame && !Game.coop &&
+      typeof acc==='number' && acc>0 && acc<SIM_DT ? acc : 0;
+  }
+  const strides = new WeakMap();
+  function walkPhase(actor,sub) {
+    // ph advances by distance travelled, not elapsed time. Only carry a
+    // measured stride across a tick; a stationary guard must stay planted.
+    const ph=actor.ph;
+    if(typeof R==='undefined'||!R.inFrame||Game.coop) return ph;
+    const old=strides.get(actor);
+    if(!old||old.time!==Game.time||old.ph!==ph){
+      const dt=old && Game.time-old.time;
+      const rate=dt>0 && dt<=SIM_DT+1e-8 && ph>old.ph ? (ph-old.ph)/dt : 0;
+      strides.set(actor,{time:Game.time,ph,rate});
+      return ph+rate*sub;
+    }
+    return ph+old.rate*sub;
+  }
+  function sample(actor,phase,campaign=false){
+    if(!actor)return null;
+    let mode=phase[0],cycle;
+    if(phase==='step'||phase==='ready'){
+      if(actor.st!=='chase')return null;
+      mode='w';
+    }else if(phase==='strike')mode='a';
+    else if(!/^[iwahprvd]\d+$/.test(phase))return null;
+    const sub=remainder();
+    switch(mode){
+      case 'w': cycle=Number.isFinite(actor.ph)?walkPhase(actor,sub)*(campaign?1.2:1)/8:
+        phase==='step'?.125:phase==='ready'?0:Number(phase.slice(1))/NA_N;break;
+      case 'i': cycle=((Game.time+sub)*10+actor.id)/NA_N;break;
+      case 'a': cycle=(actor.atkT+sub)/NA_ATK_T;break;
+      case 'd': cycle=(actor.dt+sub)/(.055*NA_N);break;
+      case 'v': cycle=(actor.winT-sub)/1.2;break;
+      default: cycle=campaign?(Game.time-actor.hurtT+sub)/.3:(actor.ovT+sub)/((actor.ovP||.14)*(actor.ov?.length||NA_HURT_N));
+    }
+    if(!Number.isFinite(cycle))return null;
+    const step=Math.floor(20*cycle+1e-8);
+    const frame=mode==='i'||mode==='w'||mode==='v'?(step%20+20)%20:Math.max(0,Math.min(19,step));
+    return {mode,frame};
+  }
+  // Sole masks end below the weapon. In profile the far foot is hidden at
+  // rest, so its independent layer uses the same toes with a cooler shadow.
+  function parts(atlas,entry,kind,view){
+    let store=sets.get(atlas);
+    if(!store){store=new Map();sets.set(atlas,store);}
+    if(store.has(view))return store.get(view);
+    const [sx,sy,w,h]=entry.source,[x,y]=entry.offset;
+    const body=mkCanvas(w,h),g=body.getContext('2d');
+    g.imageSmoothingEnabled=false;g.drawImage(atlas,sx,sy,w,h,0,0,w,h);
+    const feet=[];
+    for(const [left,top,right] of cut[kind][view]){
+      const width=right-left,height=y+h-top,cv=mkCanvas(width,height);
+      const shin=cv.getContext('2d');
+      shin.drawImage(body,left-x,top-y,width,height,0,0,width,height);
+      // The trailing moss tip sits next to the shin in the front quarter.
+      // Keep that tuft on the cloak rather than carrying it with the foot.
+      if(view==='S'&&!feet.length)shin.clearRect(0,0,5,7);
+      if(kind==='bog'&&view==='SE'&&left===146)shin.clearRect(0,0,6,6);
+      // Leave the upper part of the joint under the skirt and behind
+      // the hand. The overlap exceeds the maximum rise of the torso.
+      for(let i=0;i<width;i++){
+        const rim=Math.round(3*Math.abs((2*i+1)/width-1)**2);
+        shin.clearRect(i,0,1,rim);
+        g.clearRect(left-x+i,top-y+8-rim,1,height-8+rim);
+      }
+      feet.push({cv,left,top});
+    }
+    if(feet.length===1){
+      const f=feet[0],cv=mkCanvas(f.cv.width,f.cv.height),b=cv.getContext('2d');
+      b.drawImage(f.cv,0,0);b.globalCompositeOperation='source-atop';b.fillStyle='rgba(20,18,24,.46)';b.fillRect(0,0,cv.width,cv.height);
+      feet.unshift({...f,cv});
+    }
+    const result={body,x,y,feet};store.set(view,result);return result;
+  }
+  function walk(c,atlas,entry,kind,view,phase){
+    const {feet,body,x,y}=parts(atlas,entry,kind,view);
+    const side=view==='E',front=view==='S'||view==='N';
+    const sway=Math.sin(phase),roll=Math.sin(phase*2);
+    const dx=Math.round(sway*(front?3:2)),dy=Math.round(-1.5+1.5*Math.cos(phase*2));
+    for(let i=0;i<feet.length;i++){
+      const {cv,left,top}=feet[i];
+      const p=(phase/tau+i*.5)%1,air=Math.max(0,(p-.58)/.42);
+      const step=air?-Math.cos(air*Math.PI):1-p/.29,lift=Math.sin(air*Math.PI);
+      const fx=Math.round(step*(front?1:side?13:7)+(side&&!i?-4:0));
+      const fy=Math.round(-lift*Math.min(11,cv.height*.42))-(side&&!i?2:0);
+      // The top of the shin tucks behind the knee throughout the stride.
+      c.drawImage(cv,left+fx,top+fy);
+    }
+    c.save();c.translate(200+dx,236+dy);c.rotate(.018*roll);c.drawImage(body,x-200,y-236);c.restore();
+  }
+  function paint(c,atlas,map,kind,view,entry,motion,rig){
+    const {frame,mode}=motion,t=frame/20,a=t*tau;
+    if(mode==='w'){walk(c,atlas,map.keys[map.views[view].i0],kind,view,a);return;}
+    const [sx,sy,w,h]=entry.source,[x,y]=entry.offset;
+    let angle=0,shift=0;
+    switch(mode){
+      case 'i': angle=.018*Math.sin(a);break;
+      case 'a': angle=.045*Math.sin(a-Math.PI*.29)*Math.sin(Math.PI*t);break;
+      case 'p': angle=-.051*Math.sin(t*Math.PI)+.023*Math.sin(a+.13);shift=5*Math.sin(a);break;
+      case 'r': angle=-.042*Math.sin(Math.PI*t)+.021*Math.sin(a*2);shift=4*Math.sin(a+.3);break;
+      case 'h': angle=-.072*Math.sin(a*.84)*Math.sin(Math.PI*t);shift=-3*Math.sin(Math.PI*t);break;
+      case 'd': angle=(h>110?.095:.026)*Math.sin(a*.84);shift=4*Math.sin(Math.PI*t)+.85*Math.sin(2*a);break;
+      case 'v': angle=.046*Math.sin(a);shift=3*(Math.cos(a)-1);break;
+    }
+    // Keep every authored outline intact, including low clubs and cloak tips.
+    // Rotate around the grip on contact or the supporting edge of the foot.
+    const [cx,cy]=rig?.grip||[200+Math.sign(angle)*48,y+h];
+    c.save();c.translate(cx+shift*.5,cy);c.rotate(angle);
+    if (rig) {
+      const body=gripLayer(atlas,map,kind,view,entry);
+      c.drawImage(body,x-cx,y-cy);
+      if (body.rear) {
+        c.globalCompositeOperation='destination-over';
+        c.drawImage(body.rear,x-cx,y-cy);
+      }
+    } else c.drawImage(atlas,sx,sy,w,h,x-cx,y-cy,w,h);
+    c.restore();
+  }
+  return {sample,paint,shaft};
+})();

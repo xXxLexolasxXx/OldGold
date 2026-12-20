@@ -392,7 +392,7 @@ function gdGuardDown(N, killer) {
 // Помним конкретного бойца до конца подъёма. Имена и профессии могут совпадать.
 function gdRememberFallen(T, u, name, role) {
   if (u._ecFallen || T.fallen.length >= 16) return false;
-  const n = name || u.hero?.name || u.rec?.name || (u.fam && famName(u)) || chronName(u);
+  const n = name || fallenDisplayName(u);
   T.fallen.push({ n, k: u.hero ? 'hero' : u.rec ? 'rec' : 'gnome', c: role || unitCls(u) || u.type || '' });
   u._ecFallen = true;
   T.clean = 0;

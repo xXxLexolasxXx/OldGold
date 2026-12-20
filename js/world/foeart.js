@@ -508,7 +508,10 @@ if (typeof ecSprite === 'function') {
       g.addColorStop(0, colr.replace('rgb', 'rgba').replace(')', ',0.3)')); g.addColorStop(1, colr.replace('rgb', 'rgba').replace(')', ',0)'));
       c.fillStyle = g; c.fillRect(-20, top - 6, 40, 40);
     }
-    blitFine(c, spr, -EC_OX, -EC_OY, EC_W, EC_H);
+    if (spr.echoVariant) {
+      c.imageSmoothingEnabled = false;
+      c.drawImage(spr, -EC_OX, -EC_OY, EC_W, EC_H);
+    } else blitFine(c, spr, -EC_OX, -EC_OY, EC_W, EC_H);
     c.restore();
     const name = N.ename || N.en;
     if (name && an !== 'out') {

@@ -84,7 +84,7 @@ function* spyRantGen(u, T, S) {
 
 function spyFall(u) {
   const A = spyA(), S = A && A.tr;
-  if (!S) return;
+  if (!S || u.dead || S.st === 'fell') return;
   spySay(u, SPY_RANT[SPY_RANT.length - 1], '#ffffff');
   floater(u.x, u.y - 1.2, 'А-а-а-а…', '#d8d0c0');
   spyFx('fall', u.x, u.y, { face: u.face || 1 });
@@ -100,6 +100,7 @@ function spyFall(u) {
   logEvent('night', 'Шпион Малгора Пим Чернилкин сорвался с края яруса', u.x, u.y);
   if (typeof chronAdd === 'function' && typeof chronWhen === 'function') { try { chronAdd('lore', chronWhen() + ' летописец Пим оказался шпионом Малгора. Рассказывая злобный план, отступил на шаг больше, чем нужно.', 1); } catch (e) { /* летопись подождёт */ } }
   const lost = Game.lostGnomes; removeUnit(u); Game.lostGnomes = lost;       // не наш житель — в потери не идёт
+  if (u.dead) queueFallenEcho(u);    // его уход живым и смена стороны сюда не попадают
 }
 
 // ---------- Разоблачение ----------

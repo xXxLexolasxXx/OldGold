@@ -273,6 +273,7 @@ function heroUseAbility(i) {
 }
 
 function heroAbilityFor(h, i) {
+  if (h?.frostDisarmUntil > Game.time) return false;
   const H = h && h.hero, as = heroAbils(H);
   if (!as || h.dead) return false;
   const a = as[i];
@@ -621,6 +622,7 @@ function heroParry(u) {
 
   const _fg = fightGen;
   fightGen = function (u, f) {
+    if (u.frostDisarmUntil > Game.time) return (function* () {})();
     if (!isFighter(u) || !f || !f.kind) return _fg(u, f);
     if (typeof guildFightTargets !== 'undefined') guildFightTargets.set(u,f);
     return heroFightWrap(_fg(u, f), u, () => foeAlive(f), () => foeDied(f));

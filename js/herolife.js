@@ -461,7 +461,7 @@ function hlTick(dt) {
     const h = Game.hero, H = h.hero, t = Game.time;
     // полоска здоровья над головой, под ником
     if (!h.inside && !h.dead) {
-      const px = Math.round(h.x * TILE), py = Math.round(h.y * TILE) - 40, w = 28, r = Math.max(0, Math.min(1, H.hp / H.maxhp));
+      const [px, y] = unitPlatePoint(h), py = y - 40, w = 28, r = Math.max(0, Math.min(1, H.hp / H.maxhp));
       c.fillStyle = 'rgba(10,6,2,0.85)'; c.fillRect(px - w / 2 - 1, py - 1, w + 2, 5);
       c.fillStyle = r > 0.5 ? '#5ac04a' : r > 0.25 ? '#e0b030' : '#e04a3a'; c.fillRect(px - w / 2, py, Math.round(w * r), 3);
       c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(px - w / 2, py, Math.round(w * r), 1);

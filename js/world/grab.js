@@ -30,6 +30,10 @@ function pxLine(c, x0, y0, x1, y1, w) {
 // Пальцы, обхватывающие гнома поперёк: k=0 — растопыренная кисть, k=1 — сжатые когтистые пальцы с просветами
 // (не сплошной кулак: между пальцами виден гном). f — в какую сторону от ладони обхват; pal: {out, fill, hi}
 function drawGrip(c, hx, hy, f, k, pal, S = 1) {
+  if (pal.water && globalThis.FantasyWaterRig) return FantasyWaterRig.grip(c, hx, hy, f, k);
+  if (pal === GH_PAL && globalThis.FantasyGhostRig) {
+    return globalThis.FantasyGhostRig.grip(c, hx, hy, f, k);
+  }
   const thick = S >= 1.2, ow = 4, fw = 2, fingers = [];
   for (let i = 0; i < 3; i++) {
     const o = i - 1;

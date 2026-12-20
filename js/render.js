@@ -232,10 +232,20 @@ function guildCombatView(unit, fallback) {
   return fallback === 'N' || fallback === 'S' ? fallback : 'E';
 }
 
+// The simulation keeps the source tile during knockback. The name and
+// health bar follow the same arc as the flying unit until it lands.
+function unitPlatePoint(u) {
+  const a = u.action, k = u.knock;
+  if (u.anim === 'fly' && k && a?.T) {
+    const p = 1 - Math.max(0, a.t) / a.T;
+    return [Math.round((k.x0 + k.dx*p)*TILE), Math.round((k.y0 + k.dy*p)*TILE - Math.sin(Math.PI*p)*10)];
+  }
+  return [Math.round(u.x*TILE), Math.round(u.y*TILE)];
+}
 function drawUnit(c, u) {
   let px = Math.round(u.x * TILE), py = Math.round(u.y * TILE + 6);
   const a = u.action;
-  const moving = a && a.walk && a.path && !(a.block > 0 && !a.squeeze) && !(u.pauseUntil > Game.time);
+  const moving = a && a.walk && a.path && !(a.block > 0 && !a.squeeze) && !(u.pauseUntil > Game.time) && !(u.frostFreezeUntil > Game.time);
   // вьючная коза и телега извозчика
   if (u.type === 'goat' || u.type === 'carter') {
     const cart = u.type === 'carter';
@@ -467,6 +477,8 @@ function drawUnit(c, u) {
   if(fieldTarget&&spr._fantasyAppearance)fpaDrawFieldTool(c,u,frame,px,py,face,field.point,fieldProgress,field.kind);
   c.imageSmoothingEnabled = R.smooth;
   drawUnitFx(c, u, px, py, moving);
+  if (globalThis.FantasyWaterRig && !lying && flyP < 0) FantasyWaterRig.wrap(c, u, px, py);
+  if ((u.frostFreezeUntil || u.frostSlowUntil || u.frostDisarmUntil) && typeof frostUnitFx === 'function') frostUnitFx(c,u,px,py);
   if (bw && typeof brawlFx === 'function') brawlFx(c, u, bw, px, py);
   drawNightUnit(c, u, px, py, face, view, lying || flyP >= 0);
   if (u.netUntil > Game.time && !lying) drawNet(c, u, px, py, face, moving);
@@ -1573,7 +1585,8 @@ function render() {
   drawFloaters(c);
   drawClouds(c);
   drawDusk(c);
-  drawNight(c, x0, y0, x1, y1);
+  if (typeof camp4LitPanes !== 'undefined' && camp4LitPanes) camp4SpireNight(c, x0, y0, x1, y1);
+  else drawNight(c, x0, y0, x1, y1);
   if (typeof nightGroundGlow === 'function') nightGroundGlow(c, x0, y0, x1, y1);   // глаза в траве и туман
   if (typeof oceanGlow === 'function') oceanGlow(c, x0, y0, x1, y1);              // лунная дорожка и планктон
   drawNightFx(c);

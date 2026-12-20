@@ -45,6 +45,9 @@ function neuR(a, b) { return a + Math.random() * (b - a); }
 
 // ---------- Рождение ----------
 
+function neuFrostLook(N) {
+  return N.frostLook === 'A' || N.frostLook === 'B' ? N.frostLook : (N.id & 1 ? 'B' : 'A');
+}
 function neuMake(k, lair, i) {
   const S = NSPEC[k], lv = lair.lv || 1;
   const a = i * 2.4 + Math.random(), r = 1 + Math.random() * 1.6;
@@ -56,6 +59,11 @@ function neuMake(k, lair, i) {
     fr: 'i0', ph: Math.random() * 6, tg: 0, prov: -99, cdA: 1, atkT: 9, hit: 1, ov: null, ovT: 0, winT: 0, dt: 0, wx: 0, wy: 0, say: 0,
   };
   N.hp = N.mhp;
+  if (k === 'frost') {
+    // Alternate winter spires even when consecutive actors have IDs of the same parity.
+    const rank = Game.lairs.filter(l => l.k === 'frost').indexOf(lair);
+    N.frostLook = (Math.max(0, rank) + i + (typeof seaYear === 'function' ? seaYear() : 0)) % 2 ? 'B' : 'A';
+  }
   return N;
 }
 
@@ -277,7 +285,10 @@ function neuHit(N, u, dmg) {
   const S = NSPEC[N.k];
   neuProvoke(N, u);
   const px = N.x * TILE, py = N.y * TILE - 12;
-  if (Math.random() < S.parry) {
+  if (N.k === 'frost' && N.frostRoll) {
+    dmg *= 0.25;
+    fxBurst(px, py, 5, ['#cbf3ff', '#81c5ff'], 36, 20, .3, 1.3, 120);
+  } else if (Math.random() < S.parry) {
     dmg *= 0.25;
     N.ov = NA_FRAMES.parry; N.ovT = 0; N.ovP = 0.05;
     floater(N.x, N.y - 1.9, 'Отбил!', '#cfe8ff');
@@ -297,6 +308,7 @@ function neuHit(N, u, dmg) {
 }
 
 function neuKill(N, killer) {
+  if (N.k === 'frost') frostClearCast(N);
   const S = NSPEC[N.k];
   N.st = 'die'; N.dt = 0; N.hp = 0; N.tg = 0; N.ov = null;
   const lair = Game.lairs.find(l => l.id === N.lair);
@@ -412,6 +424,7 @@ function neuHeroDown(N, tg) {
 const tg0 = N => neuUnit(N.tg);
 function neuThink(N, dt) {
   const S = NSPEC[N.k], now = Game.time;
+  if (N.k === 'frost' && (N.st === 'die' || N.winT > 0)) { frostClearCast(N); N.guardSpent = false; }
   if (N.st === 'die') { N.dt += dt; N.fr = neuFrame(N); return; }
   if (N.ov) N.ovT += dt;
   if (N.winT > 0) { N.winT -= dt; N.fr = neuFrame(N); if (N.winT <= 0) { N.winT = 0; N.st = 'idle'; } return; }
@@ -422,6 +435,7 @@ function neuThink(N, dt) {
     if (tg && neuUnitOut(tg) && tg.hero && tg.hero.hp <= 0) neuHeroDown(N, tg);
     N.tg = 0; tg = null; N.st = 'home';
   }
+  if (N.k === 'frost' && frostCombat(N, tg, dt)) return;
   if (tg) {
     N.dist = Math.hypot(tg.x - N.x, tg.y - N.y);
     if (N.st === 'atk' && N.atkT < 0.56) {
@@ -587,7 +601,8 @@ function neuTick(dt) {
     s.nt = {
       st: Game.nstat,
       lairs: Game.lairs.map(l => ({ id: l.id, k: l.k, x: l.x, y: l.y, lv: l.lv, fr: l.fr || 0, fd: l.friend ? 1 : 0, rs: l.respawn ? Math.round(l.respawn - Game.time) : 0 })),
-      mem: Game.neutrals.filter(N => N.st !== 'die').map(N => ({ id: N.id, k: N.k, lair: N.lair, x: +N.x.toFixed(2), y: +N.y.toFixed(2), hp: Math.round(N.hp), lv: N.lv })),
+      mem: Game.neutrals.filter(N => N.st !== 'die').map(N => ({ id: N.id, k: N.k, lair: N.lair, x: +N.x.toFixed(2), y: +N.y.toFixed(2), hp: Math.round(N.hp), lv: N.lv,
+        ...(N.k === 'frost' ? { frostLook: neuFrostLook(N) } : {}) })),
     };
     return s;
   };
@@ -603,6 +618,7 @@ function neuTick(dt) {
       if (!lair) continue;
       const N = neuMake(m.k, lair, 0);
       N.id = m.id; N.x = m.x; N.y = m.y; N.lv = m.lv || 1; N.mhp = Math.round(NSPEC[m.k].mhp * N.lv); N.hp = Math.min(N.mhp, m.hp || N.mhp);
+      if (N.k === 'frost') N.frostLook = neuFrostLook(m);
       Game.neutrals.push(N); lair.alive++;
     }
     for (const l of Game.lairs) if (!l.alive && !l.respawn) l.respawn = Game.time + 30;
@@ -629,6 +645,7 @@ function neuDrawList(list, c, x0, y0, x1, y1) {
   }
   for (const N of Game.neutrals || []) {
     if (N.x < x0 - 3 || N.x > x1 + 3 || N.y < y0 - 3 || N.y > y1 + 4) continue;
+    if (N.frostStorm && N.st !== 'die') list.push([Math.min(N.y, N.frostStorm.y) - N.frostStorm.radius - 0.5, () => frostBlizzardDraw(c, N)]);
     list.push([N.y + 0.2, () => neuDraw(c, N)]);
   }
 }
@@ -662,20 +679,28 @@ function neuDraw(c, N) {
   c.save();
   c.globalAlpha = al;
   c.fillStyle = 'rgba(10,8,4,0.3)';
-  c.beginPath(); c.ellipse(px, py + 1, S.sz * (dead ? 1.1 : 0.8), S.sz * 0.28, 0, 0, 7); c.fill();
+  // The guard's profile extends behind its origin. Keep the approved hoof
+  // plane and fit the contact shadow to the fore and hind pair in each view.
+  c.beginPath();
+  if (N.k === 'boar' && !dead && sp.cv.fantasyBoarDirections) {
+    const side = sp.view === 'E' ? 1 : sp.view === 'NE' || sp.view === 'SE' ? .5 : 0;
+    c.ellipse(px + (N.face < 0 ? 6 : -6) * side, py, 11 + 12 * side, 4, 0, 0, 7);
+  } else c.ellipse(px, py + 1, S.sz * (dead ? 1.1 : 0.8), S.sz * 0.28, 0, 0, 7);
+  c.fill();
   const bob = N.k === 'fairy' && !dead ? Math.round(Math.sin(t * 3.2 + N.id) * 1.3) : 0;
   c.translate(px, py + bob);
   if (N.face < 0) c.scale(-1, 1);
   if (sp.hi) { c.imageSmoothingEnabled = false; c.drawImage(sp.cv, -sp.ax, -sp.ay, sp.w, sp.h); }   // 3× пиксельный кадр (pxbeasts.js)
   else blitFine(c, sp.cv, -sp.ax, -sp.ay);
   c.restore();
-  if (!dead && fsBarOn(N)) fsBar(c, px, py - (N.k === 'leshy' ? 64 : (N.k === 'fairy' || N.k === 'pixie') ? 46 : N.k === 'boar' ? 38 : 40), N.hp / N.mhp);
+  if (!dead && fsBarOn(N)) fsBar(c, px, py - (N.k === 'frost' ? 84 : N.k === 'leshy' ? 64 : (N.k === 'fairy' || N.k === 'pixie') ? 46 : N.k === 'boar' ? 38 : 40), N.hp / N.mhp);
 }
 
 // Зеркало для кооператива: только то, что нужно для рисования (id — общий с сервером)
 function neuMirror() {
   const r = v => Math.round(v * 100) / 100;
-  return Game.neutrals.map(N => ({ __id: N.id, id: N.id, k: N.k, x: r(N.x), y: r(N.y), face: N.face, vf: N.vf || 0, st: N.st, fr: N.fr, hp: Math.round(N.hp), mhp: N.mhp, dt: r(N.dt), lv: N.lv }));
+  return Game.neutrals.map(N => ({ __id: N.id, id: N.id, k: N.k, x: r(N.x), y: r(N.y), face: N.face, vf: N.vf || 0, st: N.st, fr: N.fr, hp: Math.round(N.hp), mhp: N.mhp, dt: r(N.dt), lv: N.lv,
+    ...(N.k === 'frost' ? { frostLook: neuFrostLook(N), frostRoll: N.frostRoll ? {...N.frostRoll} : null, frostStorm: N.frostStorm ? {...N.frostStorm} : null } : {}) }));
 }
 function neuMirrorLairs() { return Game.lairs.map(L => ({ __id: L.id, id: L.id, k: L.k, x: L.x, y: L.y })); }
 

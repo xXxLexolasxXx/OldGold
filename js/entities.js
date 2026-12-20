@@ -748,6 +748,7 @@ class Unit {
     if (this.dead) return;
     if (!this.noFood) this.food = Math.max(0, this.food - dt / (FOOD_TIME * dif().food));
     lifeTick(this, dt);
+    if (this.frostFreezeUntil > Game.time) return;
     if (this.isCourier && !(this.action && this.action.walk)) this.releaseOcc();
     if (this.action) {
       const r = this.stepAction(this.mdMul ? dt * this.mdMul : dt);   // настроение (mood.js): бодрый делает и ходит быстрее, хмурый медленнее
@@ -829,6 +830,7 @@ class Unit {
       const dist = Math.hypot(dx, dy);
       const onRoad = World.road[idx(sx, sy)];
       let speed = onRoad ? 2.2 : 1.35;      // гномы коротконогие — ходят неспешно
+      if (this.frostSlowUntil > Game.time) speed *= .55;
       if (this.type === 'carter') speed = onRoad ? 2.5 : 1.55;
       if (this.type === 'goat') speed = onRoad ? 2.15 : 1.7;
       if (a.squeeze) speed *= 0.4;

@@ -25,6 +25,89 @@ function spawnWaterEnts(people, want) {
   }
 }
 
+// Воронка притягивает к ногам, но сама никого не хватает и не наносит урона.
+const WATER_VORTEX_RADIUS = 4.25, WATER_VORTEX_STOP = 0.95;
+function waterVortexAwake(e) {
+  return e.water && !e.dead && (e.hp == null || e.hp > 0) && (e.state === 'walk' || e.state === 'fight' || e.state === 'smash');
+}
+
+function waterVortexFree(u) {
+  return u && !u.dead && !u.inside && u.type !== 'carter' && isPerson(u) &&
+    !u._bog && !u.glide && !u.dzLift && !u.knock && !u.fiveSlide &&
+    !(u.hero?.hp <= 0) && !(u.hero?.downT > Game.time) && !(u.rec?.hp != null && u.rec.hp <= 0) &&
+    !(u.downUntil > Game.time) && u.anim !== 'knocked' &&
+    !['wind', 'knock', 'faint', 'sleep'].includes(u.brk?.kind);
+}
+
+// На сервере и у клиента только номера целей. Ссылка на жителя живёт один такт.
+function waterVortexTargets(e) {
+  if (!e.vortexIds?.length || !waterVortexAwake(e) || !(Game.time >= e.vortexStart && Game.time < e.vortexEnd) || !isNightNow()) return [];
+  return e.vortexIds.map(id => Game.unitMap.get(id)).filter(waterVortexFree);
+}
+
+// Обход всех пересечённых клеток до центра воронки. В точном углу проверяем
+// обе соседние клетки. Сам элементаль может ещё стоять в воде у берега.
+function waterVortexClear(u, e) {
+  let x = Math.floor(u.x), y = Math.floor(u.y);
+  const ex = Math.floor(e.x), ey = Math.floor(e.y);
+  if (!isWalkable(x, y) || !inb(ex, ey)) return false;
+  const dx = e.x - u.x, dy = e.y - u.y, sx = Math.sign(dx), sy = Math.sign(dy);
+  while (x !== ex || y !== ey) {
+    const tx = x === ex ? Infinity : (x + (sx > 0 ? 1 : 0) - u.x) / dx;
+    const ty = y === ey ? Infinity : (y + (sy > 0 ? 1 : 0) - u.y) / dy;
+    if (tx === ty && (!isWalkable(x + sx, y) || !isWalkable(x, y + sy))) return false;
+    if (tx <= ty) x += sx;
+    if (ty <= tx) y += sy;
+    if (!isWalkable(x, y) && !(x === ex && y === ey && World.terrain[idx(x, y)] === T_WATER)) return false;
+  }
+  return true;
+}
+
+function waterVortexTick(e, dt, night) {
+  const awake = night && waterVortexAwake(e);
+  if ((!awake || Game.time >= e.vortexEnd) && e.vortexIds?.length) e.vortexIds = [];
+  if (!awake) return;
+  if (!e.vortexIds?.length) {
+    if (Game.time < e.vortexNext) return;
+    const choices = [];
+    for (const u of Game.units) {
+      const d = Math.hypot(u.x - e.x, u.y - e.y);
+      if (d <= WATER_VORTEX_STOP || d > WATER_VORTEX_RADIUS || !waterVortexFree(u)) continue;
+      if (nearBonfire(u.x, u.y, BONFIRE_SAFE) || !waterVortexClear(u, e)) continue;
+      if (Game.ents.some(o => o !== e && o.vortexEnd > Game.time && o.vortexIds?.includes(u.id))) continue;
+      choices.push({ u, d });
+    }
+    if (!choices.length) { e.vortexNext = Game.time + 0.35; return; }
+    choices.sort((a, b) => Number(!!b.u.hero) - Number(!!a.u.hero) || a.d - b.d || a.u.id - b.u.id);
+    e.vortexIds = choices.slice(0, 3).map(item => item.u.id);
+    e.vortexStart = Game.time;
+    e.vortexEnd = Game.time + 1.6;
+    e.vortexNext = e.vortexEnd + 9;
+  }
+  // Первая восьмая цикла — щупальце дотягивается до цели.
+  const pull = Math.min(dt, Game.time - e.vortexStart - (e.vortexEnd - e.vortexStart) / 8);
+  const keep = [];
+  for (const u of waterVortexTargets(e)) {
+    const dx = e.x - u.x, dy = e.y - u.y, d = Math.hypot(dx, dy);
+    if (d > WATER_VORTEX_RADIUS + 0.5 || nearBonfire(u.x, u.y, BONFIRE_SAFE) || !waterVortexClear(u, e)) continue;
+    keep.push(u.id);
+    if (pull <= 0 || d <= WATER_VORTEX_STOP) continue;
+    const k = Math.min(d - WATER_VORTEX_STOP, 2.45 * pull) / d;
+    const x = u.x + dx * k, y = u.y + dy * k, tx = Math.floor(x), ty = Math.floor(y);
+    if (!isWalkable(tx, ty)) continue;
+    if (tx !== Math.floor(u.x) || ty !== Math.floor(u.y)) {
+      // Пересчитать лишь маршрут со следующей клетки. Поручение, бронь товара
+      // и ноша остаются у гнома. Освобождаем только его старые места на дороге.
+      if (u.action?.walk) u.action.path = null;
+      if (u.isCourier) u.releaseOcc();
+      if (u.blockT >= 0 && World.occ[u.blockT] === u.id) World.occ[u.blockT] = 0;
+      u.blockT = -1;
+    }
+    u.x = x; u.y = y;
+  }
+  if (keep.length !== e.vortexIds.length) e.vortexIds = keep;
+}
+
 // куда возвращается нечисть на рассвете: дерево и камень — на своё место, водяной — в воду
 function entHomeXY(e) { return e.water ? [e.wx + 0.5, e.wy + 0.5] : [e.hx + 0.5, e.hy + 0.5]; }
 

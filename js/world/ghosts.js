@@ -37,6 +37,12 @@ function ghostsWant() {
 }
 const ghostsCap = () => Math.min(GH.CAP_MAX, GH.CAP + Math.floor((Game.lostGnomes || 0) / 4));
 
+function fallenDisplayName(u) {
+  if (u.lamp && typeof AS_LAMP !== 'undefined') return AS_LAMP.name;
+  if (u.pim && typeof SPY_NAME !== 'undefined') return SPY_NAME;
+  return u.hero?.name || u.rec?.name || u.gmName || (u.fam && famName(u)) || chronName(u);
+}
+
 // Called only by actual losses. Departures and nonfatal knockdowns also pass through
 // the unit systems but never schedule a spirit.
 function fallenDwarfDeath(u) {
@@ -44,9 +50,13 @@ function fallenDwarfDeath(u) {
   removeUnit(u);
   if (!u.dead || !isPerson(u)) return;
   if (typeof chronOnDeath === 'function') chronOnDeath(u);
+  queueFallenEcho(u);
+}
+
+function queueFallenEcho(u) {
   const cycle = cycleAt(Game.time);
   const night = cycle.k + (isNightNow() || isDawnNow() ? 1 : 0);
-  const name = u.hero?.name || u.rec?.name || (u.fam && famName(u)) || chronName(u);
+  const name = fallenDisplayName(u);
   (Game.fallenPending || (Game.fallenPending = [])).push({
     name, role: unitCls(u) || u.type, night, x: u.x, y: u.y,
   });
@@ -69,7 +79,7 @@ function fallenNightTick() {
     ghost.risenAt = Game.time; ghost.rev = true;
     (Game.ghosts || (Game.ghosts = [])).push(ghost);
     pending.splice(i, 1);
-    logEvent('night', 'Восстал призрак: ' + entry.name, ghost.x, ghost.y);
+    logEvent('night', 'Вернулось Эхо павших — ' + entry.name, ghost.x, ghost.y);
   }
 }
 
@@ -509,6 +519,7 @@ function drawGhosts(c) {
     const atk = (g.atkT || 0) > 0;
     const rp = g.kind === 'reaper';
     const grab = !rp && g.mode === 'grab' && (g.vsnap || g._gi !== undefined), gi = grab ? ghGrabIndex(g) : -1;
+    let gripPose = null;
     const residentBody = g.fallen && fallenNightSprite(g, t, atk, grab);
     if (g.fallen && !residentBody) continue;
     const mood = grab ? (gi < 9 ? 'grab' : 'carry') : atk ? 'atk' : g.mode === 'boo' ? 'boo' : g.mode === 'calm' ? 'calm' : 'idle';
@@ -533,7 +544,10 @@ function drawGhosts(c) {
     c.imageSmoothingEnabled = true;
     if (g.fallen) {
       const fading = g.slain || g.mode === 'leave' || isDawnNow();
-      blitFine(c, residentBody, -EC_OX, 17 - EC_OY, EC_W, EC_H);
+      if (residentBody.echoVariant) {
+        c.imageSmoothingEnabled = false;
+        c.drawImage(residentBody, -EC_OX, 17 - EC_OY, EC_W, EC_H);
+      } else blitFine(c, residentBody, -EC_OX, 17 - EC_OY, EC_W, EC_H);
       if (g.ename && !fading) {
         c.save(); c.scale(g.face, 1); c.fillStyle = '#dcc8ff'; c.textAlign = 'center'; c.font = '8px sans-serif';
         c.fillText(g.ename, 0, -21); c.restore();
@@ -565,15 +579,18 @@ function drawGhosts(c) {
     else if (typeof GHOST_PX !== 'undefined' && GHOST_PX.length) {
       // пиксельный облик (ghostpx.js, A или B по g.look): гибель по угасанию, вспышка раны, бегство
       const pm = g.slain ? 'die' : grab ? mood : Game.time - (g.hurtT || -9) < GPX_HURT_DUR ? 'hurt' : g.mode === 'flee' ? 'flee' : mood;
-      const pf = pm === 'die' ? Math.floor((1 - g.alpha / (g.da || 1)) * GPX_N.die) : pm === 'hurt' ? Math.floor((Game.time - g.hurtT) / 0.05) : pm === 'atk' ? Math.floor(g.atkT / GHOST_ATK_DUR * GPX_N.atk)
-        : pm === 'grab' ? Math.floor((g.gt || 0) / GH_T[8] * (GPX_N.grab - 1)) : Math.floor(t * GPX_FPS + g.ph * 1.43) % GPX_N[pm];
-      g._pxPose = pm === 'grab' ? ghPoseLerp(Math.min(GPX_N.grab - 1, pf) / (GPX_N.grab - 1) * GH_T[8]) : pm === 'carry' ? ghPoseAt(8) : null;
+      const count = globalThis.FantasyPublishedSpectral?.phaseCount || GPX_N[pm];
+      const phase = pm === 'die' ? 1 - g.alpha / (g.da || 1) : pm === 'hurt' ? (t - g.hurtT) / GPX_HURT_DUR
+        : pm === 'atk' ? g.atkT / GHOST_ATK_DUR : pm === 'grab' ? (g.gt || 0) / GH_T[8]
+        : ((t * GPX_FPS + g.ph * 1.43) % GPX_N[pm]) / GPX_N[pm];
+      const pf = Math.max(0, Math.min(count - 1, Math.floor(phase * count)));
+      gripPose = pm === 'grab' ? ghPoseLerp(pf / (count - 1) * GH_T[8]) : pm === 'carry' ? ghPoseAt(8) : null;
       if (g.slain) c.globalAlpha = Math.min(1, flick);
       c.imageSmoothingEnabled = false;
       c.drawImage(ghostPxFrame(g, GHOST_PX.includes(g.look) ? g.look : GHOST_PX[0], pm, pf, g.rag === 'T1' || g.rag === 'T2' ? g.rag : ''), -GHOST_OX, -GHOST_OY, GHOST_W, GHOST_H);
     }
     else blitFine(c, ghostSprite(mood, frame), -GHOST_OX, -GHOST_OY, GHOST_W, GHOST_H);
-    if (grab && g.vsnap) { c.imageSmoothingEnabled = false; ghDrawVictim(c, g, Math.min(8, gi), g.alpha, px, py, g._pxPose || null); }
+    if (grab && g.vsnap) { c.imageSmoothingEnabled = false; ghDrawVictim(c, g, Math.min(8, gi), g.alpha, px, py, gripPose); }
     c.restore();
     // клочья тумана, уходящие вверх от призрака
     c.save(); c.globalAlpha = 1;

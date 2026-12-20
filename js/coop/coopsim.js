@@ -600,6 +600,7 @@ function coopList(arr) {
   return out;
 }
 const COOP_UNIT_EX = ['slip', 'burn', 'lantern', 'knock', 'gest', 'gestFace', 'gestUntil', 'netUntil', 'umbrella', 'fleeUntil', 'panicUntil', 'fun', 'hangUntil', 'gp', 'brawl', 'mdr', 'ill', 'fam', 'kp', 'bah', 'xp'];
+COOP_UNIT_EX.push('frostFreezeUntil', 'frostSlowUntil', 'frostDisarmUntil');
 const COOP_WX = ['k', 'target', 'bolt', 'scorch', 'fires', 'rainEnd', 'nextRain'];
 
 // всё, что нечисть, ночь и погода держат вне жителей и клеток
@@ -708,7 +709,10 @@ function coopUnitsBuild() {
   }
   for (const a of Game.animals) {
     if (a.dead) continue;
-    const s = JSON.stringify({ i: a.id, k: a.kind, x: r2(a.x), y: r2(a.y), f: a.face, m: a.moving ? 1 : 0, p: r2(a.phase), l: a.loot || undefined, s: a.state, b: a.burn ? 1 : undefined });
+    // Гостю нужен только рисунок добычи. Владелец и координаты остаются на сервере.
+    const prey = a.kind === 'fox' && a.loot === 'pet' && a.stolenPet?.kind;
+    const pk = prey === 'duck' || prey === 'rabbit' ? prey : undefined;
+    const s = JSON.stringify({ i: a.id, k: a.kind, x: r2(a.x), y: r2(a.y), f: a.face, m: a.moving ? 1 : 0, p: r2(a.phase), l: a.loot || undefined, pk, s: a.state, b: a.burn ? 1 : undefined });
     animals.push({ id: a.id, x: a.x, y: a.y, s });
     aLive.add(a.id);
   }
@@ -1336,6 +1340,7 @@ function coopLampTick(night, dawn) {
 
 // Герой без дела сам отбивается от нечисти поблизости
 function coopAutoFight(u) {
+  if (u.frostDisarmUntil > Game.time) return;
   const H = u.hero;
   if (u.cmd || u.inside || H.stunUntil > Game.time || H.drunkUntil > Game.time || (H.fightCd || 0) > Game.time) return;
   const f = foesNear(u.x, u.y, 3)[0];

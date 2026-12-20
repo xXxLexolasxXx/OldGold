@@ -3,70 +3,53 @@
  const K=2, VIEWS=['S','SE','E','NE','N'];
  const previousSprite=creatureSprite, previousAt=drawCreatureAt;
  const cache=new Map(), parts=new Map(), facing=new WeakMap();
- const pendingFrame=mkCanvas(1,1);
  const cargoCache=new Map();
  const cargoWidth=8, maxCargoEntries=64, maxSpriteEntries=256;
  const [w,h,ax,ay]=CR_SIZE.wolf;
- let views, nativeBounds;
  const api=window.FantasyPublishedWolf={errors:[]};
  const canonical=v=>({SW:['SE',true],W:['E',true],NW:['NE',true]})[v]||[VIEWS.includes(v)?v:'E',false];
- const slate=[[32,27,28],[52,43,43],[72,61,59],[94,83,79],[118,106,99],[145,132,120],[175,160,142],[209,191,167],[234,217,190]];
- const cream=[[55,39,33],[76,54,43],[100,73,54],[126,96,69],[155,124,93],[183,151,114],[208,178,139],[228,202,163],[244,225,190]];
- function coatColour(r,g,b){
-   const ramp=r-b>24&&r>125?cream:slate;
-   const light=(r*3+g*5+b*2)/10;
-   return ramp.reduce((a,c)=>Math.abs((c[0]*3+c[1]*5+c[2]*2)/10-light)<Math.abs((a[0]*3+a[1]*5+a[2]*2)/10-light)?c:a);
- }
- function split(image){
-  const w=image.width,h=image.height,cv=mkCanvas(w,h),c=cv.getContext('2d',{willReadFrequently:true});c.drawImage(image,0,0);const im=c.getImageData(0,0,w,h),d=im.data,labels=new Int32Array(w*h),queue=new Int32Array(w*h),groups=[];let seq=0;
-  for(let i=0;i<w*h;i++){if(labels[i]||d[i*4+3]<220)continue;const id=++seq;let n=0,tail=1,x0=w,y0=h,x1=-1,y1=-1;queue[0]=i;labels[i]=id;while(n<tail){const p=queue[n++],x=p%w,y=(p/w)|0;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);for(const q of [x? p-1:-1,x<w-1?p+1:-1,y?p-w:-1,y<h-1?p+w:-1])if(q>=0&&!labels[q]&&d[q*4+3]>=220){labels[q]=id;queue[tail++]=q;}}groups.push({id,n:tail,x0,y0,x1,y1});}
-  const main=groups.slice().sort((a,b)=>b.n-a.n).slice(0,5).sort((a,b)=>a.x0-b.x0);if(main.length!==5)throw Error('Expected five opaque wolf views');const owners=new Map(main.map((q,i)=>[q.id,i])),bounds=main.map(q=>({...q}));
-  for(const g of groups){if(owners.has(g.id)||g.n<3)continue;let best=-1,dist=Infinity;for(let j=0;j<main.length;j++){const q=main[j],dx=Math.max(q.x0-g.x1,g.x0-q.x1,0),dy=Math.max(q.y0-g.y1,g.y0-q.y1,0),v=dx*dx+dy*dy;if(v<dist){dist=v;best=j;}}if(dist<=1600){owners.set(g.id,best);const b=bounds[best];b.x0=Math.min(b.x0,g.x0);b.x1=Math.max(b.x1,g.x1);b.y0=Math.min(b.y0,g.y0);b.y1=Math.max(b.y1,g.y1);}}
-  return bounds.map((b,j)=>{const out=mkCanvas(b.x1-b.x0+1,b.y1-b.y0+1),g=out.getContext('2d'),pixels=g.createImageData(out.width,out.height);for(let y=b.y0;y<=b.y1;y++)for(let x=b.x0;x<=b.x1;x++){const i=y*w+x;if(owners.get(labels[i])!==j)continue;const o=((y-b.y0)*out.width+x-b.x0)*4;pixels.data[o]=d[i*4];pixels.data[o+1]=d[i*4+1];pixels.data[o+2]=d[i*4+2];pixels.data[o+3]=255;}g.putImageData(pixels,0,0);return out;});
- }
-
- function eyeLandmarks(source,view){
-  if(view==='N'||view==='NE')return [];
-  const Y=.23;
-  const targets=view==='S'?[.34,.66]:view==='SE'?[.76]:[.875],d=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height).data,eyes=[];
-  for(const target of targets){let best=null,score=Infinity;for(let y=Math.max(0,Math.floor((Y-.065)*source.height));y<Math.min(source.height,(Y+.065)*source.height);y++)for(let x=Math.max(0,Math.floor((target-.095)*source.width));x<Math.min(source.width,(target+.095)*source.width);x++){const i=(y*source.width+x)*4;if(d[i+3]<220||d[i]+d[i+1]+d[i+2]>120)continue;const q=((x/source.width-target)/.1)**2+((y/source.height-Y)/.07)**2;if(q<score){score=q;best=[x/source.width,y/source.height];}}if(best)eyes.push(best);}
-  return eyes;
- }
- function nativeBox(){
-  if(nativeBounds)return nativeBounds;
-  const cv=previousSprite('wolf',null,null,1,'E'),fine=cv.fine||1;
-  const d=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,cv.width,cv.height).data;
-  let x0=cv.width,y0=cv.height,x1=-1,y1=-1;
-  for(let i=3;i<d.length;i+=4)if(d[i]){
-   const x=(i>>2)%cv.width,y=((i>>2)/cv.width)|0;
-   x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
-  }
-  nativeBounds={x:x0/fine,y:y0/fine,w:(x1-x0+1)/fine,h:(y1-y0+1)/fine};
-  return nativeBounds;
- }
+ // Baked from assets/fantasy/wolf-atlas.png (SHA-256 1602d75f6ea7a9e2be5759ae907f87ad4e704d5a9dcf964ebfa74818981e781b).
+ // Preserve each detail profile's original registration, coat, eyes and paw joints.
+ // A wolf can enter the scene before image loading or the deferred sprite queue.
+ const bank=PX_FINE===1?
+  {
+   palette:[[0,0,0,0],[155,124,93,255],[183,151,114,255],[72,61,59,255],[145,132,120,255],[208,178,139,255],[118,106,99,255],[94,83,79,255],[126,96,69,255],[175,160,142,255],[52,43,43,255],[32,27,28,255],[228,202,163,255],[244,225,190,255],[41,33,23,255],[234,217,190,255],[52,40,32,255]],
+   S:{"x":11.128465804066543,"y":0.7282809611829961,"dw":9.743068391866913,"dh":21.271719038817004,"cut":14.98033271719039,"limbs":[{"source":0,"x":14.051386321626618,"far":true,"phase":0},{"source":1,"x":17.948613678373384,"far":true,"phase":3.141592653589793},{"source":0,"x":14.051386321626618,"far":false,"phase":4.71238898038469},{"source":1,"x":17.948613678373384,"far":false,"phase":1.5707963267948966}],"pixels":"///////////////////WAQIDAgQFBgMHtggCBwUJAgEHCrYLAQYCAgIBBgq3BwgKDAUCAwO4BgcMDAUDA7gHBwIMDAsHuAcGAQ0NCwe4AQYDDQ0LB7gCAQUMDAEDuAIBCwwMBrgLAQELDQ0HuAICBgUNDQG3AgICAwwCBQG3CwsHDA0NBgW6CwELCwf//6D//////////////////98HAwcCAgIHAgG2CwcCAgIFBgILtgoBBQUCAgEBtwMGDAUMCwgHtwMHDAwFBwe4BwsNDAIHB7gHCw0NBgcBuAcLDQ0DBwa4CgINDAIBAbkIBQILAQK5Bw0NCwECuQINDQUHAQi4AgwMBQcCAgG3BQUNDQUHBwq3BgMKAQv//5n//////////////9YHAQYNBQEHDA0NDAYBAg0EBwOtBwoHBQ0NCAcFDAcBDQ0MBgsGrAMGCgYGDAwCAgcGAgINDAYHAwgKrAYDAQYGBQECAgICCAUIBgEHAa0CBwsGBgYHBgECAQcBBwYDBgKtBQEKAgYIBwcHBwYHCAYBCwEFrQECAwIEBQYDBwcDBwICAgcCAa0IAgcFCQIBBwoLBwICAgUGAgv//////////9b/mgsLhQsLtQEGCoMKAQa0CwgCDAMHAwMMBQELswcFBgYHBwMGAQYCB7MDBQcGBgcDBgcHAgOzAwQHBgYHBwYGBwQDsgcCBgcGDQcHDQYHBAIHsQECAwoLAQcHAQsDCgEGsAYCBAEGDgsBAQoNDgIHAgevCwUCBQwEAQICAgUMDAUFC68DAggNAgwNAgINDAINAQUDrwMDAgUCAQ0DAw8DAgYBAwOuBwMDAQoCBwUDCwUHAgoKAwcHrQcGBwcDDAEHAQYDAQUKBgcGB60GBwEGBAwFCAcQAQUBBAYGBgetBwUCBwcDAQIBAQUBAwYHBQUGrAsKBwUJAQYBDAwNDQEHAQIFAwOtBwoKDQIEBgUNDQwBAQUMAwMDC6wBCgMFBQUBAQUMAQIMBQUDCgGtCgMGBwMNBQUCAgUNDQMHAQcHrQsDBAUBBwgNDQ0NBwEIBQIHC////////////////9Y="},
+   SE:{"x":8.023105360443623,"y":0.7282809611829961,"dw":15.953789279112753,"dh":21.271719038817004,"cut":14.98033271719039,"limbs":[{"source":0,"x":10.333333333333334,"far":false,"phase":0},{"source":1,"x":15.588888888888889,"far":true,"phase":1.5707963267948966},{"source":2,"x":19.75,"far":false,"phase":3.141592653589793},{"source":0,"x":10.333333333333334,"far":true,"phase":4.71238898038469}],"pixels":"///////////////////QBgcEBggHAgIMtgcGBAEBCgUMDbYCBAUCAQoFDAK1AwYCDAIBAwICAbYFDQUBBgoBAQa2AgwCBgcCAQa2CAgMAgEDDAEHtgcBAQIGCgUBC7cBBwEHCwwCuAoHAQsLDQK6B4ALDQW6C4ACBQwLuwUMDAG7BQoLAgu7CwsL//+m///////////////////ZDAEKCgMCAgUEtgIGAwMDAgIFArYBCgMHBwcCBQK2BwMHBgYKDAUCtwcHBgeABQwMtwcHB4EFDA22BgEGC4EBDAy2AwYGgggNDbcGAYIFDA23BgELgQIMArcGAQGBCwwMtwcBBwKACg0NtwcBAgEHCgIMuAoKCgsBDQy8CwEH//+c///////////////////iAQsHCgcIBgu3DAoDBwgBBrgMgAMBCAIBuAWACwEBDAO4CoEBAgwLuAuBAQUMuQuBAQ0MuQuBAQwNuQWBBQ0MuQqBAgwFuQGBAQ0MuQyBAQwNB7gNAYAHAgwNAQu2CwKAAwIMCg0CtgoGC4ALAwsKC///k///////////////1AMFBgYDAQUEBAcCBwYCDQkCCAgFDQwFAqULCgoFAgYDCg0CAQcBAQYEBQ0MDAEHDAcBAaULAwoMAQYHAwwMBQEKAQQGDAwNBQIBBwEHC6UHAwoBAQYGBgEFBQEDBQYGAg0CBwEBAQEHpQsHAwMCAgYGBQMBAgYFAggGBwEIBwEIBwemBgYHBwUFBAIMBgsGBwUBAgYBBwcHBgMHC6UGBwQGCAcCAgwMAQoKAwICBQQBCwcKBwgGC6UHBgQBAQoFDA0CBgMDAwICBQIMCgMHCAEG///////////V/6QLBguDAwq2AwcFggMFAbUKDAsMAwMDAwwItQMNCwwKBgMGBwK0BwcMBwMGBgYDBgqyBwQHAwcHBgcGBgcHBgqxAwkKCgQBBwYHDAMDDAOwCgMGAwwCBwMDCwsBAwsKrwsDBwYFBQYKBw4MAgUBAwcDrwcGAwUFBgwFBQQMDAIBAa8HCgYHDAIBDQUMDA0NDQIBA64LAgYHBgoNDAwFDAwNDQsLC60DBwMEBwMHDAoMAQgCAwwBA6sDAwMHAwQFBgYBAwMMDAEHAwcGCqkLBwMDCgYDBgcCBgQBBAYCAggIAQcQqAMGBwMDCgcGCgYFAQMKCQEFDQICAQMKqAYDCgMDCgQGAwoMAgIHAwMFBQ0MDAYCpwYGBwoEBwoDBgcHAgEFAgQBBgUNDAYCpwsEBgcHBAcDCwYHAQcKBQUFAQUCBQYCDKcKBgYHAgYGBwoHBwQGBgcHDQIFDAECBQGmCwIHBgcMAgQGBwYHAQIMBAYCBw0MDAwD////////////////0g=="},
+   E:{"x":3.0693160813308697,"y":1,"dw":26.86136783733826,"dh":21,"cut":15.07,"limbs":[{"source":0,"x":4.804347826086956,"far":false,"phase":0},{"source":1,"x":9.76595744680851,"far":true,"phase":1.5707963267948966},{"source":2,"x":21.115384615384617,"far":false,"phase":3.141592653589793},{"source":2,"x":21.115384615384617,"far":true,"phase":4.71238898038469}],"pixels":"///////////////////GAwQEAgQCDAa3BAcCAgIBDQG3AwICBQUMDQK3AQEMDA0NAQG3DAwNDQwNAQG2CgUMDQUFBQEDtgECDAIMAQgBC7cFAgwCAgYIuAECBQgBCwq4BgEBAwe7BwYLvQv////1///////////////////OAQMHDAIFBQUMDAcHBwuxBgoKCAUFDA0NAgcGB7IDCwoFAgwMBQEKBwYLsgMKBQUFBQIICgcGCrMKAgwFDAIHBwcGC7QMDAINBQsHBwa2AQENBQMGBwYGtgECBQGABwcIA7YGDAwKgAsHAQG2CA0MggcBAbYBDAyCAwEBtgINDAuBCwEBAQu0AgIFDAKBBgECBwKzAQwCDQULgAcGAQsGC7IHAgoBCwv//6r//////////////////94HBwYIBwYDBwUFBQQGCwOwC4AICwYKBwcMAgUCAgcHtQuAAQ0CBQIFBwe3CwUFBQwKBgu4BQIFDAMBuQUMDAwGArkBDA0NAQW5AQwMDQEFuQwFDQwBBbkMBQICAQK5CwUNDAYCugwNDQoCBbkCDAENBQcMCAu2BgUMDAwCAQEKtgsIAgoBCv//kf//////////////yQMDBgcDCgUNAgUGBAQEBwYBAQYCAgUEAgEEBAYHAwUEBgYFDQIFAQgFlQsDAwcDBwoNDQwCBAQEBAYEBQECAQUEAgICBQYFAgcMAQYGAg0MDQUBApUDBwMDBwEBAgwNBQECBAQGAgwIBQwMAgUBDAUFBQEHDQEEBgQMDAECAwqUCwYHBwcHAgcMAg0BBQIEBgQMAQEHDAINDAwMAgICCAgMAQYGBgwBBgGWCgYGBgYGBQcFBQINAgUCBAIMCgMGBgcMAg0MBQUGDQ0BAQYGAQEHAwqWBgYGBAEBBQgLBQwNBQIECQwMAwMKBwEBBgUIDAgHAgwCBQIHCAcHlwMEBAIEAgwGAQMHDAIFBQUMDAcHBwuBBwcGCAcGAwcFBQUEBgsDmAQHAgICAQ0BBgoKCAUFDA0NAgcGB4ILgAgLBgoHBwwCBQICBwf//////////9H/sQq9AwcLCrgLCwsHAwgKtgsHBgcHDQMCBwuzCwcGBAYKCg0LBwYHC7ILBwQGAQMHAQMCBgYHsQcGBgMJBgMDAwIHBgcMBrAHBgcDBgIKDAUBAwcBCweuCwMHBwoGBgYFBQcDBwQMDgIBrAMHAwYJBwMEBwUNBg0BDAIMDAwBqQMDBwMJAgIGBwQHDQIGDQUFDA0NDQ0KB6cKBwMKCgIEBQYHBwMKDQUMBQUCDAwNC54KhQsHBwQEBgMDAwYFAQIEBAcCAQUGBwECAweaCwcHAwMHAwMHBwcDAwoKAwQJBwMDCgYCBQQCAQMIAQecCwcHBgYGBwMDAwMKBwYHBwMKBgICBwMHAwsDBQcFAgIBAgGbCgsHAwcGBwcDAwMDAwMDBwYHAwsECQMDBwcDAwIGBAYFAQUGmAoHBwsKBgkCBgcDAwMKAwcHCgoKBgoLAQIEAwYEBgMGAgEHBgcNDJgDAwoHBAYJCQQHBwMKCgMHBwcDAwMLCgoJBAcHBAQHAwIMAQIBAQWWCwcDCgoBBgQEBAQGBgMDBwcGBwcHBwcDAwYGBQMDBgQEBgMFAQIFDJYLCgcHCgIMBgYEAgkEBwcHBAYCBwcHBgcHBwMEAgcHBgQCBgYKAwwFBQuVAwcGBwoMBQUCBAIJBgcGAwYFBQYBBgcHBwcDCgQBBgcEAgUBBgEBBQv////////////////L"},
+   NE:{"x":7.809611829944547,"y":0.9223659889094264,"dw":16.380776340110906,"dh":21.077634011090574,"cut":15.04438077634011,"limbs":[{"source":0,"x":9.9875,"far":true,"phase":0},{"source":1,"x":17.420289855072465,"far":true,"phase":3.141592653589793},{"source":0,"x":9.9875,"far":false,"phase":4.71238898038469},{"source":1,"x":17.420289855072465,"far":false,"phase":1.5707963267948966}],"pixels":"///////////////////QBwEGBwQCBgUFB7ULAgQCBAICDAwBtQICAgIEDAwFAQK0CwQCAgQBDQ0CBgK0BgIFAgwMDA0FAQe1DQUMDQ0FDAEHtQoFDQ0MDAEBAQq1AggCDQUCBQEHtgYCAgwFAgIHCrcBAgUCBwG5BwEBBgsDugoBAwcBuwoHBwELuggHCAECugcLAwYH//+n///////////////////aCggBDAICDAwLAwMHAQwFBK8DBwYBAQwMDAMKCwcBDAUBrwoLBgUMDQULBweABwEMBQqwCwUMBQUBBwcHgAsBDAWxAg0BAgYHCAcHgQEMBbALDQwMAYALCAaCAgwCsAIMAgWBCwEBggEMBbAIAQEBgQsCAYICDAywCwIMAYEBAQELgAoMBQWxAg0BgQMDAYILAgWxAgwFgQsBAQuBCAwMsQIMDIELBgEBgQYMDAsLrwEMDQcCCAcIAQOABgEMDQwLrggCDA0NCwoKA4ELCggCAQuuBwoIAgcL//+d///////////////TAwMEBAQDBwwFAgQCBgkGAQcEBgYCBQYHAqYKBwQHBgcDCg0NDAUCBAYCBgEEAgcFAQYBpQsHBwYDAwYBAQ0MDQIFBgcFCAECAQMFAQYLpQMHAwMHBwECAgINDAIFBAYMCAIBCAEFAQamBgcHBwYGAQ0BAQ0FDAUEBAwGAQgGDQEHC6UBBgcHBgYCAgUDAQIMDAIEBQIGBgMGDQUEpQcBBgcEAgYFBQcKCAEMAgIMDAsDAwcBDAUEpQsCBAIEAgIMDAEDBwYBAQwMDAMKCwcBDAUB///////////U/6YLC4MLuAcDggMKtwoHCgMHAwcKtwoGBAcEAwMKtgcEBAYGBgEDAwu1BgIGCQQEBAYKA7QGAwMDBAMEBAIHBwuyCwcEBgcHBwMEAgIGswYHCgoKBgYHAwYFBgKxAwYEBAQEBwMHBAYGAgewCwcGBwYCBAkGAwYDAgYKrwsKAwMKCwoDAgIGAwcBBwasCgoDBgQGBAcDCgMKAgICAQYCCqoDBwYDAwMKBwMEBgcDAwYDBQIFB6kLBwcHBgYGBgMDCgcGCQYDAwoBAwULqAcDCgMKBwMHAwcDAwMLCQQGAwcKAwIHpwcKBwMDAwcGBgYHAwMDCgYHAgMGBwcIAqYHCgoDAwoGBgkCBAcDCgMDAwoEBgcECgUKpQMLAwMDAwcFBAIJBAQHCgcHAwMEBgMGBwWlCwcDBwcDAwcMAQYEBAIHCgEHBwMKBwcGBgKmAwYGBgMHDA0CBQIECQYDBwQGBwYGBgcBB////////////////9E="},
+   N:{"x":11.516635859519408,"y":0.7282809611829961,"dw":8.966728280961183,"dh":21.271719038817004,"cut":14.98033271719039,"limbs":[{"source":0,"x":14.206654343807763,"far":true,"phase":0},{"source":1,"x":17.793345656192237,"far":true,"phase":3.141592653589793},{"source":0,"x":14.206654343807763,"far":false,"phase":4.71238898038469},{"source":1,"x":17.793345656192237,"far":false,"phase":1.5707963267948966}],"pixels":"///////////////////XAgIMCAcEAQa3AQICCwcFBAa3CwUBBgwFAgG4AQwIDQICArgBDQsCDQUCuAoNCwsNAgW4BQ0CAQ0MDLgFCAYLAQwMuAIBCIAIAgW4DAIIgAEBArgNAgGBCwG4DAIIgge3DAIBAboCDAEIAboDAQcKB///o///////////////////3wcGAQcCBQUBtwcGAgUHAQEBtwYCBAwLBgIKtwQEAQwFAgG4AgYMAgwMAbgCBQwCDA0LuAENDAUHDQW4DA0CAgcGBbgNDQgHBwECuAwCAYAIAgW4AQYGgAECDLgBB4EIAgy4B4IIAQIFuwEIAQwCugcDBwgK//+W///////////////XAgYFDQECBgYGBgQKDA0HBq8CBgINCgYEBAQEAwYFDQYGA60LAgYFBQcDAwEEBgMHAgwEAa4LBQQFAgMGAwMGBwcHCwUCAa8BAgIBAQYHBwcHAwEGAQUHrwMMBQECBwEHBwcHBgsCDAevAgIMCAcEAQYHBgEHAgUFAa8BAgILBwUEBgcGAgUHAQEB///////////X/5sLA4QDCrYDBwqCCgcDtgMHAwcKAwMHA7ULAwsGBgcEBgoDtQsDBAcHBwYGBgoLtAMCBgYEBgQEBAYLswoGAgYEBwYKBAQBAbMKBQYGCgoLAwoBBgIDsgEIAwcDAwMDBwMKBAKxBwEKBgYGBgcGBgYHAwYKsAsLBAYDBwoHBwMGBAMHsQsKBwoDAwoKAwoKAwcHsQYBBwsDBwMDBwMKAwYGsAcGAwcGBAYGBwYGBgMLBgevCwcDBgYHBgcDBwcGBgcDCguuBwoHBgMHCgMDCgoHBgcLB68DAwcDAQcDAwoDCgcHBwcDrwMEAwQFAQcKAwMHBgIHBgoKrgoEBgUMCgMDAwMDBQwHBgavBgIHAQUHBwcDBwoKDQYEBK8GBAIFAQoEBgcHBgoBBQYE////////////////1w=="}
+  }:
+  {
+   palette:[[0,0,0,0],[183,151,114,255],[155,124,93,255],[52,43,43,255],[118,106,99,255],[208,178,139,255],[94,83,79,255],[72,61,59,255],[126,96,69,255],[175,160,142,255],[228,202,163,255],[244,225,190,255],[32,27,28,255],[145,132,120,255],[41,33,23,255],[100,73,54,255],[52,40,32,255]],
+   S:{"x":11.128465804066543,"y":0.394947627849664,"dw":9.743068391866913,"dh":21.271719038817004,"cut":14.646999383857057,"limbs":[{"source":0,"x":14.051386321626618,"far":true,"phase":0},{"source":1,"x":17.948613678373384,"far":true,"phase":3.141592653589793},{"source":0,"x":14.051386321626618,"far":false,"phase":4.71238898038469},{"source":1,"x":17.948613678373384,"far":false,"phase":1.5707963267948966}],"pixels":"//////////////////+WAQIDAQQFBgcEtggBBwIJBQgGB7YHAggFAQEBBAO3AggDCgEBBge3BwYGCgoFBwe4BgYBCgoDBrgGBAELCwwGuAYGBwsKDAa4AQgFCwsIBrgBAgQBAQG5AQIMCwoGuAIIAgQLCwK3AQEFAgUCAQK3DAwCCgsLBQq6DAUDAwL//+D//////////////////58EAwYFDQIMAQG2BwYCBQEBBAEDtgMCAQEBAQICDLYHAgUBCgwICLcHBgoKBQYGuAYMCwsBBga4BgwLCgIGArgGDAsLBwYEuAcCCwsBBgi5AQUBBAIBuQQLCgwBAbkBCwsHAggMuAIFAQUCAQEMtwsKCwsKAgIDtwIGBwUD///Z//////////////+WAwQNCgIEBwoLCwoGAgIKDQYHrQcGBAsLBQQICgoEAgULCgYGBqwMBAwEBAsLBQgGBgIKCwsGBgMErAcEBwIEAgsEBQICBQIKBAQCBwIMrAEGAwYGAggEAQECAgIGBgwEAq0BAgMCBgQGCAgGCAYEBAIHAgWtAQIDAQQFBgcEBAMGBQ0CDAEBrQgBBwIJBQgGBwcGAgUBAQQBA60HAggFAQEBBAMDAgEBAQECAgz//////////9baAwOFAwO1AQIDgwMCArQMAQYIAwYHDAQGAgyzAwUKBQMGBgMCBQoMswcKDAQGBgQGBAwKB7MHDAQEBAYHBAQEDAayDA0NBA0FBgYBAQYNDQyxDAEHBwUKBwYKAgcHCQywDAUNAwQOAwICBw8OAwQFsAwBAgUBAgIBAQIFDQIEAgyvBgEKBQoLCwEBCwsFBQUFBq8DBAQKCgoLBwcLBQUBAgQDrgwGBwEDCggKBwMLAgEHAgMHDK0EBAYHBwUIAwwMBwgFBwcHAgSsBwcHBg0ECwEEBxAGAQgEBAYGBwOsBAUCBw0HAgECAgEEAg0GBQEGrQcBBQEGBAEKBQUKAQYEAQUBB6wHBgMCBQENBgoLCwoCAgEKAQMDA6wEAwcKBQICCAoKBAEBCgUHBwKtBgcEAwQKBQEIAgEKCgYHBgcGrQwHAQIGBQEKCgsLAgoGBQIGDP////////////////+W"},
+   SE:{"x":8.023105360443623,"y":0.394947627849664,"dw":15.953789279112753,"dh":21.271719038817004,"cut":14.646999383857057,"limbs":[{"source":0,"x":12.809242144177448,"far":true,"phase":0},{"source":1,"x":19.190757855822547,"far":true,"phase":3.141592653589793},{"source":0,"x":12.809242144177448,"far":false,"phase":4.71238898038469},{"source":1,"x":19.190757855822547,"far":false,"phase":1.5707963267948966}],"pixels":"//////////////////+QBwYEBAQCAQ0FCggDDAwKsAwEDQICAwUFCgUCAwcDArABBAICAgcFCgoCBwcGBwavBwQEBQEBBgUBAggHBwQGA68DAQoKAggDAQIIgAYGBAQMsAUKBQQGBQEEDIAGBgYMsAMCCwICAwECBIAGBgQGsQgBAQEGBwUCBoAGCAazAgQCBgMFAgyADAYCswYGAgwDCwGCBAIMswwGgAwLBYIEAgK0A4ACCwoMgQYCBAy1AQEBBIEGAgICAbQFBQsBDIAMBgQGDLQGDAcH///m//////////////////+fAQUNAgMGBgcGBgy0AQECBQMDBgQCBLUBBQEKgAcICAECtQUFAQWADAICBQG1CgoKBoAHAgIKA7UBCgsMgQIFCrYBCwsMgQIKC7YCCwoMgQIKCrYCCwsFgQELCrYFBQEIgAwFCgG2BwoKDIEGCwq2DAoKCoEBCgsDtQMLAQKBBgoBCgu0AgsLDAKABgULBwsBswYFCAcBDIAEAQMCA///0///////////////lAcFDQQHBQUBBAYBBAQBCgEEBAQKCwoLCKYHDAUCBAcDCgEEBggEBAEKCwoFCAILBwYCpgYMCgEEBgMLBQECBAINDQoFCwoCCAYIAgelBgYDAQ0EBgYBCgUCBwENBAULBQIBAgICBqUHBgcDAgUEBAEHAgEEBwUEBAYBAgYCAgQGDKUGBgYHBQENDQoEBgIEBQEBBgYIBwQIBwYDpQcGBAQEAgENBQoIAwwMCgEFDQIDBgYHBgYMpQwEDQICAwUFCgUCAwcDAgEBAgUDAwYEAgSmAQQCAgIHBQoKAgcHBgcGAQUBCoAHCAgBAv//////////1eUMhAwMtgMGDIIDDAS1DAUMBQcMAwYKAbUHCwMFDAQHBAEBtAcHCgYCBwYGBwYGswQMBgEDDQYEBgcGBLIMBAYHDQ0EBA0KBgYKBrEGBgcEAgYGBgIGCgcCA7AGBwQKBQ0HAw4MDAUGAgawBwQDBAUGBQECDQoBAQIEA64DBgYGCgEKCgUKCwsLCwECB60DAw0EBwUGCgsBCgoKCwsMBgytDAYEDQYHBwsBAQUFAwoLAQysDAMGAw0BBgQGBwcKBQQGBwIEDKoHBgcMBAYGAg0GDQQEBQUCBgYEBxCoDAYGBwcMBgcEBgUCBAYJAgIKAQIGB6kGBgcDBwMNBAMHBQICBgQHCgULCgUGAacGBAYDBgYDBg0GBwIBBQIEBgEFCwsFAQSmDAQNBgcEBgcHBAYEBwMLBQUBAQEKAgIFpwwEBAYCDQQGDAYGAQQGAQELBQUFAgEFAaYMCAYEBgoNDQYHBAcCAQoGBgoECgUBCgEM/////////////////5E="},
+   E:{"x":3.235982747997534,"y":0.6666666666666679,"dw":26.86136783733826,"dh":21,"cut":14.736666666666668,"limbs":[{"source":0,"x":4.861111111111111,"far":false,"phase":0},{"source":1,"x":9.92156862745098,"far":true,"phase":1.5707963267948966},{"source":2,"x":21.433333333333334,"far":false,"phase":3.141592653589793},{"source":2,"x":21.433333333333334,"far":true,"phase":4.71238898038469}],"pixels":"//////////////////+HDQQNDQQFCLcHDQ0BDQEKBbcEBgEBAgoKBbcDBQEKBQoBAbcBCgsKBQsBArcKBQsLAgsCBrcEBQoKAgUCBrcGAQEFAgIIDLcCAgsCAgQEuAMHAQgIgAy5AwIDB7wI/////7X//////////////////44CBwQBCgUCAQoKCgcGBoAGrwgGAwECBQoKCgoDBgYDsQYGBwIKBQoKCgQGBASyCAcHCgIFBQEIBgQGswQHCgEFBQIHBgYGtAwLBQoKAgcGBga1BgoLCgUHBwgItgwFCgUMBwcGCLYMBQUBgQYCArYMCgoCgQYCArYMCgoGgQwCAgy1DAoKAoIEAgG1BAoFCAyBBgIBBwGzCAoLCwgCgAYIAgECA7IDAQMCBwP//+r//////////////////54MCAYCAQgGBQUBBQUNBAcMrwwMBgYDBgYGCwoFBQ0DBrIHgAeABwMLCgUFDQcGuAULBQoBBgK4BQoBCgICBrgECgUKAwIMuAcKCgoHAbkMCgsLAgG5AQoKCwcFDLgDCgoFBgEDuAIBCgoGAQO5AQoLDAEFuQIKBQEMAgoCA7YGBQsLCwECBQa3CAUBBgwHDAz//87//////////////4oGBwQGAwMLCgUNBAkEBAQBBAECAQ0FDQ0GBgYGBAIEBAQBBQoFCAICAZUHBwQHBgYFCwEFBQQNAQQECgYCBQEFAQUNAQECDQYBAQQGDQsKCgEBAgyVBAcHBwQGAQsLBQEFDQ0EBAsHCgEFAgUBBQUBBQUECgUNBAQFCwoIAQOVBAYHBwYCAwIKCwUBAQEEDQELBwIKCgEKBQoKCg0CBwoBDQQECgEGCAaVBwYGBgYEBQQBAgoKCgUBBAIKBQYHAQIKBQoLBQoFBwoKAgQEBAUCBAaWDA0EDQQNAQIEAgELBQUBDQULAwcDBgcBBAoBAQUCAwoCCgkEBAcHA5cNBA0NBAUIAgcEAQoFAgEKCgoHBgaABgwIBgIBCAYFBQEFBQ0EBwyXBw0NAQ0BCgUIBgMBAgUKCgoKAwYGA4EMDAYGAwYGBgsKBQUNAwaYBAYBAQIKCgUGBgcCCgUKCgoEBgQEhAeAB4AHAwsKBQUNBwb//////////9H/sQwDDAy6AwIFAwe3DAQHBgMLBwa0DAYNDQQHBQMFAwYMswwGAQIHAwIEBgYGBLIGBAcEAQYHBw0NBgQCBrAMBgQHBwEEBwEBBwYHAgoMrgcGBgYDDQ0BCgUEAwMBAQoCrQwDAw0EBAYEAwsFBAIKBA4BAgKqAwYHAwEBDQYNBAUKAQUFCgsLCwsLAQeoDAcHAwcBDQ0EBgUHAQsFCgoLCwsLCgykDAcEBAkEBAcEBgUBAgQGBgEBAQECBQIFBQiaDAwDBwMHBwMMDAwHAwMNDQ0EBwwDBQQFAgEEBwcKAgeBBgeYDAYGBAQGBgYHBwcHBAQGBwcMCQkNAwYGDQYFBAUBAQYKAZwMAwYGBgYGBwcHBwcHAwQEBgcGBgENBwcGBwcBBwIGBQQCCgSYAwYHBwMEBAQGBwcHBwcHBgcDAwYGBw0CBAcGDQQHBAQGBgQBBQqYDAYHAwQNCQkNDQYHAwMHBwYGBwcDAwMGDQEHBwQNBAcDBQ0CBgEKlwMGAwMHAg0BDQ0EBAYDAwYGBgYGBgcGBwwNBQIHBA0NBgcBDQECCgeWBgcHBgMLAQ0GDQECBgYHAg0EBAYGBgYHBwcDBQ0EBw0NDQIHBgoLBQGWBgYEBwoKDQ0NAQkNBAYGBg0BAQ0EBAYGBgYHAQQEBgQBDQECBgQLBgH/////////////////ig=="},
+   NE:{"x":7.809611829944547,"y":0.5890326555760943,"dw":16.380776340110906,"dh":21.077634011090574,"cut":14.711047443006779,"limbs":[{"source":0,"x":10.013513513513514,"far":true,"phase":0},{"source":1,"x":17.408450704225352,"far":true,"phase":3.141592653589793},{"source":0,"x":10.013513513513514,"far":false,"phase":4.71238898038469},{"source":1,"x":17.408450704225352,"far":false,"phase":1.5707963267948966}],"pixels":"//////////////////+QAwEEBA0BBAEFCLUGAgQCDQECCgUGtQ0BAQEBAQUKAgG0DAECAQENCwoCBAG0AgEFBQoKCgsBBAK1CgEKCgsFCgIEtQwKCwsLCgIFAga1AQIFCwUFBQEGtgIBAQoBAQEIB7cCAQUFBAIDuAQCAQIMB7kMBwIMAwS7BgYGArsCBgQCAbkMBgMGAgL//+f//////////////////5oMAggKAQ0BCgwGBgYKBQUJrwMGAgECCgoKAwMDBgUKBQKvBwYEAQUKBQQHB4AGAgoFArAMAQoFCgIGBgaABgIKAbECCgEFAgYEBgaBAgoFsQsLBQGABggEA4ECCwWwBQsBCgyADAICggEKBbAIAQEFgQwCAoIBCgWwBAIFAoEIAQIMgQoLBbADAQoEgQYGAoEMAwEBsQELBYEMCAKCBgUKsQEKCoEMAgIDgQgKC7ECCwoMgAQGBgIGgAYCCgsLrwgFCgsGAwYGBAOAAwQBCgEDrgQGAQUBA///3f//////////////kwMEDQ0NBwYLAQoBAQQBBAQGDQQEAgEBBgGmDAQNBAQGBgwKCwoFAg0EAQYIDQ0CBQIEAaYGBwQHBwYEAgsKCwUFDQQFCAIBAgMLAQQDpQQGBgcGBgQIBQoLCwEFBAQFCAEBAgQKAgSmBgYHBgQGBAoBCAsBCgUNBAoIAQIDBQEGA6UGBAQGBAQBAgoHAQUKCgENBQEGBgcBCgEEpQMBBAQNAQQBBQgMAggKAQ0BCgwGBgYKBQUJpQYCBAINAQIKBQYDBgIBAgoKCgMDAwYFCgUCpQ0BAQEBAQUKAgEHBgQBBQoFBAcHgAYCCgUC///////////U7Ay4BweCAwO3DAYHBwMHBge3BwwEBAQHBge2DAYNBgQNBAMHBrQMBw0BDQ0EBAQDA7QGDQ0DDQQJDQ0GAwyyBwMNBgYGBwYJDQIGswcEBwYHBAQGBgQFBwGxDAwEDQYEAwYEBAcCAQKwDAcEDQQBDQ0EAwQEAgIMsAMMAwMNAwYBAQ0HBwIGAq4HBA0EBgYDBwcNAQENBAQBA6sDAwcHAwYEBA0EBgcDAgQKAQUEqQcGBAYEBAYGBwcDDQQNBgcHAwEGBQOoBwYDBwYGBgYGBgcHAwMJDQYHBwMHAQynAwMHBwcHBwYEBAYHBwcDBAQNAwQGBgQCpgYMAwYHBwcEDQENBgcHBwYDBw0GBA0GAQSlDAQHBgMDBwIEDQEBDQcDBgYHAw0NBw0HCqYBAwcHBwMMCwECDQ0NBgcIBAYHBgYGBAQBpQwHBAYEBwcKCw0BAgEBBAcGDQQGBgYEBAEG/////////////////5E="},
+   N:{"x":11.516635859519408,"y":0.394947627849664,"dw":8.966728280961183,"dh":21.271719038817004,"cut":14.646999383857057,"limbs":[{"source":0,"x":14.206654343807763,"far":true,"phase":0},{"source":1,"x":17.793345656192237,"far":true,"phase":3.141592653589793},{"source":0,"x":14.206654343807763,"far":false,"phase":4.71238898038469},{"source":1,"x":17.793345656192237,"far":false,"phase":1.5707963267948966}],"pixels":"//////////////////+XAgEKAgQEAgS3AQEFDAwFDQS3BAUCBAUFAgS4BQUECwEBAbgCCwwFBQ0BuAwLDAwLBQG4AwsCAgoFCrgKAQIDAQsKuAECAgwIAQW4CgEEgAICAbgKAQiAAwMCuAoBCIIItwMBAgiCA7YHCwIEAroGAQgGBP//4///////////////////nwYGBAYBBQUCtwYEAQECAgECtwYNAQoHAgEDtw0NDQoDAQG4AQ0FBQUKArgBAQsCCgoMuAEKCwUICwO4CgoKAQMBCrgLCgQCBgQCuAoBAoAGAgW4AQIEgAQBBbgCDIEIBQq4BIIEAgUMuwIEAgsGugQGBgUG///W//////////////+XAgIFCwEEBA0GBA0MAQoGBK8CBA0LAw0EDQ0NBgQKCwYIA60MAQQBCgQDBgINAgcEAQsEBAOtDAEEBQEHBAcHDQYGBwwKAQKvAQECAQMEBgYEBwYCCAEFBK8CAQUCAQQEBgYGBgQMAgoGrwIBCgIEBAIEBgYEBgEFBQKvAQEFDAwFDQQGBAEBAgIBAq8EBQIEBQUCBAYNAQoHAgED///////////X2wwDhAwMtgcGA4IMBgO2BwYHDAwMBgYGtgcHBAQGBAQHB7UMAwQNBAYEDQYDA7QGAgQEDQQNBgQGB7QNAQ0NDQ0GAQIBBLMEAQEDBgMHAwYCAQQEsgEJBwcGBgcHBwcGAQKxAgIHBwQEBgcGBgQHBAYMsAwHBw0GBAYGBAYEBAcEsQMGBgMDBwcDAwMMBAQDsQcCBgcDDAcDBwwHBwQGsAwEBgMGBAYGBgYEBAMHDQavBgYMBg0EBAQGBAYNBAwHBq8HDAYNBgYDAwcHBwYEBAwGrwYHBgYEBgcGBwYDBgcEBgavDA0GBAUCBAMDBwcEAgcEDAOuDA0EAQUHBwMHAwYBBQYEBq8HAQQECgQDBgcGBwMLBg0ErwYCDQECDA0GBwYGAwoNBA3/////////////////lw=="}
+  };
  function baseParts(view){
   if(parts.has(view))return parts.get(view);
-  const source=views[VIEWS.indexOf(view)],reference=views[VIEWS.indexOf('E')],b=nativeBox();
-  const cv=mkCanvas(w*K,h*K),c=cv.getContext('2d',{willReadFrequently:true});
-  const sc=Math.min(b.w/reference.width,b.h/reference.height),dw=source.width*sc,dh=source.height*sc;
-  const x=(view==='E'?b.x+b.w/2:ax)-dw/2,y=b.y+b.h-dh;
-  c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(source,x*K,y*K,dw*K,dh*K);
-  const image=c.getImageData(0,0,cv.width,cv.height),d=image.data;
-  for(let i=0;i<d.length;i+=4){if(d[i+3]<140){d[i+3]=0;continue;}d[i+3]=255;const shade = coatColour(d[i],d[i+1],d[i+2]); d.set(shade,i);}
-  c.putImageData(image,0,0);const cut=y+dh*.67,top=y+dh*.5,projection=new Int32Array(cv.width);
-  // Locate the actual drawn paws. There may be only two visible paws from the
-  // front/back; hidden legs are not duplicated into four artificial limbs.
-  for(let py=Math.max(0,Math.floor((ay-dh*.13)*K));py<Math.min(cv.height,Math.ceil(ay*K));py++)for(let px=0;px<cv.width;px++)if(d[(py*cv.width+px)*4+3])projection[px]++;
-  const groups=[];for(let px=0;px<cv.width;){if(!projection[px]){px++;continue;}const a=px;let sum=0,weighted=0;while(px<cv.width&&projection[px]){sum+=projection[px];weighted+=projection[px]*px;px++;}groups.push({x:weighted/sum/K,weight:sum});}const feet=groups.sort((a,b)=>b.weight-a.weight).slice(0,4).sort((a,b)=>a.x-b.x).map(q=>q.x);if(!feet.length)feet.push(ax);if(feet.length===1){feet.splice(0,1,x+dw*(view==='E'?.32:.3),x+dw*(view==='E'?.78:.7));}
-  const buffers=Array.from({length:feet.length+2},()=>new Uint8ClampedArray(d.length));
-  for(let py=0;py<cv.height;py++)for(let px=0;px<cv.width;px++){const i=(py*cv.width+px)*4;if(!d[i+3])continue;const yy=(py+.5)/K,xx=(px+.5)/K;let leg=0;for(let j=1;j<feet.length;j++)if(Math.abs(xx-feet[j])<Math.abs(xx-feet[leg]))leg=j;const ids=[];if(yy<cut+.65)ids.push(yy<top?feet.length+1:feet.length);if(yy>=cut-.65)ids.push(leg);for(const id of ids)buffers[id].set(d.subarray(i,i+4),i);}
-  const layers=buffers.map(buf=>{const v=mkCanvas(cv.width,cv.height),g=v.getContext('2d'),im=g.createImageData(cv.width,cv.height);im.data.set(buf);g.putImageData(im,0,0);return v;});
-  // Preserve the authored pupils when a 500px portrait becomes a tiny 2x
-  // game animal. Back views are explicitly excluded, never given a face.
-  const hc=layers[feet.length+1].getContext('2d');hc.fillStyle='#292117';for(const[ex,ey]of eyeLandmarks(source,view))hc.fillRect(Math.round((x+ex*dw)*K),Math.round((y+ey*dh)*K),1,1);
-  if(view!=='N'&&view!=='NE'){const ny=.34,nx=view==='S'?.5:view==='SE'?.94:.985;hc.fillStyle='#342820';const px=Math.min(cv.width-1,Math.round((x+nx*dw)*K)),py=Math.round((y+ny*dh)*K); if(d[(py*cv.width+px)*4+3])hc.fillRect(px,py,1,1);}
-  const limbs=feet.map((x,i)=>({source:i,x,far:!!(i%2),phase:i*Math.PI*.5}));if(feet.length===2){limbs.splice(0,2,{source:0,x:feet[0],far:true,phase:0},{source:1,x:feet[1],far:true,phase:Math.PI},{source:0,x:feet[0],far:false,phase:Math.PI*1.5},{source:1,x:feet[1],far:false,phase:Math.PI*.5});}else if(feet.length===3){const missing=feet[1]-feet[0]>feet[2]-feet[1]?0:2;limbs.push({source:missing,x:feet[missing],far:true,phase:Math.PI*1.5});}
-  const p={w,h,ax,x,y,dw,dh,cut,limbs,legs:layers.slice(0,feet.length),body:layers[feet.length],head:layers[feet.length+1]};parts.set(view,p);return p;
+  const {pixels,...pose}=bank[view], bytes=atob(pixels);
+  const layers=[];
+  // Palette indices < 128 are single pixels. A high bit skips 1..128
+  // transparent pixels. Each layer occupies one full 2x frame.
+  for(let i=0;i<bytes.length;){
+   const cv=mkCanvas(w*K,h*K),ctx=cv.getContext('2d');
+   const image=ctx.createImageData(cv.width,cv.height);
+   let pos=0;
+   while(pos<image.data.length){
+    const code=bytes.charCodeAt(i++);
+    if(code>=128)pos+=(code-127)*4;
+    else{image.data.set(bank.palette[code],pos);pos+=4;}
+   }
+   ctx.putImageData(image,0,0);
+   layers.push(cv);
+  }
+  const head=layers.pop(),body=layers.pop();
+  const p={w,h,ax,...pose,legs:layers,body,head};
+  parts.set(view,p);
+  return p;
  }
 
  function paint(c,p,view,f){
@@ -118,7 +101,15 @@
   else if(u.action?.path?.[u.action.i||0]){const p=u.action.path[u.action.i||0];dx=p[0]+.5-u.x;dy=p[1]+.5-u.y;}
   else if(u.tx!=null&&u.ty!=null&&(u.tx||u.ty)){dx=u.tx-u.x;dy=u.ty-u.y;}
   if(Math.hypot(dx,dy)<.01&&old&&u.moving){dx=u.x-old.x;dy=u.y-old.y;}
-  const dir=Math.hypot(dx,dy)>.001?['E','SE','S','SW','W','NW','N','NE'][(Math.round(Math.atan2(dy,dx)/Math.PI*4)+8)%8]:old?.dir||(view==='E'&&face<0?'W':view);facing.set(u,{x:u.x,y:u.y,dir});return dir;
+  let dir=old?.dir||(view==='E'&&face<0?'W':view);
+  if(Math.hypot(dx,dy)>.001){
+   dir=['E','SE','S','SW','W','NW','N','NE'][(Math.round(Math.atan2(dy,dx)/Math.PI*4)+8)%8];
+  }else if(old&&u.tx!=null&&u.ty!=null&&face!==old.face){
+   // A stationary co-op animal may receive only a new facing in its packet.
+   dir=dir.replace(/[EW]$/,face<0?'W':'E');
+  }
+  facing.set(u,{x:u.x,y:u.y,dir,face});
+  return dir;
  }
 
  function paintBody(c,f,load,v){
@@ -170,14 +161,6 @@
    const [v,flip]=canonical(view), frame=f==null?null:((f|0)%12+12)%12;
    const key=[v,flip,frame,load||''].join('|');
    if(cache.has(key)){const hit=cache.get(key);cache.delete(key);cache.set(key,hit);return hit;}
-   if(R.inFrame&&R.cam.z<=1&&spriteDefer('wolf:'+key,()=>sprite(f,load,view))){
-     const suffix='|'+(load||'');
-     for(const phase of [null,0,1,2,3,4,5,6,7,8,9,10,11]){
-       const previous=cache.get([v,flip,phase].join('|')+suffix);
-       if(previous)return previous;
-     }
-     return pendingFrame;
-   }
    const cv=mkCanvas(w*K,h*K);
    const c=cv.getContext('2d',{willReadFrequently:true});
    c.scale(K,K);c.imageSmoothingEnabled=false;
@@ -190,25 +173,18 @@
    if(cache.size>maxSpriteEntries)cache.delete(cache.keys().next().value);
    return cv;
  }
- api.ready=new Promise(resolve=>{
-   const im=new Image();
-   im.onload=()=>{try{views=split(im);}catch(e){api.errors.push(e.message);}resolve();};
-   im.onerror=()=>{api.errors.push('assets/fantasy/wolf-atlas.png');resolve();};
-   im.src='assets/fantasy/wolf-atlas.png';
- });
+ api.ready=Promise.resolve();
  creatureSprite=function(kind,f,load,n,view){
-   return kind==='wolf'&&views?sprite(f,load,view):previousSprite(kind,f,load,n,view);
+   return kind==='wolf'?sprite(f,load,view):previousSprite(kind,f,load,n,view);
  };
  drawCreatureAt=function(c,kind,x,y,face,moving,phase,load,n,view='E'){
-   if(kind!=='wolf'||!views)return previousAt(c,kind,x,y,face,moving,phase,load,n,view);
+   if(kind!=='wolf')return previousAt.apply(this,arguments);
    const entity=Game.animals.find(a=>a.kind==='wolf'&&Math.round(a.x*TILE)===x&&Math.round(a.y*TILE+4)===y);
    const dir=heading(entity,face,view);
    const [v,flip]=canonical(dir);
    const result=previousAt(c,kind,x,y,flip?-1:1,moving,phase,load,n,v);
-   const frame=moving?Math.floor(phase*crFrames(kind)/4)%crFrames(kind):null;
-   if(v==='E'&&load&&sprite(frame,load,v)!==pendingFrame){
-     const strip=cargoCache.get(load)||(R.inFrame&&R.cam.z<=1&&spriteDefer('wolf-cargo:'+load,()=>cargoOverflow(load))?null:cargoOverflow(load));
-     if(!strip)return result;
+   if(v==='E'&&load){
+     const strip=cargoOverflow(load);
      c.save();
      c.translate(x,y);
      if(flip)c.scale(-1,1);

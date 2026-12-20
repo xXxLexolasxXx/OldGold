@@ -112,6 +112,117 @@ NA_LAIR.frost = { name: 'Ледяной шпиль', w: 92, h: 92, ax: 46, ay: 7
   };
 }
 
+// Вьюга духа льда. Точка остаётся там, где цель была в начале замаха.
+function frostBlizzardTick(N, tg, dt) {
+  if (N.k !== 'frost' || neuFrostLook(N) !== 'B' || !neuAlive(N) || N.hp <= 0 ||
+      N.winT > 0 || !N.tg || neuUnitOut(tg)) {
+    if (N.frostStorm) N.frostStorm = null;
+    return false;
+  }
+  const now = Game.time;
+  let storm = N.frostStorm;
+  if (!storm) {
+    if (now < N.stormNext || (N.st === 'atk' && N.atkT < NA_ATK_T) ||
+        Math.hypot(tg.x - N.x, tg.y - N.y) > 5 || !waterVortexClear(tg, N)) return false;
+    storm = N.frostStorm = {x:tg.x, y:tg.y, radius:1.8, start:now, hitAt:now + 1.9, end:now + 2.35, hit:false};
+    N.stormNext = storm.end + 9;
+    N.face = storm.x >= N.x ? 1 : -1;
+    N.vf = storm.y - N.y > Math.abs(storm.x - N.x) * 1.2 ? 1 : 0;
+    sfxAt('chime', storm.x * TILE, storm.y * TILE, 0.45);
+  }
+  if (now >= storm.end) {
+    N.frostStorm = null;
+    N.atkT = NA_ATK_T;
+    return false;
+  }
+  // Поза берётся из обычного замаха. В состояние atk не входим — в combat.js
+  // оно запускает отдельный удар по цели. Пока идёт заклинание, дух не шагает.
+  N.st = 'chase';
+  N.hit = now >= storm.hitAt ? 1 : 0;
+  N.atkT = N.hit ? 0.24 + (NA_ATK_T - 0.24) * (now - storm.hitAt) / (storm.end - storm.hitAt)
+    : 0.24 * (now - storm.start) / (storm.hitAt - storm.start);
+  N.fr = naAtkFr(N.atkT);
+  if (!storm.hit && now >= storm.hitAt) {
+    storm.hit = true;
+    N.cdA = Math.max(N.cdA, NSPEC.frost.cd);
+    // Проверяем весь путь в момент удара, включая углы зданий. Преграда,
+    // возникшая во время замаха, также перекрывает заклинание.
+    if (waterVortexClear(storm, N)) frostBlizzardHit(N, storm);
+  }
+  return true;
+}
+
+function frostBlizzardHit(N, storm) {
+  const damage = 7 * (1 + ((N.lv || 1) - 1) * 0.5) * dif().neuDmg;
+  sfxAt('chime', storm.x * TILE, storm.y * TILE, 0.85);
+  for (const u of Game.units) {
+    if (neuUnitOut(u) || !isPerson(u) || u.type === 'carter' || u._bog || u.glide || u.dzLift ||
+        u.downUntil > Game.time || u.hero?.downT > Game.time || u.hero?.rollT > Game.time || u.anim === 'knocked' ||
+        Math.hypot(u.x - storm.x, u.y - storm.y) > storm.radius ||
+        !waterVortexClear(u, storm) || !waterVortexClear(u, N)) continue;
+    if (u.hero && Math.random() < 0.1 + heroStats(u.hero).agi * 0.004) {
+      floater(u.x, u.y - 1.8, 'Увернулся!', '#cfe8ff');
+      continue;
+    }
+    if (u.hero) u.frostSlowUntil = Math.max(u.frostSlowUntil || 0, Game.time + 2.5);
+    else u.frostFreezeUntil = Math.max(u.frostFreezeUntil || 0, Game.time + 1.75);
+    if (u.hero || u.rec) {
+      const def = u.hero ? heroDef(u) : u.rec.armor ? 0.3 : 0;
+      neuHurtUnit(u, damage * (1 - Math.min(0.6, def)));
+      if (u.hero && u.hero.hp <= 0) neuHeroDown(N, u);
+    } else injure(u, 'leg');
+    u.ouchUntil = Game.time + 0.5;
+    fxBurst(u.x * TILE, u.y * TILE - 12, 9, [ICE.hi, ICE.lt, ICE.md], 50, 38, 0.45, 1.5, 120, true);
+  }
+}
+
+// Кромка совпадает с кругом попадания на карте. Снежная дуга внутри
+// сжимается до удара, а после него осколки летят от центра к кромке.
+function frostBlizzardDraw(c, N) {
+  const s = N.frostStorm, now = Game.time;
+  if (!s || now < s.start || now >= s.end || N.st === 'die' || N.winT > 0) return;
+  const r = s.radius * TILE, t = now - s.start, turn = 2 * Math.PI;
+  const p = Math.min(1, t / (s.hitAt - s.start)), burst = Math.max(0, (now - s.hitAt) / (s.end - s.hitAt));
+  const snap = n => Math.round(n * 2) / 2;
+  function pixel(x, y, w, h, color) {
+    c.fillStyle = color;
+    c.fillRect(snap(x - w / 2), snap(y - h / 2), w, h);
+  }
+  c.save();
+  c.translate(snap(s.x * TILE), snap(s.y * TILE));
+  c.globalAlpha *= 1 - burst * burst;
+  // Тёмная окантовка остаётся видимой и на снегу.
+  for (let i = 0; i < 96; i++) {
+    const a = i * turn / 96, x = r * Math.cos(a), y = r * Math.sin(a);
+    pixel(x, y, 5, 5, '#18375a');
+    pixel(x, y - 0.5, 3.5, 3.5, i / 96 <= p ? ICE.hi : ICE.md);
+    if (i % 12 === 0) {
+      pixel(x, y, 6, 11, ICE.dp);
+      pixel(x, y, 4, 9, ICE.glow);
+      pixel(x, y - 1, 2, 6, ICE.hi);
+      pixel(x, y - 1, 8, 1.5, ICE.hi);
+    }
+  }
+  for (let i = 0; i < 72; i++) {
+    const f = (i % 12) / 12, a = turn * (Math.floor(i / 12) + 0.75 * f) / 6 + t * 3.6;
+    const d = (r - 5) * (burst ? burst : 1 - p) * (0.74 + 0.26 * f);
+    const x = Math.cos(a) * d, y = Math.sin(a) * d;
+    pixel(x, y + 1.5, 3, 3, ICE.dk);
+    pixel(x, y, 3, 2, f < 0.5 ? ICE.md : ICE.hi);
+  }
+  for (let i = 0; i < 36; i++) {
+    const a = i * 2.4 + t * 2.2, d = (r - 7) * (0.22 + 0.78 * ((i * 13) % 35) / 35);
+    const x = d * Math.cos(a), y = d * Math.sin(a) - 9 * ((i * 0.28 + t * 1.5) % 1);
+    pixel(x + 1, y + 1, 3, 2, ICE.dk);
+    pixel(x, y, 2, 2, ICE.hi);
+    if (i % 5 === 0) {
+      pixel(x, y, 6, 1, ICE.hi);
+      pixel(x, y, 1, 6, ICE.hi);
+    }
+  }
+  c.restore();
+}
+
 // ---------- Параметры и подключение к нейтралам (neutrals.js грузится раньше) ----------
 
 if (typeof NSPEC !== 'undefined') {

@@ -550,6 +550,7 @@ function updateEnts(dt) {
         if (e.t >= 1.8) e.state = 'done';
         break;
     }
+    if (e.water) waterVortexTick(e, dt, night);
     if (e.state === 'done' && e.o) { e.o.awake = false; e.o.res = false; }
     if (e.state === 'done') e.dead = true;
   }
@@ -1288,7 +1289,8 @@ function drawVictim(c, e) {
   // пальцы поверх гнома: к кадру g4 сжимаются, до этого кисть раскрыта
   const k = gi < 3 ? 0 : gi === 3 ? 0.5 : 1;
   const pal = e.water ? { out: '#0a2744', fill: '#4aa6dc', hi: '#e8fbff' } : (() => { const L = ENT_LOOK[entBase(e).kind], LL = L.limb || L; return { out: '#140a05', fill: LL.bark, hi: LL.light }; })();
-  if (gi >= 2) drawGrip(c, Math.round(h.x), Math.round(h.y), f, k, pal, e.water ? 1.35 : 1.35);
+  if (e.water) pal.water = true;
+  if (gi >= 2) drawGrip(c, Math.round(h.x), Math.round(h.y), f, k, pal, 1.35);
   if (!held) { c.fillStyle = '#ff6040'; c.font = 'bold 9px serif'; c.fillText('!', Math.round(gx) - 1, Math.round(gy) - 32); }
 }
 

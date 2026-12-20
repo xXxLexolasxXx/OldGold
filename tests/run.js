@@ -115,6 +115,11 @@ scriptTest('banish: изгнание — молитва по клику (и в �
 scriptTest('banshee: банши — призрак с кладбища: сама нападает, ранит героя, гибнет от оружия, святая сила — половина', 'banshee-test.js');
 scriptTest('ghosts: призраки смертны — здоровье, святые силы снимают половину, опыт за победу, раненый удирает, выходят реже', 'ghost-hp-test.js');
 scriptTest('ghosts: погибший гном возвращается первой следующей ночью, переживает загрузку и сохраняет свой образ', 'fallen-night-test.js');
+scriptTest('ghosts: профессии и имена павших, вечерняя загрузка, скелеты и обычные призраки', 'fallen-roster-test.js');
+scriptTest('elements: воронка, препятствия, груз и возвращение к поручению', 'water-vortex-test.js');
+scriptTest('elements: вьюга, урон, заморозка и уклонение', 'frost-blizzard-test.js');
+scriptTest('elements: щит, погоня, прямой ход, стены и запрет удара на пять секунд', 'frost-guard-test.js');
+scriptTest('troll-motion: движение троллей и контакт в бою', 'troll-motion-test.js');
 scriptTest('reaper: жнец смертен — стихии, фазы, изгнание ранит, рассвет, награда, сейв, кооп, баланс боя', 'reaper-test.js', LONG ? [] : ['--quick']);
 scriptTest('lantern: днём фонари выключены, вечером горят, на рассвете гаснут', 'lantern-test.js');
 scriptTest('sick: болезни и лазарет, сохранение', 'sick-test.js');

@@ -52,7 +52,9 @@ function serializeNight() {
     }
     skels.push(row);
   }
-  const fallen = (Game.ghosts || []).filter(g => g.fallen).map(g => {
+  const fallen = [], ambient = [];
+  for (const g of Game.ghosts || []) {
+    if (g.kind === 'reaper') continue; // separate encounter
     // Unit objects and renderer caches cannot cross a save. Restore an unfinished
     // strike against the same resident using the normal saved unit order.
     const data = {};
@@ -62,9 +64,11 @@ function serializeNight() {
     if (g.vsnap) data.vsnap = { ...g.vsnap };
     if (g.atkU) data.strikeUnit = Game.units.indexOf(g.atkU);
     if (g.tg) data.targetUnit = Game.units.findIndex(u => u.id === g.tg);
-    return data;
-  });
+    (g.fallen ? fallen : ambient).push(data);
+  }
   return { ni: Game.entNight, wn: !!Game.wasNight, ents, skels,
+    // [] is an intentionally empty evening. Don't reroll it on load.
+    ambient,
     pendingFallen: Game.fallenPending?.length ? Game.fallenPending.map(entry => ({ ...entry })) : undefined,
     fallen: fallen.length ? fallen : undefined };
 }
@@ -83,16 +87,23 @@ function applyNight(n) {
     Game.ents.push(newEnt(k === 'r' ? { rock: true, i, o, hx, hy, x: hx + 0.5, y: hy + 0.5 } : { i, o, hx, hy, x: hx + 0.5, y: hy + 0.5 }));
   }
   Game.nightEntTotal = Game.ents.length;
-  // Ambient ghosts reappear as before. Individual residents resume their own state.
+  // Both populations keep their own targets and appearance across dusk.
   Game.fallenPending = (n.pendingFallen || []).map(entry => ({ ...entry }));
-  Game.ghosts = (n.fallen || []).map(({ strikeUnit, targetUnit, vsnap, ...saved }) => {
-    const ghost = { ...saved, fallen: true };
+  function restoreGhost({ strikeUnit, targetUnit, vsnap, ...saved }, fallen) {
+    const ghost = { ...saved };
+    if (fallen) ghost.fallen = true;
+    else delete ghost.fallen;
     if (vsnap) ghost.vsnap = { ...vsnap };
     if (strikeUnit != null) ghost.atkU = Game.units[strikeUnit] || null;
     if (targetUnit != null) ghost.tg = Game.units[targetUnit]?.id;
     return ghost;
-  });
-  if (Game.entNight != null && Game.entNight === nightIndex() && isNightNow() && !isDawnNow()) ghostsSpawn(ghostsWant());
+  }
+  Game.ghosts = (n.fallen || []).map(g => restoreGhost(g, true));
+  if (Array.isArray(n.ambient)) {
+    for (const g of n.ambient) Game.ghosts.push(restoreGhost(g, false));
+  } else if (Game.entNight != null && Game.entNight === nightIndex() && (isEveningNow() || isNightNow()) && !isDawnNow()) {
+    ghostsSpawn(startNights() <= 1 && START_GRACE.on && !Game.noGrace ? START_GRACE.firstGhosts : ghostsWant());
+  }
   for (const [x, y, carry] of n.skels || []) {
     const skel = skelRise(x, y, Math.random() * 2);
     if (!carry || (carry.state !== 'grab' && carry.state !== 'sink') ||
@@ -131,6 +142,9 @@ function serializeGame() {
       type: u.type, x: u.x, y: u.y, food: u.food, look: u.look, home: u.home ? u.home.id : 0,
       homePen: u.homePen || 0, homeStable: u.homeStable || 0, smoker: u.smoker, xp: u.xp || undefined,
       spireCamp: u.hero ? u._spireCamp : undefined,
+      frostDisarmUntil: u.frostDisarmUntil > Game.time ? u.frostDisarmUntil : undefined,
+      frostFreezeUntil: u.frostFreezeUntil > Game.time ? u.frostFreezeUntil : undefined,
+      frostSlowUntil: u.frostSlowUntil > Game.time ? u.frostSlowUntil : undefined,
       spireTarget: u.hero && u.cmd && u.cmd.spire ? [u.cmd.tx, u.cmd.ty] : undefined,
       h: u.hero || undefined, tm: u.teamOf && Game.units.some(x => x.id === u.teamOf) ? Game.units.findIndex(x => x.id === u.teamOf) : undefined,   // герой и его напарник; напарник того, кого уже нет в списке, не пишется как -1 (иначе сейв после загрузки отличался)
     })),
@@ -245,6 +259,9 @@ function applySave(s) {
     u.x = d.x; u.y = d.y; u.food = d.food; u.look = d.look;
     u.homePen = d.homePen || 0; u.homeStable = d.homeStable || 0; u.xp = d.xp || 0;   // старые сохранения: выслуги нет
     if (d.smoker !== undefined) u.smoker = d.smoker;
+    for (const key of ['frostFreezeUntil','frostSlowUntil','frostDisarmUntil']) {
+      if (Number.isFinite(d[key]) && d[key] > s.time) u[key] = Math.min(d[key],s.time+5);
+    }
     const home = byId.get(d.home);
     if (home) { u.home = home; if (!(home.worker && home.worker.home === home)) home.worker = u; }   // второй работник (ур.3) первого не вытесняет
     if (d.h) { u.hero = d.h; if (u.type === 'hero') { Game.hero = u; u.smoker = false; } }
@@ -356,9 +373,10 @@ function saveSanitize(s) {
     for (const n of group) if (n && n.target !== undefined)
       n.target = Number.isInteger(n.target) && remap[n.target] >= 0 ? remap[n.target] : undefined;
   }
-  if (s.night?.fallen) {
-    s.night.fallen = Array.isArray(s.night.fallen) ? s.night.fallen.filter(g => g && fin(g.x) && fin(g.y)) : [];
-    for (const g of s.night.fallen) for (const field of ['strikeUnit', 'targetUnit']) {
+  for (const key of ['fallen','ambient']) if (s.night?.[key]) {
+    const group = s.night[key];
+    s.night[key] = Array.isArray(group) ? group.filter(g => g && fin(g.x) && fin(g.y) && g.kind !== 'reaper') : [];
+    for (const g of s.night[key]) for (const field of ['strikeUnit', 'targetUnit']) {
       if (g[field] !== undefined) g[field] = Number.isInteger(g[field]) && remap[g[field]] >= 0 ? remap[g[field]] : undefined;
     }
   }

@@ -217,13 +217,43 @@ function camp4DrawStone(c) {
   c.restore();
 }
 
+let camp4LitPanes = null;
 function camp4DrawSpire(c) {
   if (typeof foeTowerSprite !== 'function') return;
   const spr = foeTowerSprite(false), [sx, sy] = CAMP4.spire, t = Game.time;
   const ox = Math.round(sx * TILE - spr.cx), oy = Math.round(sy * TILE - spr.base);
-  c.save(); c.globalAlpha = 0.85; c.drawImage(spr.cv, ox, oy); c.restore();
+  c.save(); c.globalAlpha = 0.85; c.imageSmoothingEnabled = false;
+  c.drawImage(spr.cv, ox, oy, spr.W, spr.H); c.restore();
   c.save(); c.globalCompositeOperation = 'lighter';
-  (spr.wins || []).forEach(([wx, wy, w, h], i) => { c.fillStyle = `rgba(150,255,100,${0.5 + 0.3 * Math.sin(t * 1.7 + i)})`; c.fillRect(ox + wx - w / 2, oy + wy - h / 2, w, h); });
+  if (spr.panes) {
+    const pulse = Math.sin(t * 1.7);
+    spr.panes(c, ox, oy, .68 + .24 * pulse);
+    // Reserve alpha only in the glass. Later actors and trees close the
+    // openings with their own coverage, including individual leaf pixels.
+    const n = nightAmt();
+    if (n > .05 && c === R.ctx && R.inFrame && (!campFogOn() || (CFOG.C === Game.camp && !campFogHid(sx, sy)))) {
+      c.globalCompositeOperation = 'destination-out';
+      spr.panes(c, ox, oy, n * (.65 + .13 * pulse));
+      camp4LitPanes = {spr, ox, oy};
+    }
+  } else (spr.wins || []).forEach(([wx, wy, w, h], i) => { c.fillStyle = `rgba(150,255,100,${0.5 + 0.3 * Math.sin(t * 1.7 + i)})`; c.fillRect(ox + wx - w / 2, oy + wy - h / 2, w, h); });
+  c.restore();
+}
+
+function camp4SpireNight(c, x0, y0, x1, y1) {
+  const {spr, ox, oy} = camp4LitPanes;
+  camp4LitPanes = null;
+  // Darken the painted scene while keeping the remaining openings. Fill
+  // them from behind, before weather and the campaign's fog of war.
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
+  drawNight(c, x0, y0, x1, y1);
+  c.globalCompositeOperation = 'destination-over';
+  // The cutout already carries the pane mask. Sampling it twice would leave
+  // partially transparent edges when zoomed out.
+  c.globalAlpha = 1;
+  c.fillStyle = '#baff84';
+  c.fillRect(ox, oy, spr.W, spr.H);
   c.restore();
 }
 
@@ -296,9 +326,11 @@ CAMP_ACTS[4] = {
   legacy(C, S) { return { a4: { arrived: S.alive, kingHit: !!C.flags.kingFled, found: C.flags.found || 0 } }; },
   legacyText(C) { return `до Долины дошли ${campPeople()} гномов — их и припасы обоза ждёт сценарий «Тишина дороже золота».`; },
   draw(list, c, x0, y0, x1, y1) {
+    camp4LitPanes = null;
     const [sx, sy] = CAMP4.stone, [px, py] = CAMP4.spire;
     if (sx > x0 - 3 && sx < x1 + 3 && sy > y0 - 3 && sy < y1 + 4) list.push([sy + 0.9, () => camp4DrawStone(c)]);
-    if (px > x0 - 6 && px < x1 + 6 && py > y0 - 12 && py < y1 + 4) list.push([py + 0.5, () => camp4DrawSpire(c)]);
+    // The projected spire extends nine tiles above its door. Cover the full silhouette.
+    if (px > x0 - 6 && px < x1 + 6 && py > y0 - 12 && py < y1 + 10) list.push([py + 0.5, () => camp4DrawSpire(c)]);
     for (let i = 0; i < CAMP4_TRAPS.length; i++) {
       const t = camp4Trap(i), st = camp4TrapSt(Game.camp, i);
       if (t.d > (Game.camp.flags.trapDay || 0) || st === 'off' || (st && t.k !== 'pit')) continue;

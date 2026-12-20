@@ -927,12 +927,13 @@ function foeLit() { const F = Game.foe; return !!F && !F.defeated && F.stage >= 
 function foeDrawTower(c, F) {
   const spr = foeTowerSprite(F.defeated), t = Game.time;
   const ox = Math.round((F.tx + 1.5) * TILE - spr.cx), oy = Math.round((F.ty + 2) * TILE - spr.base - 3);
-  c.drawImage(spr.cv, ox, oy);
+  c.save(); c.imageSmoothingEnabled = false; c.drawImage(spr.cv, ox, oy, spr.W, spr.H); c.restore();
   const lit = foeLit(), night = nightAmt(), pulse = 0.75 + 0.25 * Math.sin(t * 1.7), flick = 0.85 + 0.15 * Math.sin(t * 9.1) * Math.sin(t * 5.3);
   c.save();
   // окна: ядовито-зелёные, ярче вечером и ночью
   const k = lit ? 0.45 + 0.55 * Math.min(1, night * 2 + 0.2) : 0;
-  spr.wins.forEach(([wx, wy, w, h], i) => {
+  if (spr.panes) spr.panes(c, ox, oy, k * (.55 + .3 * pulse + .15 * flick));
+  else spr.wins.forEach(([wx, wy, w, h], i) => {
     const a = (i % 2 ? pulse : flick) * k;
     if (!F.defeated && a > 0) {
       c.fillStyle = `rgba(150,255,100,${0.45 + 0.5 * a})`; c.fillRect(ox + wx - w / 2, oy + wy - h / 2, w, h);
@@ -941,7 +942,7 @@ function foeDrawTower(c, F) {
   });
   if (!F.defeated) {
     // парящий кристалл у острия и три осколка
-    const oyc = oy + spr.tip - 12 + Math.sin(t * 2.2) * 2, ocx = ox + spr.cx + 6;
+    const oyc = oy + spr.tip - 12 + Math.sin(t * 2.2) * 2, ocx = ox + spr.cx + (spr.panes ? 0 : 6);
     if (lit || F.stage === 0) {
       c.globalCompositeOperation = 'lighter';
       const g = c.createRadialGradient(ocx, oyc, 0, ocx, oyc, 34);
@@ -1153,6 +1154,7 @@ function foeDrawList(list, c, x0, y0, x1, y1) {
     c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, n * 1.2);
     if (foeLit() && F.tx > x0 - 8 && F.tx < x1 + 8 && F.ty > y0 - 14 && F.ty < y1 + 8) {
       const spr = foeTowerSprite(false), ox = Math.round((F.tx + 1.5) * TILE - spr.cx), oy = Math.round((F.ty + 2) * TILE - spr.base - 3), t = Game.time;
+      if (spr.panes) spr.panes(c, ox, oy, .52 + .14 * Math.sin(t * 1.7));
       spr.wins.forEach(([wx, wy, w, h], i) => {
         const a = 0.55 + 0.35 * Math.sin(t * (i % 2 ? 1.7 : 6.3) + i);
         c.fillStyle = `rgba(150,255,100,${a})`; c.fillRect(ox + wx - w / 2, oy + wy - h / 2, w, h);
@@ -1160,7 +1162,7 @@ function foeDrawList(list, c, x0, y0, x1, y1) {
         g.addColorStop(0, `rgba(110,255,70,${0.35 * a})`); g.addColorStop(1, 'rgba(110,255,70,0)');
         c.fillStyle = g; c.fillRect(ox + wx - 18, oy + wy - 18, 36, 36);
       });
-      const oyc = oy + spr.tip - 12 + Math.sin(t * 2.2) * 2, ocx = ox + spr.cx + 6;
+      const oyc = oy + spr.tip - 12 + Math.sin(t * 2.2) * 2, ocx = ox + spr.cx + (spr.panes ? 0 : 6);
       const g = c.createRadialGradient(ocx, oyc, 0, ocx, oyc, 40);
       g.addColorStop(0, 'rgba(190,120,255,0.75)'); g.addColorStop(1, 'rgba(170,90,255,0)');
       c.fillStyle = g; c.fillRect(ocx - 40, oyc - 40, 80, 80);

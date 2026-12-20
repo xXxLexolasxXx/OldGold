@@ -2279,7 +2279,9 @@ function fairy2DrawList(list, c, x0, y0, x1, y1) {
   for (const w of F.wolves) if (vis(w.x, w.y) && w.alpha > 0) list.push([w.y + 0.1, () => {
     const hl = w.howlT > 0 ? fzLv(1 - w.howlT / 1.8, 0.17, 0.83) : 0;   // морда поднимается → вой → опускается
     const frame = fzLive(w, () => w.dying ? FZ_DIE.wolf(fzDieF(w.alpha, w.da)) : fzWolfSprite(fzPhase(w.ph, 3) / 3, hl));
-    fzDrawHi(c, frame, w.x, w.y, w.dying ? 0.87 : Math.min(1, w.alpha * 1.4), w.face, 4);
+    const behind = w.stole && frame.wolfRear;
+    const opacity = w.dying ? 0.87 : Math.min(1, w.alpha * 1.4);
+    if (!behind) fzDrawHi(c, frame, w.x, w.y, opacity, w.face, 4);
     if (w.stole) {
       // Точка укуса именно показанного кадра, включая отложенную сборку и поворот.
       const jaw = frame.wolfJaw || [14, -18];
@@ -2289,6 +2291,7 @@ function fairy2DrawList(list, c, x0, y0, x1, y1) {
       c.fillStyle = '#b87941'; c.fillRect(0, 1, 1, 5); c.fillRect(-2, 6, 4, 6);
       c.fillStyle = '#ffd880'; c.fillRect(-2, 7, 4, 4);
       c.fillStyle = '#fff8ce'; c.fillRect(-1, 7, 2, 3); c.restore();
+      if (behind) fzDrawHi(c, frame, w.x, w.y, opacity, w.face, 4);
     }
   }]);
 }

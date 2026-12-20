@@ -109,20 +109,43 @@ async function checkArtworkReadiness() {
   const context = {
    drawImage(){}, translate(){}, rotate(){}, scale(){}, save(){}, restore(){},
    putImageData(pixels) { assert.equal(pixels.data.length, width * height * 4); },
-   createImageData(w,h) { return {data:new Uint8ClampedArray(w * h * 4)}; },
+   createImageData(w,h) { return {width:w,height:h,data:new Uint8ClampedArray(w * h * 4)}; },
   };
   return {width,height,getContext:()=>context};
  };
- const host = vm.createContext({window:{},atob,ecSprite(){},mkCanvas:canvas,EC_W:40,EC_H:54,EC_OX:20,EC_OY:48,EC_N:12,EC_CACHE_MAX:700});
- for (const file of ['fantasy-echo-pose-bank','fantasy-echo-polish']) {
+ const host = vm.createContext({window:{},atob,mkCanvas:canvas,OUTFIT:{serf:{}}});
+ for (const file of ['world/echoart','fantasy-dwarf-workwear','fantasy-echo-pose-bank','fantasy-echo-polish']) {
   vm.runInContext(readFile(require.resolve('../js/'+file+'.js'),'utf8'),host);
  }
  const art=host.window.FantasyEchoPolish;
  const roles=['builder','woodcutter','stonemason','smelter','farmer'];
  for(const role of roles) assert.equal(art.residentSprite(role,'hov',0).approvedEcho,'g'+role);
  const builder=art.residentSprite('builder','hov',0);
- assert.equal(art.residentSprite('mage','hov',0),builder);
- for(const key of ['gminer','hmage','rarcher']) assert.equal(host.ecSprite({key},'hov',0),builder);
+ for(const key of ['gmissing','hunknown','runknown']) assert.equal(host.ecSprite({key},'hov',0),builder);
+ const npc=JSON.parse(run("JSON.stringify(Object.keys(UNIT_TYPES).filter(k=>!UNIT_TYPES[k].animal&&k!=='hero'))"));
+ const classes=JSON.parse(run('JSON.stringify(Object.keys(GCLS))'));
+ const roster=Array.from(new Set([...npc,...classes]));
+ const images=new Set();
+ for(const role of roster){
+  const sprite=art.residentSprite(role,'hov',0);
+  assert.equal(art.residentArtKey(role),'g'+role,role);
+  assert.equal(sprite.echoVariant||sprite.approvedEcho,'g'+role,role);
+  if(classes.includes(role))for(const p of ['h','r'])assert.equal(host.ecSprite({key:p+role},'hov',0),sprite);
+  images.add(sprite);
+ }
+ assert.equal(images.size,roster.length);
+ const professions=Array.from(vm.runInContext('Object.keys(EC_TOOL)',host));
+ const variants=professions.filter(role=>!roles.includes(role));
+ assert.equal(variants.length,16);
+ for(const role of variants){
+  const key='g'+role,cv=art.residentSprite(role,'hov',0);
+  assert.equal(art.residentArtKey(role),key);
+  assert.equal(cv.echoVariant,key);
+  assert.equal(cv.approvedEcho,undefined);
+  assert.equal(host.ecSprite({key},'hov',0),cv);
+  assert.notEqual(cv,builder);
+ }
+ assert.equal(new Set(professions.map(role=>art.residentSprite(role,'hov',0))).size,professions.length);
  assert.deepEqual(Array.from(await art.approvedReady).sort(),roles.map(role=>'g'+role).sort());
 }
 // The normal game UI leaves recurring timers live in a simulation host.

@@ -87,16 +87,10 @@
     const [x, y] = rig.grip;
     const [sx, sy, width, height] = pack.data.keys[pack.data.tool].source;
     c.save();
-    c.globalCompositeOperation = 'destination-over';
     const dx = aim[0] - x, dy = aim[1] - y, reach = Math.hypot(dx, dy);
     c.translate(x, y);
     c.rotate(Math.atan2(dy, dx));
-    c.fillStyle = '#462d1f';
-    c.fillRect(-6, -5, reach + 6, 10);
-    c.fillStyle = '#7d5b39';
-    c.fillRect(-5, -4, reach + 5, 6);
-    c.fillStyle = '#a08253';
-    c.fillRect(-4, -3, reach + 4, 2);
+    TrollMotion.shaft(c, 'bog', reach);
     c.translate(reach, 0);
     c.rotate(-.27);
     c.drawImage(pack.atlas, sx, sy, width, height, -width / 2, -height / 2, width, height);
@@ -122,7 +116,9 @@
     const alpha = /^d\d+$/.test(fr) ? 1 - pose.fade : 1;
     const flash = /^h\d+$/.test(fr) ? Math.min(.4, pose.hurt * .3) : 0;
     const effect = rig ? `:${fr}:${impact.hit}:${impact.aim.join(',')}` : '';
-    const key = `${kind}:${id}:${side}:${alpha}:${flash}${effect}`;
+    const motion = !standby && active && typeof TrollMotion !== 'undefined' && TrollMotion.sample(active.actor,fr);
+    const key = `${kind}:${id}:${side}:${alpha}:${flash}${effect}` +
+      (motion ? ':' + motion.mode + motion.frame : '');
     if (frames.has(key)) {
       const hit = frames.get(key);
       frames.delete(key);
@@ -132,9 +128,11 @@
     const { w, h, ax, ay } = standby ? NA_SPEC[kind] : pack.data.geometry;
     const cv = document.createElement('canvas');
     cv.width = w * 2;
-    cv.height = rig ? 408 : h * 2;
+    // Leave room for the club tips when the body leans into the blow.
+    cv.height = rig ? 408 : h * 2 + (motion ? 12 : 0);
     cv.fine = 2;
     cv.trollPhase = standby ? 'i0' : fr;
+    if(motion) cv.trollMotion = motion;
     cv.trollContact = rig ? { hit: impact.hit, aim: impact.aim, grip: rig.grip, view } : null;
     const c = cv.getContext('2d');
     c.imageSmoothingEnabled = false;
@@ -146,10 +144,11 @@
     if (standby) {
       c.drawImage(idle, headingNames.indexOf(authored) * 160, 0, 160, 192, 136, 96, 160, 192);
     } else {
-      const { source, offset } = pack.data.keys[id];
-      c.drawImage(pack.atlas, ...source, ...offset, source[2], source[3]);
+      const entry = pack.data.keys[id];
+      if (rig) drawWeapon(c, pack, rig, impact.aim);
+      if(motion) TrollMotion.paint(c,pack.atlas,pack.data,'bog',authored,entry,motion,rig);
+      else c.drawImage(pack.atlas, ...entry.source, ...entry.offset, entry.source[2], entry.source[3]);
     }
-    if (rig) drawWeapon(c, pack, rig, impact.aim);
     if (flash > 0) {
       c.globalCompositeOperation = 'source-atop';
       c.globalAlpha = flash;

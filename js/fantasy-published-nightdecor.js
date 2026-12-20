@@ -3,16 +3,22 @@
 // variants, growth and all finished daytime street painters remain untouched.
 (() => {
  if(window.FantasyPublishedNightDecor||typeof drawMorph!=='function')return;
- const native=drawMorph,K=2,W=80,H=92,OX=24,OY=56,scratch=mkCanvas(W*K,H*K),g=scratch.getContext('2d');
+ const native=drawMorph,K=2,W=80,H=92,OX=24,OY=56;
+ // Bound retained rasters to 16 × 160 × 184 (1.8 MiB of RGBA). Never
+ // repaint a shared source between two different objects on the same pass.
+ const layers=[];
+ let next=0;
+ const blinking=(t,px)=>Math.sin(t*1.7+px*.9)>.93;
+ const seatCount=o=>typeof benchSeats==='function'?benchSeats(o):2;
  const info=window.FantasyPublishedNightDecor={version:1,native,rasterScale:K,bounds:[-OX,-OY,W,H],drawn:0,ids:Array.from({length:15},(_,i)=>i+1)};
  function rect(c,x,y,w,h,col){c.fillStyle=col;c.fillRect(Math.round(x*2)/2,Math.round(y*2)/2,Math.round(w*2)/2,Math.round(h*2)/2);}
  function oval(c,x,y,rx,ry,col){c.fillStyle=col;for(let yy=Math.floor((y-ry)*2)/2;yy<y+ry;yy+=.5){const q=(yy+.25-y)/ry;if(Math.abs(q)>=1)continue;const w=Math.sqrt(1-q*q)*rx,a=Math.ceil((x-w)*2)/2,z=Math.floor((x+w)*2)/2;if(z>a)c.fillRect(a,yy,z-a,.5);}}
  function line(c,x,y,xx,yy,w,col){const n=Math.max(1,Math.ceil(Math.hypot(xx-x,yy-y)*2));for(let i=0;i<=n;i++)rect(c,x+(xx-x)*i/n-w/2,y+(yy-y)*i/n-w/2,w,w,col);}
  function shape(c,p,col){c.fillStyle=col;for(let y=Math.floor(Math.min(...p.map(a=>a[1]))*2)/2;y<Math.max(...p.map(a=>a[1]));y+=.5){const h=[];for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],q=y+.25;if((a[1]<=q&&b[1]>q)||(b[1]<=q&&a[1]>q))h.push(a[0]+(q-a[1])*(b[0]-a[0])/(b[1]-a[1]));}h.sort((a,b)=>a-b);for(let i=0;i+1<h.length;i+=2){const x=Math.ceil(h[i]*2)/2,z=Math.ceil(h[i+1]*2)/2;if(z>x)c.fillRect(x,y,z-x,.5);}}}
  const phase=x=>(x%1+1)%1;
- function paint(c,id,px,py,o,k){const t=Game.time,cx=16,by=25,pulse=.6+.4*Math.sin(t*3+px),tint=EYE_TINT[MORPH_EYE[id]]||EYE_TINT.g,blink=Math.sin(t*1.7+px*.9)>.93;
+ function paint(c,id,px,py,seats){const t=Game.time,cx=16,by=25,pulse=.6+.4*Math.sin(t*3+px),tint=EYE_TINT[MORPH_EYE[id]]||EYE_TINT.g,blink=blinking(t,px);
   function eye(x,y,r=1){if(blink){rect(c,x-r,y,r*2,.5,tint[0]);return;}glow(c,x,y,r*3.4,tint[1],.20);oval(c,x,y,r+.5,r*.9,'#4a5c47');oval(c,x,y-.2,r,r*.65,tint[0]);rect(c,x-.25,y-r*.65,.5,r*1.3,'#263e33');rect(c,x-r*.45,y-r*.4,.5,.5,'#f1e7b4');}
-  if(id===1){const seats=typeof benchSeats==='function'?benchSeats(o):2,w=[12,20,29][seats-1]||20;for(let j=0;j<seats;j++){const x=16-w/2+(j+.5)*w/seats;eye(x-1.8,13,1);eye(x+1.8,13,1);}rect(c,12,15,8,.5,'#c5ad78');}
+  if(id===1){const w=[12,20,29][seats-1]||20;for(let j=0;j<seats;j++){const x=16-w/2+(j+.5)*w/seats;eye(x-1.8,13,1);eye(x+1.8,13,1);}rect(c,12,15,8,.5,'#c5ad78');}
   else if(id===2){eye(13,17,1.5);eye(19,17,1.5);shape(c,[[11,20],[14,20.5],[16,20],[19,20.5],[21,20],[20,23],[12,23]],'#382c28');for(let j=0;j<4;j++)shape(c,[[12+j*2,20.5],[13+j*2,20.5],[12.5+j*2,22]],'#e2c89a');rect(c,12,23,8,.5,'#a77f51');}
   else if(id===3){for(let i=0;i<6;i++){const lean=Math.sin(t+i)*1.4+2,x=6+i*4+lean,y=15-(i%3)*2;line(c,x,23,x,y,1,'#4e6a48');oval(c,x-1,y+2,1.5,.7,'#799264');oval(c,x,y,2,1.6,'#96515e');oval(c,x-.6,y-.5,.8,.6,'#d17d83');glow(c,x,y,5,'190,88,110',.08+.02*pulse);const q=phase(t*.8+i*.3);rect(c,x,18+q*5,.5,1,'#be7c80');}}
   else if(id===4){for(let i=0;i<7;i++){const x=5+i*3.6,y=18-(i%3)*3,col=i%2?'#a9d9d1':'#d5b8cf';glow(c,x,y,6,i%2?'137,204,192':'206,154,193',.12+.06*Math.sin(t*2+i));rect(c,x-.5,y-1,1,2,col);rect(c,x-1,y-.5,2,1,col);rect(c,x,y-.5,.5,.5,'#f0e4bc');}}
@@ -28,5 +34,41 @@
   else if(id===14){if(Math.sin(t*9)>.3){const p=[[12,11],[15,8],[16,5],[18,11],[20,13]];for(let i=1;i<p.length;i++){line(c,...p[i-1],...p[i],1,'#719da0');line(c,...p[i-1],...p[i],.5,'#e7dfc3');}}glow(c,16,10,18,'166,198,206',.16+.08*Math.sin(t*7));}
   else if(id===15){const x=5+hash(px*3+py)%6,up=5+Math.sin(t*1.3+px)*1.6;oval(c,x,28,3.5,1.3,'#514c36');oval(c,x,27.5,2,1,'#383e30');line(c,x,28,x,28-up,1.2,'#c8c6a4');line(c,x-.5,27,x-.5,29-up,.5,'#e4ddba');oval(c,x,27-up,1.8,1.4,'#d8d1b0');rect(c,x-1,25.5-up,2,.5,'#f0e3ba');rect(c,x-1,28.5-up,2,.5,'#ac9561');for(let i=-1;i<=1;i++){const xx=x+i*1.7+Math.sin(t*3+i)*.8,y=26-up-3+(i===0?-1:0);line(c,x+i,27-up,xx,y,.7,'#c9c7a6');oval(c,xx,y,.6,.6,'#e6ddba');}line(c,x+1,27-up,x+3,25-up,.8,'#d4cdaa');glow(c,x,24,8,'152,197,153',.1);}
  }
- drawMorph=function(c,id,px,py,o,k){if(id<1||id>15)return native(c,id,px,py,o,k);g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,scratch.width,scratch.height);g.setTransform(K,0,0,K,OX*K,OY*K);g.imageSmoothingEnabled=false;g.globalAlpha=k;paint(g,id,px,py,o,k);g.globalAlpha=1;c.save();c.imageSmoothingEnabled=R.smooth;c.drawImage(scratch,px-OX,py-OY,W,H);c.restore();info.drawn++;};
+ drawMorph=function(c,id,px,py,o,k){
+  if(id<1||id>15)return native(c,id,px,py,o,k);
+  // Only these three faces stay identical between blinks. All moving
+  // overlays retain the exact simulation time, even at very low speed.
+  const eyesOnly=id===1||id===2||id===10;
+  const frame=eyesOnly?blinking(Game.time,px):Game.time;
+  const seats=id===1?seatCount(o):0;
+  const mapWidth=id===7?MAP_W:0;
+  let slot=layers.find(s=>s.id===id&&s.px===px&&s.py===py);
+  if(!slot){
+   if(layers.length<16){
+    const canvas=mkCanvas(W*K,H*K);
+    slot={canvas,g:canvas.getContext('2d')};
+    layers.push(slot);
+   }else{
+    slot=layers[next];
+    next=(next+1)%layers.length;
+   }
+   Object.assign(slot,{id,px,py,frame:null});
+  }
+  if(slot.frame!==frame||slot.k!==k||slot.seats!==seats||slot.mapWidth!==mapWidth){
+   const {g,canvas}=slot;
+   g.setTransform(1,0,0,1,0,0);
+   g.clearRect(0,0,canvas.width,canvas.height);
+   g.setTransform(K,0,0,K,OX*K,OY*K);
+   g.imageSmoothingEnabled=false;
+   g.globalAlpha=k;
+   paint(g,id,px,py,seats);
+   g.globalAlpha=1;
+   Object.assign(slot,{frame,k,seats,mapWidth});
+  }
+  c.save();
+  c.imageSmoothingEnabled=R.smooth;
+  c.drawImage(slot.canvas,px-OX,py-OY,W,H);
+  c.restore();
+  info.drawn++;
+ };
 })();

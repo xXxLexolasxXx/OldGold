@@ -232,6 +232,7 @@ function coopUnits(m) {
     let a = Coop.anim.get(d.i);
     if (!a) { a = makeAnimal(d.k, 0, 0); a.id = d.i; a.x = d.x; a.y = d.y; Coop.anim.set(d.i, a); }
     a.tx = d.x; a.ty = d.y; a.face = d.f; a.moving = !!d.m; a.loot = d.l || null; a.state = d.s; a.phase = d.p; a.burn = d.b ? (a.burn || { t: 0, mirror: 1 }) : null;
+    if (a.kind === 'fox') a.lootPetKind = a.loot === 'pet' && (d.pk === 'duck' || d.pk === 'rabbit') ? d.pk : null;
   }
   if (aSeen) for (const id of [...Coop.anim.keys()]) if (!aSeen.has(id)) Coop.anim.delete(id);
   Game.animals = [...Coop.anim.values()];
@@ -326,6 +327,7 @@ function coopDropBuilding(b) {
 const COOP_LISTS = ['ghosts', 'skels', 'ents', 'owls', 'bats', 'critters', 'falling', 'neutrals', 'lepr', 'lairs', 'raiders', 'foeShots', 'foeZones', 'games', 'dshots', 'dtowers', 'wfx', 'swp', 'wild'];
 const COOP_UNIT_STATIC = ['fam', 'ap'];   // как на сервере (coopsim.js)
 const COOP_UNIT_EX = ['slip', 'burn', 'lantern', 'knock', 'gest', 'gestFace', 'gestUntil', 'netUntil', 'umbrella', 'fleeUntil', 'panicUntil', 'fun', 'hangUntil', 'gp', 'brawl', 'mdr', 'ill', 'fam', 'kp', 'bah', 'xp'];
+COOP_UNIT_EX.push('frostFreezeUntil', 'frostSlowUntil', 'frostDisarmUntil');
 
 // ссылки {__u:id} / {__b:id} из снимка превращаем обратно в жителей и здания
 function coopResolve(v) {
@@ -624,7 +626,7 @@ function coopPlates(c) {
   c.textAlign = 'center';
   for (const u of Game.units) {
     if (!u.owner || u.inside) continue;
-    const H = u.hero, px = u.x * TILE, py = u.y * TILE - 50;   // выше навершия посоха (жрец, маг): на -38 развилка торчала из ника «ушами»
+    const H = u.hero, [px, y] = unitPlatePoint(u), py = y - 50;   // выше навершия посоха (жрец, маг): на -38 развилка торчала из ника «ушами»
     const col = (classes[H.clsKey] || {}).col || '#f0d890';
     c.font = 'bold 8px sans-serif';
     c.lineWidth = 3; c.strokeStyle = 'rgba(20,12,4,0.9)'; c.strokeText(u.owner, px, py);
