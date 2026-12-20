@@ -329,6 +329,11 @@
   const finish = ground.finishBand;
   ground.finishBand = function* (band) {
     yield* finish(band);
+    if(window.FantasyTrail && !biomePal().snow && !marks.has(band.cv)){
+      yield* FantasyTrail.carpet(band,MapOpt.biome||'meadow');
+      marks.set(band.cv,TERR.gen);
+      return;
+    }
     yield* material(band);
   };
 })();

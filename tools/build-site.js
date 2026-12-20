@@ -179,7 +179,7 @@ const MON = {
     ['goose', 'Гусь', 'Домашняя птица, на воде и на суше.', ['скот']],
   ] },
 };
-const SMOOTH = new Set(['ghost', 'reaper', 'oak', 'birch', 'pine', 'fir', 'water', 'spire', 'malgor']);
+const SMOOTH = new Set(['reaper', 'oak', 'birch', 'pine', 'fir', 'water', 'spire', 'malgor']);
 function monCard(group, [id, name, text, tags], dark) {
   const s = SP[id]; if (!s) return '';
   const cap = (SMOOTH.has(id) ? 2.2 : 3) * Math.min(1, 1), top = Math.max(s.w, s.h);

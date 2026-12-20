@@ -71,45 +71,123 @@ const dfDmg = o => { const q = o.hp / fortMax(o); return q > 0.66 ? 0 : q > 0.33
 
 // ---------- Деревянный частокол ----------
 function dfWallWood(c, g, L, dmg, M, seed) {
-  const Hh = 54, yb = g.y1 + M, yt = yb - Hh, P = DFC.wood;
-  // тень на земле справа и спереди
-  dfr(c, g.x0 + 3, yb - 3, g.x1 - g.x0 + 4, 6, 'rgba(10,8,4,0.3)');
-  // торцы брёвен на верхней грани (там, где стена идёт вглубь)
-  if (g.y0 < g.y1 - 30) {
-    dfr(c, g.x0, g.y0 + M - Hh, g.x1 - g.x0, g.y1 - g.y0 - 0, '#6a4424');
-    for (let yy = g.y1 + M - Hh - 5; yy > g.y0 + M - Hh - 5; yy -= 10)
-      for (let xx = g.x0 + 6; xx < g.x1; xx += 12) {
-        c.fillStyle = P[3]; c.beginPath(); c.ellipse(xx, yy, 6, 4.6, 0, 0, 7); c.fill();
-        c.fillStyle = P[4]; c.beginPath(); c.ellipse(xx, yy, 5, 3.6, 0, 0, 7); c.fill();
-        c.fillStyle = '#a07848'; c.beginPath(); c.ellipse(xx, yy, 2.4, 1.6, 0, 0, 7); c.fill();
-        c.fillStyle = '#e8cc9c'; c.fillRect(xx - 3, yy - 3, 3, 1);
+  // The layout, damage threshold and construction clip are owned by drawFort.
+  // Paint inside the original shoulder at 3x, including the receding stakes.
+  const left=g.x0, right=g.x1, width=right-left, yb=g.y1+M, yt=yb-54;
+  const ink='#301c18', bark='#582d1c', oak='#894322', sun='#c26a31', honey='#e49745';
+  const iron='#43494a', rim='#999675', shade='#242126';
+  const px=(x,y,w,h,col)=>dfr(c,x,y,w,h,col);
+  const mark=(x,y,r,col)=>{
+    for(let i=-r;i<=r;i++){
+      const n=r-Math.abs(i);
+      px(x-n,y+i,n*2+1,1,col);
+    }
+  };
+  function stake(x,w,base,tag){
+    const high=base-54-((tag>>5)&3)*2;
+    const mid=x+Math.floor(w/2), tone=[oak,'#9b5025','#a65929','#814024'][tag&3];
+    // Rounded bark split into three planes. Each axe cut has a different
+    // length, the pale face is on the same side as the eaves of the houses.
+    px(x,high,w,base-high,ink);
+    px(x+1,high,w-2,base-high-2,bark);
+    px(x+1,high,w-5,base-high-6,tone);
+    px(x+2,high,3,base-high-12,sun);
+    px(x+2,high+1,1,7+(tag&7),honey);
+    px(x+w-4,high+10,1,12+(tag&7),oak);
+    px(x+1,base-8,w-3,4,'#61341e');
+    px(x+3,base-15,1,9,'#a05527');
+    const tip=12+((tag>>3)&3), h=Math.min(tip,high);
+    for(let i=0;i<h+3;i++){
+      const half=Math.min(mid-x,1+Math.floor((i+1)*(mid-x-1)/h));
+      const y=high-h+i;
+      px(mid-half,y,half*2,1,ink);
+      if(half<2)continue;
+      px(mid-half+1,y,half*2-2,1,'#99532b');
+      px(mid-half+1,y,half-1,1,i<h-1?'#e69b4c':'#bd6f33');
+      px(mid-1,y,1,1,i<h?'#f7be69':'#d28840');
+      if(i<h-1&&half>3)px(mid+1,y,2,1,sun);
+    }
+    px(mid-2,high+1,2,2,honey);
+    px(mid+1,high+2,1,4,'#aa5826');
+    // A small knot, raised grain, and a darker root at the base.
+    const knotY=base-21-((tag>>2)&7);
+    if(tag&1){
+      mark(mid,knotY,3,sun);mark(mid,knotY-1,2,bark);px(mid-1,knotY-1,2,1,ink);
+      px(mid+2,knotY-8,1,6,bark);px(mid-2,knotY+2,1,5,sun);
+    }else{
+      px(mid,knotY-5,1,8,bark);px(mid-1,knotY+3,1,6,bark);
+      px(mid+1,knotY-9,1,10,sun);
+    }
+  }
+  function beam(y,metal){
+    px(left,y,width,8,metal?shade:ink);
+    px(left,y+1,width,5,metal?iron:oak);
+    px(left,y+1,width,2,metal?rim:sun);
+    px(left,y+6,width,1,metal?'#323231':bark);
+    for(let x=left+5;x<right-3;x+=12){
+      px(x-3,y+1,5,1,metal?'#c2bb95':'#eda64c');
+      px(x-1,y+3,3,3,ink);px(x,y+3,2,2,metal?'#e2be69':'#db9548');
+    }
+  }
+  px(left+2,yb-4,width,6,'#21160e66');
+  px(left+3,yb+2,width,3,'#21160e35');
+  if(g.y1-g.y0>30){
+    // Along a side wall the next rank occludes the trunk behind it.
+    // The stagger leaves the pointed, faceted crowns visible from overhead.
+    const count=Math.ceil((g.y1-g.y0)/16);
+    for(let i=1;i<count;i++){
+      const y=M+g.y0+Math.round(i*(g.y1-g.y0)/count);
+      stake(left,15,y,(seed>>>i)^i*17);
+      stake(left+15,15,y+3,(seed>>>(i+2))^i*29);
+    }
+    const top=M+g.y0-54,len=g.y1-g.y0;
+    px(left,top,width,len,'#4c241632');
+    px(left+12,top,6,len,shade);px(left+13,top,4,len,iron);
+    px(left+13,top,1,len,rim);
+    for(let i=1;i<count;i+=3){
+      const y=top+Math.round(i*len/count);
+      px(left,y,width,7,shade);px(left+1,y+1,width-2,4,iron);
+      px(left+1,y+1,width-4,1,rim);
+      for(const x of [left+5,right-6]){
+        mark(x,y+3,2,shade);px(x-1,y+2,2,2,'#deae60');
       }
+    }
   }
-  // бревна лицом
-  let k = 0;
-  for (let x = g.x0; x < g.x1; x += 12, k++) {
-    const w = Math.min(12, g.x1 - x), v = ((seed >> (k % 12)) & 3) * 2;
-    dfr(c, x, yt - v, w, Hh + v, P[3]);
-    dfr(c, x + 1, yt - v, w - 2, Hh + v - 1, P[0]);
-    dfr(c, x + 1, yt - v, 3, Hh + v - 1, P[1]);
-    dfr(c, x + w - 4, yt - v, 3, Hh + v - 1, P[2]);
-    dfr(c, x + 5, yt + 14 + (k * 7 % 20), 3, 3, P[2]);                          // сучок
-    // заострённая вершина
-    dfTri(c, x, yt - v, x + w / 2, yt - v - 15, x + w, yt - v, P[3]);
-    dfTri(c, x + 1, yt - v, x + w / 2, yt - v - 13, x + w - 1, yt - v, P[0]);
-    dfTri(c, x + 1, yt - v, x + w / 2, yt - v - 13, x + w / 2, yt - v, P[1]);
+  const n=Math.max(2,Math.round(width/12));
+  for(let i=0;i<n;i++){
+    const x=left+Math.round(i*width/n),end=left+Math.round((i+1)*width/n);
+    stake(x,end-x,yb,(seed>>>i)^i*43);
   }
-  // вязка поперёк
-  dfr(c, g.x0, yt + 12, g.x1 - g.x0, 4, P[3]); dfr(c, g.x0, yt + 13, g.x1 - g.x0, 2, '#6a4a2a');
-  if (L >= 2) {
-    // каменный цоколь и железные скобы
-    const S = DFC.stone;
-    dfr(c, g.x0, yb - 15, g.x1 - g.x0, 15, S[3]);
-    for (let x = g.x0, r = 0; x < g.x1; x += 16, r++) { dfr(c, x + 1, yb - 14, 14, 6, S[(r % 2) ? 0 : 4]); dfr(c, x + 1, yb - 14, 14, 1, S[1]); dfr(c, x + 7, yb - 7, 14, 6, S[(r % 2) ? 4 : 0]); dfr(c, x + 7, yb - 7, 14, 1, S[1]); }
-    dfr(c, g.x0, yt + 28, g.x1 - g.x0, 5, DFC.iron[2]); dfr(c, g.x0, yt + 29, g.x1 - g.x0, 2, DFC.iron[0]);
-    for (let x = g.x0 + 6; x < g.x1; x += 12) dfr(c, x, yt + 30, 2, 2, DFC.iron[1]);
+  beam(yt+10,false);
+  // A carved king post interrupts long straight runs, with two iron straps
+  // on the upgraded version. Front and side share the same face and foot.
+  const post=left+Math.floor(width/2);
+  if(width>=30){
+    px(post-7,yt+5,14,48,ink);
+    px(post-6,yt+6,12,45,bark);px(post-6,yt+6,8,43,oak);
+    px(post-6,yt+6,2,43,sun);px(post-5,yt+12,1,27,honey);
+    for(const y of [yt+6,yt+36]){
+      px(post-8,y,16,6,shade);px(post-7,y+1,14,3,L>=2?iron:'#9b5429');
+      px(post-7,y+1,10,1,L>=2?rim:'#e7a14e');px(post-1,y+2,2,2,'#efba60');
+    }
+    mark(post,yt+23,7,ink);mark(post,yt+23,6,sun);mark(post,yt+23,4,'#64301d');
+    mark(post,yt+23,3,L>=2?'#7b995b':'#e4983f');px(post-1,yt+21,2,2,'#ffce77');
   }
-  dfWallDamage(c, g, dmg, yt, yb, 0, seed);
+  if(L>=2){
+    beam(yt+30,true);
+    px(left,yb-16,width,16,'#2c2523');
+    for(let row=0;row<2;row++){
+      const y=yb-15+row*7;
+      for(let x=left-row*10;x<right;x+=20){
+        const l=Math.max(left,x+1),r=Math.min(right,x+20),w=r-l;
+        if(w<2)continue;
+        px(l,y,w,6,'#53463a');px(l,y,w-1,4,(x+row)%3?'#8a7863':'#796a54');
+        px(l+1,y,w-2,1,'#c7ae83');
+        if(w>7){px(l+1,y+1,3,2,'#ad9874');px(r-4,y+3,2,1,'#655641');}
+      }
+    }
+  }
+  dfWallDamage(c,g,dmg,yt,yb,0,seed);
 }
 
 // ---------- Каменная стена ----------

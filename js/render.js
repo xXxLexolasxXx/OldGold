@@ -249,7 +249,7 @@ function drawUnit(c, u) {
   // вьючная коза и телега извозчика
   if (u.type === 'goat' || u.type === 'carter') {
     const cart = u.type === 'carter';
-    drawCreatureAt(c, cart ? 'cart' : 'packgoat', px, py, cart ? 1 : u.face, moving, u.walkPhase / 1.4, u.carry, u.carryN || 1, cart ? HorseCartArt.heading(u,moving) : 'E');
+    drawCreatureAt(c, cart ? 'cart' : 'packgoat', px, py, 1, moving, u.walkPhase / 1.4, u.carry, u.carryN || 1, HorseCartArt.heading(u,moving));
     return;
   }
   let pose = 'idle', frame = 0, view = u.vdir || 'S', face = u.face;
@@ -688,6 +688,10 @@ function drawPigs(c, b, spr, ox, oy) {
     const x = ox + q[0][0] + u * (q[1][0] - q[0][0]) + v * (q[2][0] - q[0][0]) - 12, y = oy + q[0][1] + u * (q[1][1] - q[0][1]) + v * (q[2][1] - q[0][1]) - 14;
     const dir = Math.cos(t) >= 0 ? 1 : -1;
     const moving = Math.abs(Math.cos(t)) > 0.25;
+    if (typeof CopseArt !== 'undefined') {
+      CopseArt.farm(c, ['piglet', 'piggy', 'pig'][stage - 1], x + 12, y + 13, dir, moving, Game.time + k * .2);
+      return;
+    }
     const s = pigSpriteHR(stage, moving ? Math.floor(Game.time * 5 + k) & 1 : 0);
     c.fillStyle = 'rgba(10,8,4,0.3)';
     c.beginPath(); c.ellipse(x + 13, y + 13, 7 * [0.55, 0.75, 1][stage - 1], 2, 0, 0, 7); c.fill();
@@ -1551,7 +1555,7 @@ function render() {
   for (const a of Game.animals) {
     if (a.x < x0 - 1 || a.x > x1 + 1 || a.y < y0 - 1 || a.y > y1 + 2) continue;
     const load = a.kind === 'goose' ? (a.state === 'chase' ? 'attack' : a.swim ? 'swim' : null) : a.loot;
-    list.push([a.y + 0.2, () => drawCreatureAt(c, a.kind, Math.round(a.x * TILE), Math.round(a.y * TILE + 4), a.face, a.moving, a.phase, load)]);
+    list.push([a.y + 0.2, () => drawCreatureAt(c, a.kind, Math.round(a.x * TILE), Math.round(a.y * TILE + 4), a.face, a.moving, a.phase, load, 1, 'E', a)]);
   }
   for (const b of Game.critters || []) list.push([b.y + 0.1, () => drawButterfly(c, b)]);
   weatherDrawList(list, c, x0, y0, x1, y1);

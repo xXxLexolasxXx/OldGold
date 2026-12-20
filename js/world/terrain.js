@@ -77,8 +77,11 @@ function terrDraw(c, cam, vw, vh) {
     const b = TERR.bands[i];
     if (!b) continue;
     c.drawImage(b.cv, 0, b.y0);
+    if (R.cam.z > 1 && globalThis.FantasyTrail) FantasyTrail.drawCarpet(c,b,cam,vw,vh);
     const r = TERR.rb[i];
-    if (r) c.drawImage(r.cv, 0, r.y0);
+    if (r?.trail && R.cam.z > 1 && globalThis.FantasyTrail) {
+      FantasyTrail.drawDetail(c, r, cam, vw, vh);
+    } else if (r) c.drawImage(r.cv, 0, r.y0);
   }
 }
 function terrCanvasMB() {
@@ -780,7 +783,7 @@ function drawRoadTile(x, y, paint) {
   }
   c.save(); c.translate(0, -rb.y0);   // рисуем в мировых координатах: булыжник и фаски без швов между полосами
   c.clearRect(px, py, TILE, TILE);
-  if (!has) { c.restore(); return false; }
+  if (!has) { rb.trail?.delete(idx(x,y)); c.restore(); return false; }
   const r = mulberry32(idx(x, y) * 131 + 7);
   // бордюр из тёмного камня и сплошная мостовая; контуры сглажены (см. roadMaskCanvas): повороты и диагональные стыки скруглены
   c.save();

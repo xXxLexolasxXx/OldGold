@@ -3,7 +3,7 @@
 (() => {
  const native={shape:roadShape,mask:roadMaskCanvas,tile:drawRoadTile},cache=new Map(),RADIUS=7,EDGE=1,S=TILE+ROAD_M*2;
  const names=['Ровная мостовая','Мягкий скол','Мох в швах','Старая трещинка','Тёплый камень','Резная метка','Земляной шов','Лист у обочины'];
- const api=window.FantasyRoadArt={version:3,rasterScale:2,paintedWidth:16,coreWidth:14,variantNames:names,cache,native,ready:Promise.resolve(),errors:[],variantAt:(x,y)=>variant(x*TILE+16,y*TILE+16)};
+ const api=window.FantasyRoadArt={version:4,rasterScale:2,paintedWidth:16,coreWidth:14,variantNames:names,cache,native,ready:Promise.resolve(),errors:[],variantAt:(x,y)=>variant(x*TILE+16,y*TILE+16)};
  const hash2=(x,y,s=0)=>{let n=Math.imul(x|0,73856093)^Math.imul(y|0,19349663)^(Game.seed|0)^s;n=Math.imul(n^(n>>>16),0x45d9f3b);return(n^(n>>>16))>>>0;};
  const variant=(x,y)=>hash2(Math.floor(x/64),Math.floor(y/64),871)&7;
  const materials={
@@ -14,10 +14,21 @@
  };
  const requested=typeof URLSearchParams==='function'&&typeof location!=='undefined'
   ?new URLSearchParams(location.search).get('roadArt'):null;
- const material=Object.hasOwn(materials,requested)?requested:'flags';
+ const material=Object.hasOwn(materials,requested)?requested:window.FantasyTrail?'trail':'flags';
+ const trail=material==='trail'?window.FantasyTrail:null;
+ if(trail){
+  api.inkRadius=trail.extent;
+  api.variantNames=['Серый валун','Олива','Светлый скол','Трещинка','Охра','Сухая грань','Мшистый камень','Тёплый сланец'];
+ }
  api.material=material;
  api.materials=Object.fromEntries(Object.entries(materials).map(([key,[label]])=>[key,label]));
+ if(trail)api.materials.trail='Лесная тропа';
  function roadMaterial(wx,wy,dist,forced,stoneAt){
+  const face=paving(wx,wy,dist,forced,stoneAt);
+  if(dist<5.4||material!=='flags'&&material!=='sandstone')return face;
+  return wornEdge(wx,wy,dist,face);
+ }
+ function paving(wx,wy,dist,forced,stoneAt){
   if(!material||material==='flags')return texture(wx,wy,dist,forced,stoneAt);
   const [_,seam,shade,base,light,moss]=materials[material];
   const noise=hash2(Math.floor(wx*2),Math.floor(wy*2),918),speckle=(noise%5)-2;
@@ -43,21 +54,19 @@
    const dT=vY-.28-u*wave, dB=8-vY+u*wave*.8;
    const margin=Math.min(dL,dR,dT,dB,(dL+dT)/1.5-nick,(dR+dB)/1.6-nick);
    const grit=(hash2(Math.floor(wx/2),Math.floor(wy/1.5),214)%5)-2;
-   if(h%11===3 && (dist>3.5 || margin<1.3)){
-    const clump=(hash2(Math.floor(wx/3),Math.floor(wy/2),615)%5)-2;
-    return shift(margin>1&&vY<4?[157,126,77]:[130,103,62],clump*3+grit);
+   const cut=margin-((v===1||h%7===0)&&u<.28&&dB<1.9 ? .48 : 0);
+   const tone=(h%13)-6+grit;
+   if(cut<.44){
+    if((v===2||h%13===1)&&u>.55&&vY>2)return shift(moss,grit);
+    return shift(v===6?[127,94,58]:dL>1&&dR>1?[115,85,54]:seam,grit);
    }
-   if(margin<.48 || (h%7===0&&margin<.8)){
-    const damp=((h>>>7)+v)%9===0 && u>.47 && vY>3;
-    const seamIsPacked=(h%5!==0 && dL>1 && dR>1);
-    return shift(damp?moss:seamIsPacked?[136,107,69]:seam,grit);
-   }
-   const tone=(h%11)-5;
-   if(dB<1.45||dR<.9)return shift(shade,tone+grit+((h>>>8)%7));
-   if(dT<1.05||dL<.75)return shift(light,tone+(u<.6?5:-4));
-   if(h%6===2 && u>.38 && u<.73 && Math.abs(vY-3.8+u)<.28)return shift(shade,12);
-   const plane=vY+u*2<3.4?12:vY-u*1.4>4.9?-9:0;
-   return shift(base,tone+plane+grit);
+   if(dB<1.45||dR<.94||cut<.62)return shift(shade,tone-8);
+   if(dT<1.22||dL<.94)return shift(light,tone+(u<.6?14:4));
+   // Sedimentary bands follow each block. Chisel marks stop before its bevel.
+   const band=(vY-u*(skew*6+.65)+(h>>>8)%4);
+   const grain=band%3<.68&&u<.75?7:band%3>2.42&&u>.26?-6:0;
+   const plane=vY+u*2<3.4?12:vY-u*1.4>4.9?-10:0;
+   return stoneFace(base,tone+plane+grain,v,h,(u-.5)*12,vY-4,cut);
   }
   const rowHeight=4.5, stoneWidth=15;
   const ry=wy;
@@ -72,21 +81,64 @@
   return shift(base,value+(noise%29===0?5:0));
  }
  const shift=(rgb,amount)=>[rgb[0]+amount,rgb[1]+amount,rgb[2]+amount];
+ // Local relief is locked to the same stone on a road and its doorstep.
+ // The eight finishes share a value range, so no tile reads as a patch.
+ function stoneFace(base,tone,v,h,x,y,edge){
+  if(v===1&&edge<1.95&&x>0)tone-=9;
+  if(v===2&&edge<1.88&&y>0)return shift([112,115,72],tone>>1);
+  if(v===3&&h%3!==0&&x>-3.6&&x<1.9){
+   const line=y+x*.52+(x<-.65 ? .48 : x<.52 ? -.42 : 0);
+   if(Math.abs(line)<.38)tone-=28;
+   else if(line>.38&&line<.92)tone+=9;
+  }
+  if(v===4)return [base[0]+tone+11,base[1]+tone+3,base[2]+tone-6];
+  if(v===5){
+   if((h&3)===0&&Math.abs(Math.abs(x)+Math.abs(y)*1.32-1.6)<.42)tone+=y<0?-22:15;
+   else if(x<-.95&&x>-3.6&&y>-.5&&y<.35)tone-=10;
+  }
+  if(v===6&&edge<1.87&&y>-.3)tone-=8;
+  if(v===7&&h%5===1&&Math.abs(x*1.2+y)<1.9&&Math.abs(x-y)<1.7)
+   return y+x*.55<0?[171,146,69]:[131,116,54];
+  return shift(base,tone);
+ }
+ // Broken edges, gravel and tufts are colour only, within the original mask.
+ // Use world-space clusters, including on diagonals and across cache seams.
+ function wornEdge(wx,wy,dist,face){
+  const col=Math.floor(wx/4),row=Math.floor(wy/4),h=hash2(col,row,715);
+  const x=wx-col*4,y=wy-row*4;
+  const stone=material==='flags';
+  const cut=5.5+(h%9)*.18+(x+y-4)*.105;
+  if(dist<cut)return face;
+  const green=(h>>>5)%7<3;
+  if(green&&dist>6.35){
+   // A grass blade catching the light next to a darker stem.
+   if(x<1.6&&y<2.1||x>2&&x<3.35&&y>1&&y<2.7)return [117,127,61];
+   return y<3?[80,96,46]:[69,80,40];
+  }
+  const dx=x-1.6-((h>>>10)&3)*.33,dy=y-1.5-((h>>>12)&3)*.34;
+  const r=Math.abs(dx)+Math.abs(dy)*1.3;
+  if(r<1.85&&(h&3)!==0){
+   if(r>1.36)return stone?[80,72,48]:[98,74,45];
+   if(dy+.35*dx<-.18)return stone?[152,141,100]:[170,132,81];
+   return stone?[119,109,75]:[139,104,61];
+  }
+  if(dist<cut+.5&&dist<=RADIUS)return shift(face,-15);
+  const soil=(h>>>9)%11-5;
+  return shift(green?[89,91,47]:stone?[92,80,54]:[107,80,48],soil);
+ }
  function verge(wx,wy) {
   const h=hash2(Math.floor(wx/5),Math.floor(wy/5),61);
   if(!material)return h%5===0?[82,94,59]:[89,84,63];
   const [,seam,,, ,moss]=materials[material];
-  if(material==='sandstone'||material==='flags'){
-   const xx=Math.floor(wx/3),yy=Math.floor(wy/3),rim=hash2(xx,yy,715);
-   const mossCluster=h%5===1||h%5===2&&rim%4<2;
-   return shift(mossCluster?moss:seam,(rim%9)-4);
-  }
+  if(material==='sandstone'||material==='flags')return wornEdge(wx,wy,RADIUS+EDGE,seam);
   return shift(h%5<2?moss:seam,(h>>>5)%5-2);
  }
  api.entranceStamp=(tx,ty)=>{
   if(!material)return '';
   let stamp=0;
-  for(let y=ty-1;y<=ty+1;y++)for(let x=tx-1;x<=tx+1;x++)stamp=(stamp<<1)|Number(Boolean(isRoadAt(x,y)));
+  const radius=trail?2:1;
+  for(let y=ty-radius;y<=ty+radius;y++)for(let x=tx-radius;x<=tx+radius;x++)
+   stamp=(stamp<<1)|Number(Boolean(isRoadAt(x,y)));
   return stamp;
  };
  const directions = [[1,0],[0,1],[-1,0],[0,-1]];
@@ -175,24 +227,34 @@
   const nx=B.x-A.x,ny=B.y-A.y;
   const edge=(second-first)/(2*Math.hypot(nx,ny));
   const dx=wx-A.x,dy=wy-A.y,h=A.h,v=forced??variant(A.x,A.y);
-  const warm=h%5===0, delta=(h%9)-4;
-  const moss=v===2||h%9===0;
-  if(edge<.42)return moss&&dy>0?[78,84,48]:[90,80,57];
+  const warm=h%5===0, delta=(h%13)-6;
+  const moss=v===2||h%11===0;
+  const grit=hash2(Math.floor(wx/1.5),Math.floor(wy/1.5),350);
+  const cut=edge-((v===1||h%7===2)&&(grit&3)===1 ? .54 : 0);
+  if(cut<.42)return moss&&dy>0?[74,82,47]:v===6?[106,84,55]:[79,70,53];
   const lit=nx+ny*1.55<0;
-  if(edge<1.3){
-   if(moss&&dy>0&&dx>-.5)return shift([109,116,65],delta);
-   if(lit)return shift(warm?[180,152,109]:[165,157,117],delta);
-   return shift([100,93,68],delta);
+  if(cut<(lit?1.18:1.52)){
+   if(moss&&dy>0&&dx>-.5)return shift([99,109,61],delta);
+   if(lit)return shift(warm?[190,161,116]:[178,169,132],delta);
+   return shift(warm?[111,85,57]:[94,87,68],delta);
   }
-  if(v===3 && dx>-2.2 && dx<1.6 && Math.abs(dy+dx*.58-.55)<.28)return [109,103,76];
-  if(v===5 && h%4===0 && Math.abs(dx)+Math.abs(dy*1.4)<1.1)return [144,128,83];
-  const face=dy+dx*.44<-.8?8:dy+dx*.28>1.7?-9:0;
-  const band=moss&&edge<2.05&&dy>1?[-17,-9,-16]:[0,0,0];
-  const rgb=warm?[151,133,94]:[136,130,99];
-  const grit=(hash2(Math.floor(wx/1.5),Math.floor(wy/1.5),350)%5)-2;
-  return rgb.map((value,i)=>value+band[i]+face+delta+grit);
+  const pitch=((h>>>12)%7-3)*.14;
+  const facet=dy+dx*pitch+((grit>>>4)%3-1)*.4;
+  const face=facet<-1.65?12:facet<-.4?6:facet>1.65?-10:0;
+  const chisel=(grit%7)-3+((grit>>>8)%11===0&&dy<0?8:0);
+  return stoneFace(warm?[151,132,94]:[137,130,101],delta+face+chisel,v,h,dx,dy,cut);
  }
- function pair(x,y,forced){let neighbors='';for(let yy=y-2;yy<=y+2;yy++)for(let xx=x-2;xx<=x+2;xx++)neighbors+=isRoadAt(xx,yy)?'1':'0';const key=[Game.seed,x,y,neighbors,forced??'world'].join(':');if(cache.has(key))return cache.get(key);const geometry=graph(x,y),fine=[mkCanvas(S*2,S*2),mkCanvas(S*2,S*2)],ox=x*TILE-ROAD_M,oy=y*TILE-ROAD_M;
+ function pair(x,y,forced){
+  const key=[Game.seed,x,y,api.entranceStamp(x,y),forced??'world'].join(':');
+  if(cache.has(key))return cache.get(key);
+  const geometry=graph(x,y),ox=x*TILE-ROAD_M,oy=y*TILE-ROAD_M;
+  if(trail){
+   const output=trail.tile(ox,oy,S,geometry,forced);
+   cache.set(key,output);
+   if(cache.size>384)cache.delete(cache.keys().next().value);
+   return output;
+  }
+  const fine=[mkCanvas(S*2,S*2),mkCanvas(S*2,S*2)];
   const contexts=fine.map(cv=>cv.getContext('2d')),images=contexts.map(c=>c.createImageData(S*2,S*2));
   for(let py=0;py<S*2;py++)for(let px=0;px<S*2;px++){const wx=ox+(px+.5)/2,wy=oy+(py+.5)/2,d2=distance2(wx,wy,geometry);if(d2>(RADIUS+EDGE)**2)continue;const o=(py*S*2+px)*4;
    const d=Math.sqrt(d2);let rgb;if(d2<=RADIUS*RADIUS){rgb=roadMaterial(wx,wy,d,forced);for(let k=0;k<3;k++)images[1].data[o+k]=rgb[k];images[1].data[o+3]=255;}else{rgb=verge(wx,wy);for(let k=0;k<3;k++)images[0].data[o+k]=rgb[k];images[0].data[o+3]=255;}}
@@ -205,6 +267,10 @@
   try{
    c.beginPath();c.rect(px,py,TILE,TILE);c.clip();c.clearRect(px,py,TILE,TILE);
    const p=pair(x,y);
+   if(p.detail){
+    const band=TERR.rb[Math.floor(y/TBAND)];
+    (band.trail??=new Map()).set(idx(x,y),p.detail);
+   }
    c.imageSmoothingEnabled=false;
    c.drawImage(p[0],px-ROAD_M,py-ROAD_M);c.drawImage(p[1],px-ROAD_M,py-ROAD_M);
   }finally{c.restore();}
@@ -226,13 +292,11 @@
   const [gateX,gateY]=points[0];
   const tx=Math.floor(gateX/TILE),ty=Math.floor(gateY/TILE);
   const adjoiningRoad=material&&isRoadAt(tx,ty)?graph(tx,ty):null;
-  const x = Math.floor(Math.min(...points.map(point => point[0])) - widthRadius);
-  const y = Math.floor(Math.min(...points.map(point => point[1])) - widthRadius);
-  const width = Math.ceil(Math.max(...points.map(point => point[0])) + widthRadius) - x;
-  const height = Math.ceil(Math.max(...points.map(point => point[1])) + widthRadius) - y;
-  const canvas = mkCanvas(width * 2, height * 2);
-  const context = canvas.getContext('2d');
-  const image = context.createImageData(canvas.width, canvas.height);
+  const padding=trail?trail.extent:widthRadius;
+  const x = Math.floor(Math.min(...points.map(point => point[0])) - padding);
+  const y = Math.floor(Math.min(...points.map(point => point[1])) - padding);
+  const width = Math.ceil(Math.max(...points.map(point => point[0])) + padding) - x;
+  const height = Math.ceil(Math.max(...points.map(point => point[1])) + padding) - y;
   const bezier = (a, b, c, t) => (1-t)**2 * a + 2*(1-t)*t*b + t*t*c;
   const around = ([wx, wy], radius) => obstacles.some(([left, top, right, bottom]) => {
    const dx = Math.max(left - wx, 0, wx - right);
@@ -254,6 +318,18 @@
    else route.push(...curve);
   }
   route.push(points.at(-1));
+  if(trail){
+   const segments=[];
+   for(let i=1;i<route.length;i++){
+    const [ax,ay]=route[i-1],dx=route[i][0]-ax,dy=route[i][1]-ay;
+    segments.push([ax,ay,dx,dy,dx*dx+dy*dy]);
+   }
+   const art=yield* trail.raster(x,y,width,height,{segments,fills:[]},undefined,adjoiningRoad,obstacles);
+   return {canvas:art.canvas,x,y,width,height};
+  }
+  const canvas = mkCanvas(width * 2, height * 2);
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(canvas.width, canvas.height);
   // A segment can colour only the pixels inside its expanded bounds. Retain
   // squared distances in double precision so stone and edge pixels match.
   const distances = new Float64Array(canvas.width * canvas.height);
@@ -294,7 +370,13 @@
     // An overlapping outline must not draw a dark cap across the public road.
     if(adjoiningRoad&&distance>RADIUS**2&&Math.abs(wx-gateX)<TILE&&Math.abs(wy-gateY)<TILE&&
        distance2(wx,wy,adjoiningRoad)<=RADIUS**2)continue;
-    const color = distance <= RADIUS**2 ? roadMaterial(wx,wy,Math.sqrt(distance),undefined,stoneAt) : verge(wx,wy);
+    // At a junction the base road already under the verge is interior stone.
+    // Shade the combined surface without touching either path or alpha mask.
+    let depth=Math.sqrt(distance);
+    if((material==='flags'||material==='sandstone')&&depth>=5.4&&depth<=RADIUS&&
+       adjoiningRoad&&Math.abs(wx-gateX)<TILE&&Math.abs(wy-gateY)<TILE)
+     depth=Math.min(depth,Math.sqrt(distance2(wx,wy,adjoiningRoad)));
+    const color = distance <= RADIUS**2 ? roadMaterial(wx,wy,depth,undefined,stoneAt) : verge(wx,wy);
     const at = (row * canvas.width + col) * 4;
     pixels[at] = color[0]; pixels[at+1] = color[1]; pixels[at+2] = color[2]; pixels[at+3] = 255;
    }
@@ -487,22 +569,113 @@ drawMagicObj = function(c,px,py,o) {
   faOldMagicObj(c,px,py,o); c.restore();
 };
 
-drawFenceObj = function(c,px,py,o) {
-  const y=py+23;
-  for(const x of [px+4,px+27]) {
-    faStoneFoot(c,x,y,6);
-    faPropRect(c,x-2.5,y-14,5,13,'#49362a');faPropRect(c,x-2,y-13.5,3.5,12,'#876042');
-    faPropRect(c,x-2,y-13.5,1,11,'#c7985c');
-    poly(c,[[x-4,y-13],[x,y-18],[x+4,y-13],[x+3,y-12],[x-3,y-12]],'#3c5146');
-    poly(c,[[x-3,y-13],[x,y-17],[x+.5,y-13]],'#819772');
-    faPropRect(c,x-2,y-4,4,.5,'#a58757');
+// A section of carved oak rail, on the same half-pixel lattice as the houses.
+// Joined sections share their pier. The next tile paints it over both rails.
+drawFenceObj = function(c,px,py,{v,vert,prev,next}) {
+  c.save();
+  c.translate(px,py);
+  c.scale(.5,.5);
+  const ink='#321e19', dark='#553023', oak='#8d4928', light='#c67736', gold='#f5b858';
+  const cap=['#596e31','#a34a24','#436255','#875027','#6d3951'][v];
+  const glint=['#a7ac47','#ee8435','#8caf78','#d88934','#c17668'][v];
+  function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h);}
+  function diamond(x,y,r,color){
+    for(let i=-r;i<=r;i++){
+      const n=r-Math.abs(i);
+      rect(x-n,y+i,n*2+1,1,color);
+    }
   }
-  faTimber(c,px+5,y-12,21,2.5);
-  faTimber(c,px+5,y-5.5,21,2.5);
-  for(const [from,to] of [[6,25],[25,6]]){
-    poly(c,[[px+from,y-10],[px+from,y-11.5],[px+to,y-5],[px+to,y-3.5]],'#795538');
-    pline(c,px+from,y-11,px+to,y-4.5,'#ba8f58',.75);
+  function foot(x,y){
+    rect(x-8,y-1,19,4,'#221b1380');
+    rect(x-6,y+3,16,2,'#24190d45');
+    rect(x-6,y-5,13,7,'#2d2723');rect(x-7,y-3,15,4,'#2d2723');
+    rect(x-6,y-3,12,3,'#55453a');rect(x-5,y-5,10,3,'#866b50');
+    rect(x-5,y-4,6,2,'#c7a375');rect(x-6,y-2,4,2,'#a1825e');
+    rect(x+1,y-2,2,2,'#785741');rect(x+4,y-4,2,3,dark);
+    rect(x-8,y-1,2,2,'#344222');rect(x-7,y-3,1,3,'#99a446');
+    rect(x-5,y-1,3,2,'#5d7823');rect(x-4,y-2,2,2,'#bcaa40');
   }
+  function pier(x,y) {
+    foot(x,y);
+    rect(x-5,y-28,11,24,ink);
+    rect(x-4,y-27,9,22,dark);rect(x-4,y-26,6,20,oak);
+    rect(x-4,y-26,2,18,light);rect(x-4,y-25,1,11,'#e69645');
+    rect(x-1,y-23,1,3,'#a75d2e');rect(x+2,y-14,1,7,light);
+    rect(x-2,y-13,1,5,dark);rect(x+3,y-20,1,6,'#673321');
+    for(const dy of [-26,-9]){
+      rect(x-6,y+dy,13,4,ink);rect(x-5,y+dy+1,11,2,'#764127');
+      rect(x-5,y+dy+1,7,1,gold);rect(x-4,y+dy+2,8,1,light);
+      rect(x+4,y+dy+1,1,1,'#c68546');
+    }
+    diamond(x,y-17,5,ink);diamond(x,y-17,4,light);diamond(x,y-17,3,'#704022');
+    diamond(x,y-17,2,glint);rect(x-1,y-18,2,1,'#ffde83');
+    // Tapered, shingled cap with a copper finial and turned lip.
+    for(let i=0;i<9;i++){
+      const n=Math.min(8,i+1),top=y-36+i;
+      rect(x-n,top,n*2+1,1,ink);
+      if(i){
+        rect(x-n+1,top,n*2-1,1,cap);
+        rect(x-n+1,top,Math.min(n,3),1,glint);
+        if(i>2)rect(x+2,top,n-2,1,'#40281e');
+        if(i===5||i===8)rect(x-n+1,top,n*2-1,1,dark);
+      }
+    }
+    rect(x-8,y-28,17,2,ink);rect(x-7,y-28,13,1,light);rect(x-6,y-28,6,1,gold);
+    diamond(x,y-36,3,ink);diamond(x,y-36,2,light);rect(x-1,y-37,2,2,gold);
+  }
+  const a=prev?0:vert?20:7,b=next?64:vert?54:57;
+  if(!vert){
+    rect(a,46,b-a,5,'#29170e45');
+    rect(a+3,51,b-a-3,2,'#29170e29');
+    // Back braces sit beneath the carved face of the upper and lower rails.
+    for(let x=a;x<b;x++){
+      const t=(x-a)/(b-a);
+      const plank=(y,w)=>{
+        rect(x,y,w,6,ink);rect(x,y+1,w,3,oak);
+        rect(x,y+1,w,1,light);rect(x,y+4,w,1,dark);
+      };
+      if(v===0||v===2)plank(23+Math.round(t*14),1);
+      if(v===1||v===2)plank(37-Math.round(t*14),1);
+      if(v===3||v===4){
+        const tooth=Math.abs((t*4)%2-1);
+        plank(23+Math.round(tooth*13),1);
+      }
+      const top=18+Math.round(Math.abs(.5-t)*8);
+      for(const y of [top,36]){
+        rect(x,y,1,8,ink);rect(x,y+1,1,5,oak);
+        rect(x,y+1,1,1,gold);rect(x,y+2,1,1,light);
+        if((x+v+y)%15<7)rect(x,y+4,1,1,y===36?dark:light);
+        rect(x,y+6,1,1,dark);
+      }
+    }
+    const mid=Math.round((a+b)/2);
+    if(v===2||v===4){diamond(mid,32,5,ink);diamond(mid,32,4,light);diamond(mid,32,3,cap);diamond(mid,32,1,gold);}
+    for(const x of [a+9,b-9])for(const y of [25,39]){
+      diamond(x,y,2,ink);diamond(x,y,1,'#ca7831');rect(x-1,y-1,2,1,'#f8c46a');
+    }
+    pier(a,46);if(!next)pier(b,46);
+  }else{
+    // Depth view: a narrow projected top face, lighter near edge and
+    // individual tenons. Do not rotate a front view flat onto the ground.
+    rect(28,a,14,b-a,'#29170e56');
+    rect(39,a+2,5,b-a-2,'#29170e2b');
+    pier(32,a);
+    rect(29,a-8,8,b-a,ink);rect(30,a-7,5,b-a-3,oak);
+    rect(31,a-6,2,b-a-4,light);
+    for(let y=a;y<b;y++){
+      const off=Math.round(2*Math.sin((y-a)*Math.PI/(b-a)));
+      rect(27-off,y-22,11,1,ink);rect(28-off,y-22,8,1,oak);
+      rect(28-off,y-22,2,1,gold);rect(30-off,y-22,3,1,light);
+      if((y+v*5)%21<10)rect(32-off,y-22,1,1,oak);
+      if((y-a)%16<4){
+        rect(27-off,y-22,11,1,ink);
+        if((y-a)%16===1)rect(28-off,y-22,8,1,gold);
+        if((y-a)%16===2)rect(28-off,y-22,7,1,cap);
+      }
+    }
+    if(!next)pier(32,b);
+  }
+  c.restore();
 };
 
 // Match the approved building layers: author in world coordinates, rasterize at
@@ -513,7 +686,7 @@ drawFenceObj = function(c,px,py,o) {
   const cache = new Map();
   // Bounds relative to the requested anchor. Keep a transparent gutter so
   // filtering and growth clips behave exactly as in the larger surface.
-  const PROP=[-4,3,41,29], LAMP=[-2,-24,48,56], MAGIC=[-16,-40,64,80];
+  const PROP=[-4,3,41,29], FENCE=[-5,-21,43,59], LAMP=[-2,-24,48,56], MAGIC=[-16,-40,64,80];
   const script=typeof URL==='function'&&typeof document==='object'&&document.currentScript?.src;
   const errors=[];
   let grove=null;
@@ -572,7 +745,7 @@ drawFenceObj = function(c,px,py,o) {
     if(!cv){
       const g=bakeAt(x,y);
       if(grove){
-        shadowAt(g,x+16,y+24,index===3||index===7?13:index===2||index===5?10:7);
+        shadowAt(g,x+16,y+24,index===3?13:index===2||index===5?10:7);
         groveSprite(g,index,x+16,y+24);
         if(index===4&&o.g>.65){
           poly(g,[[x+11.5,y+8],[x+12.5,y+4],[x+15,y+1],[x+17,y+3],[x+19.5,y+2.5],[x+21.5,y+5.5],[x+20,y+8]],'#4b3b28');
@@ -591,7 +764,22 @@ drawFenceObj = function(c,px,py,o) {
   drawBin=(c,x,y,o)=>drawProp(c,x,y,(o.g||0)>.65?'bin:full':'bin:empty',bin,o,4);
   drawBed=(c,x,y,o)=>drawProp(c,x,y,'bed:'+((o.v||0)%15),bed,o,5);
   drawCrateObj=(c,x,y,o)=>drawProp(c,x,y,'crate',cratePaint,o,6);
-  drawFenceObj=(c,x,y,o)=>drawProp(c,x,y,'fence',fence,o,7);
+  drawFenceObj=(c,x,y,o)=>{
+    const vert=!!o.vert,v=(o.v||0)%5,tx=Math.floor(x/TILE),ty=Math.floor(y/TILE);
+    const linked=step=>{
+      const xx=tx+(vert?0:step),yy=ty+(vert?step:0);
+      if(!inb(xx,yy))return false;
+      const n=World.obj[idx(xx,yy)];
+      return n?.t==='fence'&&!!n.vert===vert&&(n.born===undefined||Game.time-n.born>=GROW_T);
+    };
+    const prev=linked(-1),next=linked(1),key='fence:'+v+':'+(+vert+2*prev+4*next);
+    let cv=cache.get(key);
+    if(!cv){
+      fence(bakeAt(x,y),x,y,{v,vert,prev,next});
+      cv=cropped(FENCE);cache.set(key,cv);
+    }
+    present(c,cv,x,y,FENCE);
+  };
   drawGothicLamp=function(c,bx,by,v,lit,ph){
     const side=v%2?1:0,glowStep=lit?Math.round(Math.sin(Game.time*5+ph)*5):0;
     const glint=lit&&Math.sin(Game.time*6+ph)>0?1:0;

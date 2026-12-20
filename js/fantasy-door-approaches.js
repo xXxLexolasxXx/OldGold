@@ -9,7 +9,7 @@
     hopfarm:[.39,.98],house:[.36,.97],infirmary:[.33,.95],inn:[.41,.97],
     ironmine:[.34,.98],library:[.39,.97],magiccircle:[.50,.99],magicworkshop:[.41,.98],
     metallurgist:[.31,.97],mill:[.40,.98],pier:[.27,.86],quarry:[.36,.98],
-    sawmill:[.40,.985],school:[.40,.985],smeltery:[.24,.97],squadtavern:[.37,.98],
+    sawmill:[.40,.985],school:[.443,.985],smeltery:[.24,.97],squadtavern:[.37,.98],
     stable:[.35,.98],storehouse:[.37,.96],swine:[.36,.98],tannery:[.31,.98],
     tradepost:[.44,.91],watchtower:[.31,.98],weaponsmith:[.33,.98],well:[.50,.99],
     woodcutter:[.37,.98],
@@ -156,7 +156,7 @@
       entry = { key, sprite };
       if (layout.route && FantasyRoadArt.paintApproachRows) {
         const xs = layout.route.map(([x]) => x), ys = layout.route.map(([,y]) => y);
-        const radius = FantasyRoadArt.paintedWidth / 2;
+        const radius = FantasyRoadArt.inkRadius ?? FantasyRoadArt.paintedWidth / 2;
         // The raster includes the full stroke and rounds its edges outwards.
         entry.bounds = [Math.floor(Math.min(...xs) - radius), Math.floor(Math.min(...ys) - radius),
           Math.ceil(Math.max(...xs) + radius), Math.ceil(Math.max(...ys) + radius)];

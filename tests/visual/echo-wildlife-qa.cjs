@@ -71,7 +71,7 @@ function exercise() {
           k:'otter', mv:true, st:'roam', id:0, life:0, rt:Game.time, ...props});
       });
     }
-    const roles = ['builder','woodcutter','stonemason','smelter','farmer'];
+    const roles = new Set([...Object.keys(UNIT_TYPES).filter(k=>!UNIT_TYPES[k].animal&&k!=='hero'),...Object.keys(GCLS)]);
     for (const profession of roles) {
       for (const action of ['hov','in','hurt','atk','out']) {
         verify(profession + '/' + action, (p,face) => {
@@ -82,7 +82,7 @@ function exercise() {
           if (action === 'atk') g.atkT = p*GHOST_ATK_DUR;
           if (action === 'out') Object.assign(g,{mode:'leave',alpha:1-p});
           frame = fallenNightSprite(g, Game.time, !!g.atkT, false);
-          requireThat(frame?.approvedEcho === 'g'+profession, 'Wrong echo for ' + profession);
+          requireThat((frame?.approvedEcho || frame?.echoVariant) === 'g'+profession, 'Wrong echo for ' + profession);
           requireThat(frame === FantasyEchoPolish.residentSprite(profession,action,Math.floor(count*p)),
             profession + ' lost its ' + action + ' phase');
         });

@@ -814,7 +814,7 @@ function drawPenAnimals(c, b, spr, ox, oy) {
       if (d < 1) { a.tx = 0; a.wait = 2 + Math.random() * 5; }
       else { const s = Math.min(d, v * dt); a.x += ex / d * s; a.y += ey / d * s; a.ph += dt * 6; moving = true; if (Math.abs(ex) > 0.3) a.face = ex > 0 ? 1 : -1; }
     }
-    drawCreatureAt(c, kind, ox + a.x, oy + a.y, goats ? a.face : 1, moving, a.ph, null, 1, goats ? 'E' : HorseCartArt.heading(a,moving,true));
+    drawCreatureAt(c, kind, ox + a.x, oy + a.y, 1, moving, a.ph, null, 1, HorseCartArt.heading(a,moving,true));
   }
   if (!goats && spr.cartSpot) drawCreatureAt(c, 'cart', ox + spr.cartSpot[0], oy + spr.cartSpot[1], 1, false, 0, null, 0, spr.cartView);   // телега у дома извозчика
   if (!goats && window.FantasyDwarfCareers) FantasyDwarfCareers.drawStableYard(c,b,spr,ox,oy);
@@ -1283,7 +1283,9 @@ function drawFoodYard(c, b, spr, ox, oy) {
     if (P.baker) drawFolk(c, { type: 'baker', look: b.id * 53 + 2 }, ox + P.baker[0], oy + P.baker[1], 'E', 'work', { anim: 'dig', f: Math.floor(t * 5) % 8 }, {});   // сажает хлеб лопатой
     if (P.knead) drawFolk(c, { type: 'baker', look: b.id * 53 + 7 }, ox + P.knead[0], oy + P.knead[1], 'N', 'work', { anim: 'pat', f: Math.floor(t * 6) % 8 }, {});   // месит тесто
     if (P.buyer) { const s = pxShuttle(t * 0.8 + 2.5, P.buyer[1], P.buyer[0], 3, 2, null, null); if (s.pose === 'walk' && s.view === (P.buyer[0][0] >= P.buyer[1][0] ? 'W' : 'E')) s.carry = 'bread'; pxFolk(c, 'serf', b.id * 17 + 5, s, ox, oy); }   // покупатель уходит с хлебом
-    if (P.cat) {   // кот греется у печи, кончик хвоста дёргается
+    if (P.cat && typeof CopseArt !== 'undefined') {
+      CopseArt.farm(c, 'kitten', ox + P.cat[0], oy + P.cat[1], 1, false, t);
+    } else if (P.cat) {   // кот греется у печи, кончик хвоста дёргается
       const X = Math.round(ox + P.cat[0]), Y = Math.round(oy + P.cat[1]), w = Math.sin(t * 2) > 0.6 ? 1 : 0;
       c.fillStyle = '#3a2a22'; c.fillRect(X - 3, Y - 2, 6, 2); c.fillRect(X + 2, Y - 3, 2, 1); c.fillStyle = '#d88a3a'; c.fillRect(X - 2, Y - 2, 4, 1);
       c.fillStyle = '#3a2a22'; c.fillRect(X - 4 - w, Y - 1 - w, 1, 1);

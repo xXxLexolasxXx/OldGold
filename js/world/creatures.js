@@ -268,17 +268,14 @@ function drawCreature(c, kind, f, load) {
 // The courier and the stable use the same authored bay horse. Coordinates
 // are measured from the feet, on a half-world-pixel grid. Only render state
 // is stored here. Neither the route nor the simulation clock is changed.
-const CR_FRAMES = {horse:20, cart:20};
+const CR_FRAMES = {horse:20, cart:20, deer:20, elk:20, fox:20, rabbit:20, goat:20, packgoat:20};
 let CR_N = 12;
 const crFrames = kind => CR_FRAMES[kind] || 12;
 
 const HorseCartArt = (() => {
  const K=2;
- const C={ink:'#302b24',deep:'#46392b',shade:'#654b34',coat:'#8b6541',mid:'#a97d4e',
-   light:'#c69b63',shine:'#dfbc80',mane:'#342b24',maneMid:'#50402d',maneHi:'#786044',
-   hoof:'#34352d',hoofHi:'#77765e',cream:'#d4c39d',woodDark:'#503b29',wood:'#89603a',
-   woodMid:'#b08049',woodHi:'#d0a367',woodEdge:'#e2bd7e',iron:'#3d4c43',steel:'#748574',
-   metalHi:'#b1bba0',brass:'#b1965d',rope:'#b7a77a'};
+ const C={ink:'#281822',
+   iron:'#303039',steel:'#918478',metalHi:'#ffdd93',brass:'#ad693c',rope:'#c59864'};
  const half=n=>Math.round(n*2)/2;
  function rect(c,x,y,w,h,color){c.fillStyle=color;c.fillRect(half(x),half(y),Math.max(.5,half(w)),Math.max(.5,half(h)));}
  function poly(c,points,color){
@@ -298,383 +295,233 @@ const HorseCartArt = (() => {
    const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,nx=dy/len*width/2,ny=-dx/len*width/2;
    poly(c,[[a[0]+nx,a[1]+ny],[b[0]+nx,b[1]+ny],[b[0]-nx,b[1]-ny],[a[0]-nx,a[1]-ny]],color);
  }
- function taper(c,a,b,wa,wb,color){
-   const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1,nx=dy/len/2,ny=-dx/len/2;
-   poly(c,[[a[0]+nx*wa,a[1]+ny*wa],[b[0]+nx*wb,b[1]+ny*wb],
-     [b[0]-nx*wb,b[1]-ny*wb],[a[0]-nx*wa,a[1]-ny*wa]],color);
- }
  function dot(c,x,y,color){rect(c,x,y,.5,.5,color);}
  function bolt(c,x,y){rect(c,x-.5,y-.5,1.5,1.5,C.iron);rect(c,x-.5,y-.5,1,1,C.brass);dot(c,x-.5,y-.5,C.metalHi);}
- function grain(c,x,y,length=4){
-   band(c,[x,y],[x+length,y-.25],.5,C.woodDark);
-   band(c,[x+.5,y-.5],[x+length-1,y-.75],.5,C.woodHi);
- }
- function leafCarving(c,x,y,mirror=1){
-   poly(c,[[x-2*mirror,y],[x-1.5*mirror,y-1.5],[x+.5*mirror,y-2.5],
-     [x+2.5*mirror,y-2],[x+2*mirror,y],[x+.5*mirror,y+1]],C.woodDark);
-   poly(c,[[x-1.5*mirror,y-.25],[x-.75*mirror,y-1.25],[x+1.5*mirror,y-2],
-     [x+1.5*mirror,y-.25],[x+.25*mirror,y+.5]],C.woodHi);
-   band(c,[x-1.5*mirror,y+.5],[x+1.5*mirror,y-1.5],.5,C.woodEdge);
- }
-
- const SHAPES={
-   E:{
-     outline:[[-11,-14],[-10,-17],[-7,-18],[-3,-16.4],[.5,-16.5],[3.5,-19],[5.5,-19.5],[7.5,-21],
-       [8.8,-22],[9.3,-24],[10.2,-23.5],[11.5,-24],[12.2,-23],[12,-21.5],[14,-21],
-       [15.8,-19],[17,-17.8],[17.2,-16],[15.5,-15],[12,-16],[11,-18],[10,-17],
-       [9,-13],[8,-10],[5,-8.3],[0,-8],[-4,-8.5],[-8,-8],[-10,-10.5]],
-     base:[[-10,-14],[-9,-16.5],[-6.5,-17],[-2,-15.5],[3,-16.5],[6,-15.5],[8,-20.5],
-       [10.5,-22.5],[11.5,-21],[13.8,-20.2],[15.5,-18],[16.3,-16.4],[15.2,-15.8],
-       [12.5,-16.8],[10.7,-19],[9,-16],[8,-12],[6.5,-9.3],[1,-9],[-4,-9.5],[-8,-9],[-9.5,-11]],
-     planes:[
-       [[[-9.5,-15.5],[-7.5,-16.6],[-4,-16.4],[-2.5,-14],[-4,-11],[-7.5,-10],[-9,-12]],C.mid],
-       [[[-3.5,-15],[1,-15.7],[5,-15],[6.2,-12],[4,-10.5],[-1,-10],[-3.7,-12]],C.coat],
-       [[[3.4,-15.8],[6,-16],[8,-20.4],[10,-21.5],[9.2,-18],[7.8,-13],[6.7,-10.7],[5,-10.3]],C.mid],
-       [[[5.7,-15.5],[7,-16.5],[8.4,-19.7],[9,-19.5],[8.1,-15],[6.7,-12.2],[5.7,-12]],C.light],
-       [[[-7.9,-16.2],[-5.7,-16.4],[-4.5,-15.5],[-5.8,-14.6],[-8,-14.4]],C.light],
-       [[[-8,-10.5],[-5.5,-10],[-3,-11],[-.5,-9.5],[4.5,-9.5],[6.8,-10.6],[5,-8.8],[0,-8.5],[-4,-9],[-8,-8.6]],C.shade],
-       [[[11.2,-21],[12.5,-20.5],[15,-18.5],[16,-17],[14.5,-16.5],[12.2,-17.5]],C.light],
-       [[[12.9,-18],[15.7,-17.8],[16.5,-16.4],[15.2,-15.7],[12.5,-16.7]],'#9b8463'],
-     ],
-     mane:[[8.7,-22.4],[7.3,-21],[5.9,-18.3],[4.2,-17],[5.4,-15.6],[6.7,-16.4],[7.8,-18.7],[8.2,-20.5],[9.6,-21.2]],
-     hairs:[[7.7,-21,6.3,-18.4],[7.9,-20.3,6.9,-17.3],[6.9,-18.5,5.3,-16.6]],
-     details:[[-7.7,-13.7,2,.5],[-6.5,-12.4,1.3,.5],[-3.2,-15.4,2,.5],[.5,-13.7,2.5,.5],
-       [1.5,-12.2,1.5,.5],[3.7,-14.8,1,.5],[6.9,-14.4,.6,1.5],[8.3,-18.8,.5,1.5]],
-     hips:[[-7.3,-11.3,true,true],[5.4,-12.1,false,true],[-8,-11.3,true,false],[6.1,-12.5,false,false]],
-   },
-   SE:{
-     outline:[[-10,-13],[-9,-16],[-6.5,-17.5],[-3,-17.3],[1,-16.7],[4,-17.7],[5.2,-21.3],
-       [6,-23],[5.8,-24],[7.3,-23.9],[8.5,-24],[9.3,-23],[9,-21.7],[10.2,-20.4],
-       [11.8,-18],[12,-16.1],[10.2,-14.7],[7.9,-15.2],[6.8,-17.1],[6.5,-14.3],
-       [7.8,-11.6],[6.1,-8.8],[3.5,-7.5],[0,-8.3],[-4,-8],[-8,-9],[-10,-11]],
-     base:[[-9,-13],[-8.3,-15.5],[-6,-16.5],[-2.5,-16.1],[1,-15.7],[4.7,-16.5],[6.3,-21],
-       [7.5,-22.5],[8.6,-21],[9.5,-20],[10.8,-17.6],[10.9,-16.3],[9.9,-15.5],
-       [8.1,-16],[6.2,-18.2],[5.6,-14.3],[6.5,-11.5],[5.3,-9.4],[3.4,-8.6],
-       [0,-9.2],[-4,-9],[-7.4,-10],[-9,-11.6]],
-     planes:[
-       [[[-8.2,-15],[-6,-16],[-3.5,-15.6],[-2.7,-13],[-4,-10.1],[-7,-10.3],[-8.5,-12]],C.mid],
-       [[[-2.5,-14.7],[1.2,-15.1],[3.8,-14.2],[4.4,-11],[2.4,-9.1],[-1,-10],[-3,-12]],C.coat],
-       [[[3.5,-15.5],[5,-17],[6.7,-21.1],[7.7,-21.2],[6.5,-17.7],[5.5,-13],[6.1,-10.9],[4.7,-10.2]],C.light],
-       [[[-6.7,-15.8],[-4.6,-15.6],[-3.7,-14.4],[-5.1,-13.3],[-7.2,-13.7]],C.light],
-       [[[7.6,-21],[9.1,-20],[10.8,-17.7],[10.5,-16.3],[8.2,-16.5],[7.2,-18.3]],C.light],
-       [[[8,-17.4],[10.8,-17.5],[11.3,-16.2],[10,-15.3],[8,-15.9]],'#a38a66'],
-       [[[-7.8,-10.2],[-4,-9.5],[-1.5,-10.7],[2.5,-9.4],[5,-9.7],[3.4,-8.1],[0,-8.8],[-4,-8.5]],C.shade],
-     ],
-     mane:[[6,-22.3],[5,-20.9],[3.7,-18.6],[2.7,-17],[4,-15.6],[5.2,-17.2],[6,-20.3],[7.4,-21.5]],
-     hairs:[[5.6,-21.3,4,-18.1],[5.6,-19.9,4.7,-16.8],[4.6,-18.9,3.6,-17]],
-     details:[[-6.7,-13.3,1.5,.5],[-5.3,-11.7,1,.5],[-2.8,-15.6,1.5,.5],[.2,-13,1.5,.5],
-       [1.5,-11.4,1.5,.5],[4.8,-14,.5,1.6],[6.4,-19.9,.5,1]],
-     hips:[[-6.8,-11.4,true,true],[2.8,-12.6,false,true],[-4.5,-11.1,true,false],[6.1,-12.4,false,false]],
-   },
-   NE:{
-     outline:[[-11,-12.7],[-9.5,-16],[-6,-18],[-2,-17.6],[2,-16.5],[5.3,-18.7],[6,-21.2],
-       [6,-23.2],[7.5,-23.7],[8.3,-22.6],[9.7,-23.9],[10.5,-22.7],[10.1,-21],
-       [11.7,-20.6],[12,-18.8],[10.6,-17.5],[8.4,-18],[7,-16],[6.6,-12.5],
-       [5,-9.8],[1.5,-8.4],[-2,-8.1],[-7.5,-8],[-10,-10]],
-     base:[[-10,-12.5],[-8.8,-15.3],[-5.8,-17],[-2.4,-16.6],[2,-15.5],[5.8,-18],
-       [6.8,-21.3],[8.2,-21.6],[9.7,-20.2],[11,-20],[11,-19.1],[9.6,-18.4],
-       [8,-19],[6.3,-16],[5.7,-12.7],[4.4,-10.6],[1,-9.4],[-2,-9],[-7.2,-9],[-9.2,-10.7]],
-     planes:[
-       [[[-9,-14.6],[-6,-16.6],[-3.6,-16],[-2.2,-13.5],[-4,-10.3],[-7.6,-10],[-9.4,-12]],C.mid],
-       [[[-6.7,-16.1],[-4.4,-16],[-3,-14.5],[-4.6,-13],[-7.5,-13.2]],C.light],
-       [[[-2,-14.8],[1.5,-14.9],[4.6,-16.2],[5.5,-14.6],[4.5,-11.3],[.5,-10],[-2.8,-11.2]],C.coat],
-       [[[4.8,-17.5],[6.8,-21.2],[7.6,-20.7],[6.4,-17.3],[5.5,-14.1],[4.8,-12.3],[4,-12.8]],C.light],
-       [[[7.7,-21.3],[9.5,-20.3],[10.7,-20],[10.7,-19.2],[9.2,-18.7],[7.9,-19.4]],C.mid],
-       [[[-8,-10.4],[-4.3,-10],[-2,-10.8],[.5,-9.5],[3.4,-10.2],[1.5,-8.9],[-2,-8.6],[-7.4,-8.6]],C.shade],
-     ],
-     mane:[[6.1,-22],[5.2,-20.5],[3.5,-18.7],[2.4,-17.2],[3.8,-15.7],[5,-17.5],[6.3,-20.4],[7.4,-21.1]],
-     hairs:[[5.5,-21.1,4,-18],[5.3,-19.5,3.6,-17],[6,-20.2,4.8,-17.3]],
-     details:[[-7.7,-13.4,1.5,.5],[-5,-12.3,1,.5],[-3.5,-16.3,1,.5],[.2,-13,1.5,.5],
-       [2.4,-12.2,.8,.5],[5.6,-17.8,.5,1.1]],
-     hips:[[-5.5,-10.8,true,true],[4.8,-15.2,false,true],[-7.4,-11.4,true,false],[2.2,-14.8,false,false]],
-   },
+ // Bay horse, five projections in half-world pixels.
+ const coats = {
+   "palette": "AAAALRceQSEjVCokcTcqjEUuqFkywW882oxO9rVw/9uUHhIgKBQaIhkjMCEqQS4yWz45fVNBo3dS1JdXQTA5YEVIiWFXsoNo0p126MKj/+a8//nfEA0X///t55c5fDkZ",
+   "S": [
+     24,
+     2,
+     23,
+     30,
+     "AAAAAAAAAwAAAAAAAAAAAAAAAwAAAAAAAAAAAAAHBQAAAAAAAAAAAAUHAAAAAAAAAAAAAAgJBgAAAA4OAAAGCQYAAAAAAAAAAAAABwgDAg0QEREPAgIIAwAAAAAAAAAAAAAEBwMPDhIREA4PAwcEAAAAAAAAAAAADw4CEQ8RDw4NDg0NAg4AAAAAAAAAAAANDxEQDQYHGhkGEA0ODg0AAAAAAA8RERERERAHCBobGxkIBwUQDw4AAAAAABERDg8QHBwcGRsbGhwcHAURDwAAAAAAEA8QEAQcHRwHGxsHHB0cAw0OAAAAERISDxIOBB4cBQYaGwYFHB4DDw4AABAOEhISEA0GBwYFBhobBgQHBgUNDgAADg8OEBAODQQGBAQGGRsHBAMFBA0PAAAAEBAODxENAwUDBAUaGwYEAwUDDQ4AAA4PDxERDQ0CBAMEGBcZGRcEAwMNDw0ADg0REQ0CAQIDAwIWGRkYFhUDAg0NAAAADg4NDgECBAIVFRwcFhYWHBwVAgMAAA4ODQ4NAgUFAhYWHBwUFRccHBUDAwUADg0ODg0FBQYCFBQREBAVDxUUDwYEBAMADQ4ODgcIBgYDAgwQDw8PEAwHBwUFBAAAAwIFAgcIBwUCARYWFhACBwYIBAUDAAAFBAgIAggJBgMEBAQEBQYHCAkEBAUABAUEBgcCBgcFBQMFBAcIBQYJBAYEBQAFBQUFBgcCBgQEAwgGBQcFBggEBQQFAAQEBAUFBQYCAgUDBQUGBwUFBAUFBAQAAwQDBQQEBAQFAgIDBggGBAQEBAUDBAAABAMEBAMEAwUGBQMFBgYEBAQEBAMDAAACAwIFBgMDBAUEAgQFBAMEBQQCAgAAAAACAgYIBgMCAwMCAwMDAwYIBgIAAAAAAAICBQYHBQMCAgICAgMFBwYEAgAA"
+   ],
+   "SE": [
+     13,
+     2,
+     43,
+     43,
+     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgEAAAAAAAAAAcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCQYAAAAAAAYIBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAABAkDAg4NDwIEAwIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAAExMNDQQFDhAREQ8PDg0CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABATEw8ODhENDxESDg8NDg0DBQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw8OAhIODw4NBggJChkaBwUFAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAAEA8OEhIOEQ0GBwcHDAMaGxoGBAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8RERASEhECDQ0EBgYcHBwFGhsbAhwAAAAAAAAAAAAAAAAAAAAAAAAAABAPDg8PEQMDDQ0DBQYHHB0cAwYbGxYDAAAAAAAAAAAAAAAAAAAAAAAAABISDw4OEQESDQIQBAUFBhweHwQEGhsYBAAAAAAAAAAAAAAAAAAAAAAAEBEPDg4NDRESEQ8NDgQGBwYFBQUDAwcbGgUAAAAAAAAAAAAAAAAAAAAAAA8ADg8QERESEQ0PDgQDBAgHBgUFAwQGGxsHAAAAAAAAAAAAAAAAAAAAAAAAABAREQICEQ0CDgMHBQQGBgUEBAQDBRobGAAAAAAAAAAAAAAAAAcICQkIDw8PDg0REQIQEAQJBwMEAwQEAwMEAwYZGxkXAAAAAAAAAAAABwgJCggJDw8ODQ0DAg0CEAIICQUGBAMEAwECFBUWGBoXFQAAAAAAAAAACAgHEwcGExEPDg4CAg0CEAQFCQcFBgQCBAMCFRQcHBYXHBQAAAAAAAAACAYGBgYEBgcGAwICAw0CAgQECAUHBQYEAwMCAhUWFBQQFBUQAAAAAAAEBQcGBQUEBgcHBwMCAhENDRAPBQgHBQQEBAMDAgACFRUPDhUUDAAAAAARDxMFBQQEBAgGBAcIAwMODQ4QBwgGBgcFBAQEAgMDAAwVEBAQDAAAAAARDg4RBAQEBAYGCAQHCAUEDg4PCAkJCAYGBAUEAwQDBAUGBAAAAAAAAAARDg4PDwQEBQQFBgQGCAYFBQQFBwYIBwYJCAYFBQQEAwUFCAYAAAAAAAAQDg8OEQ8EBQYEBAYEBQUGBQUEBgYGBwgGCAgGBQQFBAUFBQYGAAAAAAAAABAPEhEPBQUGBQMGBAUFBQUEAwYIBwUGBQYGBgQEBgQGBAQGBQIAAAAAAAASDxIRDwUGBwYDBQQEBQUFBAMGBgYFBAQFBQQEBQYEBgYEBQQCAAAAAAASDxIRDRAEBQYGBAMEBAQEBAQDBQUFBQQEBAQEBAcGBAYHBAQDAAAAAAARDg4OERAPBAQFBQQCAwQEBAQDAgQEBAQEBAMEAwUGBQMFBgQDAgAAAAAADw4QEQ0QDQQEBAQFAwICBAQDAwICAwMFCAcEAwMEBAMDBAQCAgAAAAAAAA4AEw8RDQ0DBAQFBAMCAQICBAMDAgMEBQcIBgMCAwMCAwMDBQUAAAAAAAAOABEOEQ8NBAUGBQQDAgICAgICAgIDBAQGBgYDAgICAgIDBQYDAAAAAAAAAA8QEQ4PDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEA4PDw0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEA4SDw8NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADhASDw0PDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPDw0PDQ0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw4PDg0NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4ODw4NDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAA8NDg0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8PDg0NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEA4NDg0NDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANDg0ODg0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODg0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+   ],
+   "E": [
+     7,
+     2,
+     63,
+     45,
+     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYAAAAABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAgEAAAFBwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgkGAwAGBAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8REg8AAA4MBwcGAwIEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw4QERITExERDg4PBAMNDxARDQ4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODxESExAQDg0ODxARDwUGBgcHBQ8FAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABESExARDg0PERESEA0GBggICQgEGQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPEBAPDhMTDRARERAPDQUHBQYEBRwcHBkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPDg4TExETEhIPDQ0NBgYHBAYFBBwdHBsaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAREQ4QERIQDQ8NDwIEBgYGBQUGAxweHxobAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg8ODxESEBINDw8ODgMFBgcHBAYGBgQEBQcbGQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAPEQ8QEA8SEg8PEREPAwUGBgQGCAcGBQQCAwcaGxcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPDQ8OEhIPDw8TEA4DBAYIBQMBBgYFBgQDAwUYGxoAAAAAAAAAAAAAAAAAAAAAAAAAAAUGBgYFAAAAAAAAAA4NEA4ODQ4PEhEQDgIECQgFBAMCAwUEBAMDAhcZGRUAAAAAAAAAAAAAAAAAAAAAAAYICQkJCggIBwYFBQAAAA4PDg4NDQ4SEBANDgsJCAUHAwMCBAMCAgECFRUWHAwVAAAAAAAAAAAAAAAAAAAFCQcICAkKCgkHBgUFBAUFDw4ODg0SEhIPEA0OCwQIBwcDAwMCAAEBAgIVFRUUHAwQAAAAAAAAAAAAAAAEAwUHCAkJCAgJCAcGAwQGBgUEEA8ODg0QEBAQDQ0LBAgHBAQCAwIBAAAADAIUFRUPEg4OAAAAAAAAAAATEQQCBAkJCAkHBgcGBQUEAwQFBgYGEREPDg4ODw0NDQsFBQUHBgUEAAEBAAAAAAAMFA8WEAAAAAAAAAAAERAPEwICCQkHBwcGBgUHBQQEAwQGBwgGExIREA8NDg0LCwYFBgcGBgYEAwEAAAAAAAAAAhYVDgAAAAAAAAAQDxMTEAIFBwgGBQUFBAYGBAQDBAUGBwYHCAcGEhEPDwUFBgcGCQYIBwYGAwEDAAAAAAAAAAAAAAAAAAAAAAAAExAQDQIGBgUFBgYEBAcGBQQDAwQFCAYHCQgIBgYGBgYFBQYJBgkGCAkDAQQDAAAAAAAAAAAAAAAAAAAAAAATERAODQIGBQQGBAcHBwcGBQQDAwQEBwYIBgcGBgYGBgUDBQYGBgkIBggHBQQEAwAAAAAAAAAAAAAAAAAAExAREhAODQIFBQYEBwgGBwYGBgQEAwQGBAUFBwYGBgYGBQUDBAYHBQYHBQYGBgQFBAAAAAAAAAAAAAAAAAAQEBAPEg4NDQIFBQUEBQcHBgYHBgUDAwQDBAQFBQUFBQUFBQQDBAYFBAcFBAUGBQQFAwAAAAAAAAAAAAAAAAAQDxASEA8NDQEFBQUEBAUGBggIBgQDBAQDBAQEBQUFBQUFBQQDBAUGBwYGBAQFBAQFAwAAAAAAAAAAAAAAAAAOEhIQDw0OEQEDBAUEBAUFBgYHBAQDAwQEAwMEBAQEBQQEBQQDAwQFBgUEBAQEAwUEAwAAAAAAAAAAAAAAAAAADhANDQ8RDQEBBQQFBAQEBQUFBAIBAgIEBAQDAwQCBAQDBAMCAgQEBAQDBQQDBAQDAAAAAAAAAAAAAAAAAAAQDQ0TDxIRDQEBAwQEBAQEBAUFAgECAgICAwICAQICAwIBAgICAwMDAwQGCQYCAwICAAAAAAAAAAAAAAAAAAATExMOEhEODQIBAwQEBAUFBQUCAgICAgAAAgIDAwQEBAMDAwMDAgMEBAUGBwYCAgIAAAAAAAAAAAAAAAAAABAPDw4SEQ4PDQEBBQUFBgcFBAICAgICAAAAAAAAAgICAgICAgICAgIFBgUGBgUCAgAAAAAAAAAAAAAAAAAAEA4PDRENDg4PDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4OEQ4NDxAPDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4RDw4NDxAPDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8QDw0NEA8PDgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQ0RDw0REA8NDgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw0QEBEQDQ8NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgAOEBAODw0NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0NDxEPDg0NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODw8ODQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODg8NDgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQDw8NDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAODQ0ODQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABANDQ4NDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODg0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   ],
+   "NE": [
+     11,
+     2,
+     47,
+     48,
+     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwIAAAAAAwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBIAAAACBwIAAAcGAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAERAREA4NAAMGAwMEBgYEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4QERMTEA8OEQQODQQDAwIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAERITEBENDREQEA4PDg0OAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPAA8SDxAPDg0NEA8ODQMFBQQDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4PDw4ODg0RDQ8SDg0EBQYGBQMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEA4OEBAQEQ0PDg0NAgQFBwcFBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEBAPERMSERENDg4NDgIEBQYJBwYFAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg8PDhAOERENDQ0SEQ4NAwUFBwgGBgUCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAREBAODQ4NDQ0OEhEODQMEBgYHBgYFBQIAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw8QDw4ODg0NDg4RDw0NBAUGBgYFBAMEAhcAAAAAAAAAAAAAAAAAAAAAAAAAAAAODw4NDg4NDQ4REQ0PDQMFBgQEBAMDAgQGFgAAAAAAAAAAAAAAAAASExIPEQgICAkJBw8ODQ0ODQ4PDwIHBAgGBQMDAgACAxUWAAAAAAAAAAAAAAAGCQgFBQcJCAkKCQgHBgUDAgIPDwIHBwQGCAUEAwIAAAwBFBAAAAAAAAAAAAAECQgGBAUICAkICAkGBwYFBAUEAwICAgcEBAgHBAMCAAAAABUVFQAAAAAAAAAABQcGBQQDBQcJCAgHCAYIBwUEBAUEBQQHAwMFBwQDAgAAAAAAAAwAAAAAAAAAAAQGBQYEAgIFBwgHBgYHBgYGAwQDBAcGBgUEBAgHBQYFAAAAAAAAAAAAAAAAAAAAEBAREA4ODQYJCAcGBgUFBQUDBAMECAcIBgUFBwUGBQYEAAAAAAAAAAAAAAAAAA4PEg8ODg0NBgYGBQUFBAUFBQQDAwUIBQcIBgYFBQYGBgYAAAAAAAAAAAAAAAAAExMPDQ4OEQ4FBgYFBAQEBQUGBQMDBQYFBgcGBgUFBQcGBgUAAAAAAAAAAAAAABMQDg0SDg4NDQUFBgUEBAUFBgYFAwQEBQUGBwYGBQQFBgcFBQAAAAAAAAAAAAARDg4ODxIOEQ0NBAUGBgQEBQUGBwYDBAQEBQYHBQUFBAQGBwUFAAAAAAAAAAAAEQ4PDhASDw4RDQ0EBQUGBgQEBQYHBwMFAwQFBQUFBQQDBAYGBQQAAAAAAAAAAAAODw4SEhEPEQ0ODQIFBAUGBQQEBQYGBQUDBQQEBQQEBAMEBQUEAwAAAAAAAAAAAAAAEBERERENDQ0OAQQFBAUGBAQEBAQFAgIDBAQEBAQDAgQEBAMAAAAAAAAAAAAAABATEREODQ0NDQ0CAgQFBAQEBAQEBQMCAgMDAwMDAwICAgQGAgAAAAAAAAAAAAATEhAODQ0ODg0NDQICAgUFBAUFBQQDAgICAgMDAwMCAgMEBgcDAAAAAAAAAAAAEQ8QDQ0ODQ4OEA0NAgICBgYFBggGAwICAgMDAwMCAgICBAUFBQAAAAAAAAAAABAPEA4NDg0NDw4QDQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEA0QDQ8NDQ4NEBENAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA8ODg0OEBARDw0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw4ODRAPDREODgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARDhAQDw4RDQ0OAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEQ4OEhEREQ0NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAODxMSDw4NDg0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABASEQ4NDQ4ODQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4QDhEODw0ODQ0NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8OEA4NDQ4NDQ4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw0PDw4NDQ0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAA8ODQ4NAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg4NDw4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADg0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   ],
+   "N": [
+     25,
+     2,
+     22,
+     45,
+     "AAAAAAAAAwAAAAAAAAAAAAMAAAAAAAAAAAAAAAcFAAAAAAAAAAUHAAAAAAAAAAAAAAAHCAIAAAAAAAIIBgAAAAAAAAAAAAAABgYEAwIODwIEBQYAAAAAAAAAAAAAAAMFBA0QEREPAwUEAAAAAAAAAAAAAAANDg0OEhEODw8ODQAAAAAAAAAAAAAADQ4PERANDhAPDw4NAAAAAAAAAAAAAA0PDw8NDg4REA8PDgAAAAAAAAAAAA4ODg4PDg0OEBEQERANAAAAAAAAAAAODQ0NEA0ODg0PDw0ODg8AAAAAAAAAAA4NDQ4ODQ0QEBENDQ4ODgAAAAAAAA4NDQ4ODQ4NDg4PDg0NDgAAAAAAAAACAgICAgIEAgICAgQEAwMAAAAAAAAAAgICAgIDBAMCAQECBAQCAwAAAAAAAgICBAUFBQUFBgQCAgICAwICAAAAAAQGBwgJCQcDBgYGBgYCAgICAAAAAAYJCAkKCQgGAwQICAcGCAMCAgAAAAUICAkIBgYGBgMEBwcIBwYHAgICAAAHBggGCQYDAwUGBgUGBwkGBQUCAwAEBgYHBwYGAwIFBQUGBQYICAUGAgIABQUGBgYFDwEPDxENBA8FBgYGBQMAAAYFBQUFBAENEBEQDg8NBAUFBQUDAAMHBQUEBAMODxEQDg4QDgMEBAQFBQAFBgUEBAQDDhAQDw4NDxAOBAQEBQYABQUEBAQDAw8RDg4QDw4PAgQEBAQGAAQFBAUFBAMODg0PEQ4NDgIEBQQEBQADBAQGBgQCDg0PEhENDg8CBAYFBAMAAAQEBQUEAg4QEhEODQ0PAwQGBQMAAAACBAQEAwMPEQ8ODg8NDgIDBAQDAAAAAwUEBAMEDw8ODQ8REA0CBAUFBAAAAAAAAAAAAA4PDg8OEQ4NAAAAAAAAAAAAAAAAAAAODQ4PDw4ODwAAAAAAAAAAAAAAAAAAAA0NDhAODg0AAAAAAAAAAAAAAAAAAAAODw8QDQ4PAAAAAAAAAAAAAAAAAAAADhAQDQ4NDwAAAAAAAAAAAAAAAAAADQ8RDg0OEA0AAAAAAAAAAAAAAAAAAA4QDw4NDhANAAAAAAAAAAAAAAAAAAAODw0ODxEODQAAAAAAAAAAAAAAAAAADQ0NDxAODQ0AAAAAAAAAAAAAAAAAAAAOEBAODQ0AAAAAAAAAAAAAAAAAAAAADg8QDg0NAAAAAAAAAAAAAAAAAAAAAAANDg4NDgAAAAAAAAAAAAAAAAAAAAAAAA4ODQ4AAAAAAAAAAAAAAAAAAAAAAAANDQANAAAAAAAAAAAAAAAAAAAAAAAAAA0AAAAAAAAAAAAA"
+   ]
  };
- const coatLayers=new Map();
- const bayShades=['#392d29','#50382d','#664331','#795039','#915a3b','#a66c47','#b47b50','#c78c60','#d79e70','#e4b381','#edc79b'];
- const barrel={
-   E:{base:[-.8,-12.9,9.3,3.8],rump:[-7.1,-13.15,3.55,4.15],shoulder:[5.4,-13.9,3.45,4.7]},
-   SE:{base:[-1.5,-12.8,8.25,4.55],rump:[-6.3,-13.1,3.65,4.15],shoulder:[4.0,-13.3,3,4.75]},
-   NE:{base:[-1.7,-13.1,8.9,4.75],rump:[-6.45,-13.1,4.4,4.7],shoulder:[3.55,-14.1,2.8,4.25]},
-   S:{base:[0,-13.6,5.2,5.2],rump:[-3.4,-13.9,2.05,3.95],shoulder:[1.75,-13.9,3.25,5]},
-   N:{base:[-.1,-12.7,5.55,4.5],rump:[-2.1,-12.8,3.25,4.4],shoulder:[2.3,-12.8,3.0,4.25]}
+ // In this table each joint is in texels, with the ground at y=50.
+ // The back pair of legs paints first. Each tuple gives the shoulder or
+ // haunch, resting foot, setback on the ground, and slot in the four-beat gait.
+ const joints={
+   E: [[28,27,2,3],[53,55,2,2],[23,18,0,1],[50,48,0,0]],
+   SE:[[31,30,3,3],[46,46,2,2],[22,22,1,1],[37,37,0,0]],
+   NE:[[22,20,2,3],[38,39,4,2],[46,46,2,0],[31,29,0,1]],
+   S: [[30,29,4,3],[42,43,4,1],[31,33,0,2],[42,40,0,0]],
+   N: [[32,33,4,0],[40,39,4,2],[30,30,0,1],[42,42,0,3]]
  };
- function coatSection(x,y,[cx,cy,rx,ry]){
-   const u=(x-cx)/rx,v=(y-cy)/ry,d=u*u+v*v;
-   if(d>=1)return null;
-   return {u,v,z:Math.sqrt(1-d),d};
+ const masters=new Map(),painted=afLru(480000);
+ function coat(view){
+   if(masters.has(view))return masters.get(view);
+   const [x0,y0,w,h,encoded]=coats[view],idx=atob(encoded),rgb=atob(coats.palette);
+   const pixels=new Uint32Array(72*60);
+   for(let j=0;j<w*h;j++){
+     const n=idx.charCodeAt(j)*3;
+     if(!n)continue;
+     pixels[(y0+Math.floor(j/w))*72+x0+j%w]=rgb.charCodeAt(n)<<16|rgb.charCodeAt(n+1)<<8|rgb.charCodeAt(n+2);
+   }
+   masters.set(view,pixels);
+   return pixels;
  }
- function horseCoat(c,view){
-   let layer=coatLayers.get(view);
-   if(!layer){
-     layer=mkCanvas(56,42);
-     const ink=layer.getContext('2d'),models=barrel[view],frontal=view==='S'||view==='N';
-     for(let py=0;py<layer.height;py++)for(let px=0;px<layer.width;px++){
-       const x=-13+(px+.5)/2,y=-22+(py+.5)/2;
-       const skin=coatSection(x,y,models.base),hip=coatSection(x,y,models.rump),chest=coatSection(x,y,models.shoulder);
-       if(!skin&&!hip&&!chest)continue;
-       // Rim relief rolls into the same flank. A dark lower fold separates the nearer leg.
-       const part=chest&&chest.z>.37?chest:hip&&hip.z>.38?hip:skin||hip||chest;
-       let light=.23+part.z*.43-part.v*.34-part.u*.13;
-       if(skin&&part!==skin)light=.25*(.24+skin.z*.45-skin.v*.36)+.75*light;
-       if(part.v>.48)light-=.09;
-       if(!frontal&&skin&&skin.v<-.22)light+=.035;
-       if(view==='N')light-=.04;
-       // Short coat follows the muscle grain; contiguous strokes make a sheen across the back.
-       const sweep=frontal?x*.80+y*.25:x*.47-y*.39+.08*x*x;
-       const row=Math.sin(y*2.25+sweep)*.42+Math.cos(x*1.25-y*.40)*.21;
-       if(row>.36&&part.v<.28&&part.z>.36)light+=.07;
-       if(row<-.44&&part.v>.05)light-=.07;
-       const value=coatSection(x,y,models.base);
-       if(value&&value.u<-.17&&value.v<-.55&&part.z>.42)light+=.065;
-       const level=Math.max(0,Math.min(10,Math.floor(light*10.6)));
-       ink.fillStyle=bayShades[level];ink.fillRect(px,py,1,1);
+ function gait(f){
+   const t=f===null?0:f/crFrames('horse')*2*Math.PI;
+   return {t,bob:Math.round(-.56+.64*Math.cos(2*t)),nod:Math.round(.88*Math.sin(2*t))};
+ }
+ const upperLeg=[0x25121b,0x391b21,0x592823,0x823c2a,0xa15431,0xc37747,0xf5b76d],
+       lowerLeg=[0x22131d,0x33212b,0x432d32,0x5c3a36,0x845447,0xa87352,0xc38d66],
+       feather=[0x2d1b25,0x61362b,0x8c5340,0xbc8261,0xe3b486,0xffdb9e,0xfff0cc];
+ function leg(dst,view,i,f,bob){
+   const [hip,rest,z,beat]=joints[view][i],far=i<2,hind=beat%2===1;
+   const side=view==='E'?1:view.length===2 ? .73 : 0;
+   const depth=view==='S'?1:view==='N'?-1:view==='SE' ? .68 : view==='NE'?-.68:0;
+   const u=(f/crFrames('horse')+beat/4)%1,q=Math.max(0,(u-.6)/.4);
+   const stride=f===null?0:(u<=.6?1-u/.3:-Math.cos(q*Math.PI))*5.4;
+   const lift=f===null?0:Math.sin(q*Math.PI);
+   const x3=Math.round(rest+side*stride+(1-side)*Math.sign(rest-36)*lift);
+   const y3=50-z+Math.round(.46*depth*stride-lift*(hind?4.9:6.2));
+   const y0=27+bob,y1=Math.round(y0+(y3-y0)*.46),y2=y3-5;
+   // The fore knee folds forward. The hock of the hind leg points back.
+   const x1=hip+.4*(x3-hip)+side*(hind?-1.4-lift:1+2.35*lift)
+     +(1-side)*Math.sign(rest-36)*lift*1.65;
+   const x2=x3-side*(hind?1.5:lift*1.65);
+   // Follow the shoulder muscle into the carpus. The cannon is narrowest
+   // just below the joint, then flares at the fetlock and feathered pastern.
+   const ground=y3-2,tilt=Math.min(1.05,Math.abs((x2-x1)/Math.max(1,y2-y1))*.46);
+   for(let y=y0;y<ground;y++){
+     const upper=y<y1,ankle=y>=y2,knee=Math.abs(y-y1);
+     const a=upper?(y-y0)/(y1-y0):ankle?(y-y2)/3:(y-y1)/(y2-y1);
+     const x=upper?hip+(x1-hip)*a:ankle?x2+(x3-x2)*a:x1+(x2-x1)*a;
+     const radius=(upper?2.16+(hind?2.82:2.34)*(1-a)**1.4:
+       ankle?2.26+a*.65:1.88+tilt+.23*a)+(knee<=1 ? .62 : 0)-(far ? .24 : 0);
+     const l=Math.round(x-radius),r=Math.round(x+radius);
+     for(let j=l;j<=r;j++){
+       const nearEdge=j-l,farEdge=r-j;
+       const wool=y>=Math.max(y1+2,y3-8+((j+i)%3===1?1:0));
+       const light=nearEdge===1||nearEdge===2&&y%4<2;
+       const base=light?(wool||knee===1?6:5):farEdge===1?2:4;
+       const shade=!nearEdge||!farEdge?0:Math.max(1,base-(far?2:0)-(y===y1+1?1:0));
+       const ramp=wool?feather:y<y1-1?upperLeg:lowerLeg;
+       dst[y*72+j]=ramp[shade];
      }
-     coatLayers.set(view,layer);
    }
-   c.drawImage(layer,-13,-22,layer.width/2,layer.height/2);
- }
- function hoof(c,x,y,far){
-   poly(c,[[x-1,y-1.2],[x+.7,y-1.3],[x+1.5,y-.5],[x+1.5,y+.4],[x-1.2,y+.4]],C.ink);
-   poly(c,[[x-.6,y-.8],[x+.7,y-.9],[x+1.1,y-.3],[x+1.1,y],[x-.8,y]],far?C.hoof:C.hoofHi);
-   band(c,[x-.5,y-.7],[x+.7,y-.7],.5,far?'#6d6b52':'#afa78a');
- }
- function leg(c,hip,hind,far,phase,bob,view){
-   // A walking horse plants hind, fore, opposite hind, opposite fore.
-   // In the end views the two visible forelegs belong to different sides.
-   const end=view==='N'||view==='S', projection=end?0:view==='E'?1:.76;
-   const side=end?((hip[0]<0)===(view==='S')):far;
-   const beat=phase===null?0:(phase/(2*Math.PI)+(side?.5:0)+(hind?.25:0))%1;
-   const swing=Math.max(0,(beat-.6)/.4), lift=phase===null?0:Math.sin(Math.PI*swing);
-   const step=phase===null?0:beat<=.6?1-beat/.3:-Math.cos(swing*Math.PI);
-   const ground=far?(end?-2.4:view==='E'?-.5:-1.5):0;
-   const depth=end?(view==='S'?1:-1)*1.45:view==='SE'?.95:view==='NE'?-.95:0;
-   const foot=[hip[0]+step*2.7*projection+(end?Math.sign(hip[0])*.65*lift:0),
-     ground+step*depth-lift*(hind?2.45:3.1)],root=[hip[0],hip[1]+bob];
-   const knee=[hip[0]+(hind?1.55:0.65)*projection+step*.65*projection+lift*(hind?.7:1.55)*projection,
-     hip[1]*(hind?.62:.5)+bob*.5-lift*(hind?.65:1.05)+step*depth*.45];
-   const hock=[foot[0]-(hind?1.15:lift*1.25)*projection,foot[1]-2.1-.27*lift];
-   const mid=far?C.shade:C.coat,lit=far?C.coat:C.light;
-   taper(c,root,knee,hind?4:3.1,2.1,C.ink);taper(c,knee,hock,2.1,1.45,C.ink);
-   taper(c,hock,[foot[0],foot[1]-.6],1.5,1.4,C.ink);
-   taper(c,[root[0]-.2,root[1]],knee,hind?3:2.3,1.4,mid);
-   taper(c,knee,hock,1.4,.8,mid);band(c,hock,[foot[0],foot[1]-.6],.8,mid);
-   band(c,[root[0]-.4,root[1]+.8],[knee[0]-.3,knee[1]-.3],.7,lit);
-   band(c,[knee[0]-.3,knee[1]+.3],[hock[0]-.2,hock[1]-.3],.5,far?C.mid:C.light);
-   dot(c,knee[0]-.4,knee[1],far?C.mid:C.shine);
-   poly(c,[[foot[0]-.8,foot[1]-1.6],[foot[0]+.6,foot[1]-1.7],
-     [foot[0]+1.1,foot[1]-.9],[foot[0]-.8,foot[1]-.7]],far?C.coat:C.cream);
-   if(!far){
-     taper(c,[root[0]-.25,root[1]+1],knee,hind?2.85:2,1.55,'#b66f43');
-     band(c,[root[0]-.85,root[1]+1.2],[knee[0]-.6,knee[1]+.3],.65,'#efb672');
-     rect(c,knee[0]-.55,knee[1]-.5,1,.75,'#f3c687');
-     taper(c,[hock[0]-.2,hock[1]-.55],[foot[0]-.3,foot[1]-.75],1.3,1.65,'#f1d290');
-   }
-   hoof(c,foot[0],foot[1],far);
-   return foot;
- }
- function tail(c,view,phase,bob){
-   const sway=phase===null?0:Math.sin(phase+.6)*.75;
-   if(view==='N'){
-     poly(c,[[-1.5,-12+bob],[1.4,-12+bob],[2+sway,-8],[1+sway,-3],
-       [-.3+sway,-1.8],[-2+sway,-3],[-1+sway,-7]],C.mane);
-     band(c,[-.6,-11.5+bob],[.3+sway,-5],1.2,C.maneMid);
-     band(c,[.1,-10+bob],[.8+sway,-3],.5,C.maneHi);
-   }else{
-     const x=view==='E'?-10.2:view==='SE'?-8.8:-9.8;
-     poly(c,[[x,-15+bob],[x-2,-15+bob],[x-4.2-sway,-12],[x-4.4-sway,-6],
-       [x-3-sway,-3.8],[x-1.8-sway,-4.7],[x-2.5-sway,-8],[x-2.2-sway,-12],[x,-13]],C.mane);
-     band(c,[x-1.5,-14+bob],[x-3.5-sway,-10],1.3,C.maneMid);
-     band(c,[x-3.5-sway,-10],[x-2.8-sway,-5.7],.7,C.maneMid);
-     band(c,[x-2,-13.7+bob],[x-3.2-sway,-10.4],.5,C.maneHi);
-   }
- }
- function frontHorse(c,view,phase,bob,harness){
-   const back=view==='N',hips=back?[[-2.2,-14,false,true],[2.2,-14,false,true],[-4.1,-10.5,true,false],[4.1,-10.5,true,false]]
-     :[[-2.6,-10.5,true,true],[2.6,-10.5,true,true],[-3.9,-12,false,false],[3.9,-12,false,false]];
-   for(const [x,y,hind,far]of hips)leg(c,[x,y],hind,far,phase,bob,view);
-   c.save();c.translate(0,bob);
-   poly(c,[[-5.5,-15],[-4,-19],[-3,-21],[-3.5,-24.2],[-1.9,-24],[-1,-22.8],
-     [1,-22.8],[1.9,-24],[3.5,-24.2],[3,-21],[4,-19],[5.5,-15],[6.5,-12],
-     [5.1,-8.5],[2.5,-7.4],[-2.5,-7.4],[-5.2,-9]],C.ink);
-   poly(c,[[-4.7,-15],[-3.2,-18.9],[-2.2,-21],[-1.2,-22],[1.2,-22],[2.2,-21],[3.2,-18.9],
-     [4.7,-15],[5.5,-12],[4.3,-9.2],[2,-8.4],[-2,-8.4],[-4.4,-9.7]],C.coat);
-   poly(c,[[-4.6,-14.7],[-3.1,-17.6],[-.7,-17],[-1,-10],[-3.5,-9.4],[-4.9,-11.2]],C.mid);
-   poly(c,[[.6,-16.8],[3.1,-17.5],[4.7,-14.3],[5.2,-11.8],[3.5,-9.6],[1,-10]],C.shade);
-   band(c,[-3.3,-15.2],[-2.5,-11],1,C.light);
-   band(c,[2.8,-13.8],[2,-10.2],.6,C.mid);
-   horseCoat(c,view);
-   if(back){
-     poly(c,[[-1.7,-22.5],[.8,-23],[2.5,-20.6],[1.8,-17],[-1.6,-17.5],[-2.2,-20]],C.mane);
-     band(c,[-.6,-22],[.3,-18],.6,C.maneHi);
-     poly(c,[[-3.5,-15.5],[-1,-16.3],[1.6,-15.7],[3.1,-13.4],[1.8,-11],[-1.8,-10.8],[-3.5,-12.2]],C.mid);
-     poly(c,[[-2.8,-14.9],[-.7,-15.5],[.2,-14.7],[-.8,-13.3],[-2.8,-13]],C.light);
-     tail(c,'N',phase,0);
-   }else{
-     poly(c,[[-2.5,-21.8],[-1.4,-23],[1.3,-23],[2.7,-21.2],[2.6,-18],
-       [1.5,-16.5],[-1.5,-16.5],[-2.7,-18]],C.shade);
-     poly(c,[[-1.9,-21.8],[-1,-22.4],[1,-22.4],[1.8,-20.4],[1.8,-18],
-       [.8,-17.3],[-1.5,-17.8],[-2,-19]],C.light);
-     poly(c,[[-.6,-22.5],[.8,-22.3],[.5,-20.6],[1,-19],[.1,-18.2],[-.8,-19.1],[-.4,-20.7]],C.cream);
-     poly(c,[[-2.8,-18.6],[2.7,-18.6],[3,-17.2],[1.7,-16.2],[-1.7,-16.2],[-3,-17.2]],'#9b8769');
-     band(c,[-2.1,-18.1],[1.7,-18.1],.5,'#c7b18b');
-     dot(c,-2.1,-20.4,C.ink);dot(c,1.7,-20.4,C.ink);
-     rect(c,-2,-17.5,.8,.5,C.deep);rect(c,1.2,-17.5,.8,.5,C.deep);
-     poly(c,[[-1.4,-23.2],[1.4,-23.2],[2,-22],[-.2,-21.5],[-1.1,-20.2],[-1.8,-21.2]],C.mane);
-     band(c,[-.4,-22.7],[.4,-22],.5,C.maneHi);
-   }
-   for(const side of [-1,1]){
-     band(c,[side*2.7,-23.6],[side*2,-21.6],.8,'#d2864f');
-     band(c,[side*4.8,-13.4],[side*3.4,-10],.8,'#794330');
-     if(!back){rect(c,side*1.9-.5,-20.8,1,1,'#24191c');dot(c,side*1.9-.5,-20.8,'#fff4bf');}
-   }
-   if(!back){
-     // Keep the muzzle and cheek clear of the lighter breast.
-     poly(c,[[-3.4,-21.5],[-2,-22.5],[1.5,-22.5],[3.3,-21],[2.65,-17.5],[3,-15.5],[2,-14],[-2,-14],[-3,-15.5],[-2.65,-17.5]],'#302024');
-     poly(c,[[-2.8,-21],[-1.9,-22.2],[1.8,-22.2],[2.75,-20.3],[1.7,-16.1],[-1.8,-16.1]],'#9a532f');
-     band(c,[-1.3,-21.4],[-1.3,-17],1.5,'#dc894d');
-     poly(c,[[-.9,-21.2],[1,-21],[.5,-19.5],[.85,-17],[-.65,-16.8],[-1,-18.5]],'#ffe0a2');
-     poly(c,[[-2.6,-16.7],[2.4,-16.7],[2.25,-15.5],[1.45,-14.5],[-1.7,-14.5],[-2.5,-15.4]],'#b08867');
-     for(const side of [-1,1]){
-       rect(c,side*2-.5,-20.6,1.3,1.25,'#140f19');
-       dot(c,side*2-.5,-20.6,'#ffe9b8');
-       rect(c,side*1.5-.5,-16,.9,.8,'#25161a');
+   const toe=Math.round(1.6*side),heel=x3-3,tip=x3+2+toe;
+   for(let dy=-2;dy<=0;dy++){
+     const end=dy===-2?tip-1:tip,start=heel+(dy===-2?1:0);
+     for(let x=start;x<=end;x++){
+       let k=0x21121c;
+       if(dy&&x!==start&&x!==end){
+         const lit=x===heel+2;
+         k=far?(lit?0x79564a:0x402934):lit?(dy===-2?0xdfb07e:0xa17963):x===end-1?0x49303a:0x694841;
+       }
+       dst[(y3+dy)*72+x]=k;
      }
-     poly(c,[[-2.4,-22.5],[-1,-23],[1.4,-22.6],[2,-21.4],[-.2,-21],[-1.1,-19.7],[-1.4,-21.5]],'#322126');
-     band(c,[-1.5,-22.3],[-.15,-21.7],.65,'#ad7555');
-   }
-   if(harness){
-     band(c,[-4.6,-13.8],[4.6,-13.8],1.8,'#2b1f25');
-     band(c,[-4.7,-14.6],[4.7,-14.6],1.1,C.woodDark);band(c,[-4.3,-14.9],[4.3,-14.9],.5,C.brass);
-     for(const x of [-3.6,3.6]){band(c,[x,-17],[x,-9.7],1,C.woodDark);bolt(c,x,-13.4);}
-     if(!back){band(c,[-2.5,-18.7],[2.5,-18.7],.7,C.woodDark);dot(c,-2.3,-18.5,C.brass);dot(c,2.1,-18.5,C.brass);}
-   }
-   c.restore();
- }
- // The shoulder slopes into the breast. The dark fold under the stifle
- // stays in front of the ribs, with the cream marking on the near ankle.
- function withers(c,view,harness) {
-   const side=view==='E',back=view==='NE',sx=side?0:back?-3:-2.5;
-   c.save();c.translate(sx,0);
-   poly(c,[[1,-16],[3.5,-18.5],[5,-19],[7,-20.5],[9,-19.5],[9.1,-15],[8.2,-11],[6,-8.1],[4,-9],[3.9,-12]],'#72412d');
-   poly(c,[[1,-16.3],[4,-18.4],[6,-18.7],[8.5,-19.7],[8.3,-16.1],[7.6,-12.1],[6,-10],[4.5,-10.7],[4,-13.6]],'#ae683e');
-   poly(c,[[2,-16.4],[4.5,-18.5],[6,-18.8],[5.3,-16.3],[4.4,-14.5],[4.1,-12.2],[3.4,-14.5]],'#d89658');
-   poly(c,[[4.5,-14.3],[7.1,-18.5],[8.4,-19.1],[7.3,-15.1],[6.3,-12.9],[5,-11.9]],'#d38851');
-   band(c,[4,-16.7],[5.8,-18.7],.65,'#ffd397');
-   band(c,[5,-13.3],[7.1,-16.5],.65,'#ecb773');
-   band(c,[7.8,-14],[6.9,-11.6],.75,'#8e4f35');
-   band(c,[3.5,-10.1],[4.8,-8.4],.9,'#522f27');
-   c.restore();
-   const x=side?-7:back?-6:-5.5;
-   band(c,[x+2.6,-14.3],[x+2.1,-12.1],.7,'#8b4e38');
-   band(c,[x+2.1,-12.1],[x-.2,-9.6],.8,'#703f33');
-   poly(c,[[x-2.1,-13],[x,-12],[x+1.6,-12.3],[x-.4,-9.8],[x-1.6,-10.2]],'#ad633e');
-   band(c,[x-2.2,-15],[x-.6,-16.5],.8,'#efba80');
-   band(c,[x-.6,-16.5],[x+1,-16.5],.65,'#ffe7a9');
-   const head=side?10:7;
-   // Pointed ears, split forelock and alternating warm and cool locks.
-   poly(c,[[head-2,-21.5],[head-1.6,-24],[head-.5,-23.9],[head+.1,-21.8]],'#281d22');
-   poly(c,[[head,-21.6],[head+1.9,-24],[head+2.4,-24],[head+1.7,-21.2]],'#3c2520');
-   band(c,[head+.6,-22],[head+1.8,-23.5],.8,'#db9862');
-   const root=side?4.6:back?2.3:2;
-   for(let j=0;j<4;j++){
-     const x=head-j*.94-.5,y=-22+j*.95;
-     taper(c,[x,y],[root+2.2-j*.96,y+3.1+(j%2)*.7],2.65,.45,'#281e20');
-     taper(c,[x-.2,y+.3],[root+2.25-j*.96,y+2.6],1.2,.3,j===2?'#97654b':'#6d4937');
-     dot(c,x-.5,y+.5,'#c38b55');
-   }
-   if(!back){
-     poly(c,[[head-1.4,-22],[head+.3,-23],[head+2.1,-22.3],[head+3.2,-21],[head+1.5,-21.4],[head+.5,-20.3]],'#372528');
-     band(c,[head-.1,-22.4],[head+1.4,-21.9],.6,'#a67147');
-     const eye=side?11.8:8.5;
-     rect(c,eye-.5,-20.5,1.65,1.35,'#20151b');dot(c,eye-.5,-20.5,'#fff0c1');
-     rect(c,eye,-19.5,.9,.5,'#ca8342');
-     band(c,[eye-.4,-20.8],[eye+1,-21],.6,'#ffde96');
-     rect(c,side?15:10,-17,1,.75,'#302126');
-     band(c,side?[13.7,-16.2]:[9,-16.4],side?[15.9,-15.9]:[10.9,-16.1],.55,'#eed2a0');
-   }
-   if(harness){
-     const x=side?6:back?3.5:4.7;
-     band(c,[x-.5,-17.2],[x+1,-10.5],2.7,'#2c2024');
-     band(c,[x-.8,-17.3],[x+.6,-10.9],1.25,'#794633');
-     band(c,[x-1.5,-17.3],[x-.2,-11.5],.65,'#d58c43');
-     bolt(c,x+.2,-13);dot(c,x,-13.4,'#ffe7a0');
-     rect(c,x+.7,-11,1,1,'#df9f43');
    }
  }
- // Keep the horse on its own two-pixel grid before fitting it behind the shafts.
- const harnessed=afLru(480000);
- function hitch(c,view,f,x,y,scale){
-   const key=view+'|'+f;
-   let cv=harnessed.get(key);
-   if(!cv){
-     cv=mkCanvas(72,60);
-     const g=cv.getContext('2d');g.imageSmoothingEnabled=false;
-     g.setTransform(2,0,0,2,36,50);
-     horse(g,view,f,true);harnessed.set(key,cv);
+ function horse(view,f){
+   const key=view+'|'+f,previous=painted.get(key);
+   if(previous)return previous;
+   const src=coat(view),dst=new Uint32Array(72*60),{t,bob,nod}=gait(f);
+   for(let i=0;i<4;i++)leg(dst,view,i,f,bob);
+   const tailSway=f===null?0:Math.sin(t+.62)*(view==='N'?2.9:1.8);
+   const isBack=view==='N',side=view==='E';
+   // Project each row from the poll to the withers. The bit uses the same
+   // nod. Tail locks swing later than the hips and pass over the rear legs.
+   for(let y=2;y<48;y++){
+     const row=y-Math.round(nod*Math.min(1,(y-2)/4,Math.max(0,(24-y)/8)));
+     const fall=Math.max(0,y-25)/20;
+     const sway=f===null?0:Math.round(tailSway*fall+Math.sin(2*t-fall)*fall*.56);
+     for(let x=1;x<71;x++){
+       const head=y<=15||y<24&&(view==='S'||x>(side?54:45));
+       const col=src[72*(head?row:y)+x];
+       if(!col)continue;
+       const tail=y>=32||y>26&&(isBack?x>=33&&x<=38:x<(side?18:22));
+       dst[(y+bob)*72+x+(tail?sway:0)]=col;
+     }
    }
-   c.drawImage(cv,half(x-18*scale),half(y-25*scale),half(36*scale),half(30*scale));
+   const cv=mkCanvas(72,60),c=cv.getContext('2d'),im=c.createImageData(72,60);
+   for(let i=72;i<dst.length-72;i++){
+     let k=dst[i];
+     if(!k&&i<72*(32+bob)&&i>=144&&(dst[i+1]||dst[i-1]||dst[i-72]||dst[i+72]))k=0x29121a;
+     if(!k)continue;
+     const j=i*4;
+     im.data[j]=k>>16;im.data[j+1]=(k>>8)&255;im.data[j+2]=k&255;im.data[j+3]=255;
+   }
+   c.putImageData(im,0,0);
+   return painted.set(key,cv);
  }
- function gaitBob(phase){return phase===null?0:half(-.28+.32*Math.cos(phase*2));}
- function horse(c,view,f,harness=false){
-   const phase=f===null?null:(f%crFrames('horse'))/crFrames('horse')*Math.PI*2;
-   const bob=gaitBob(phase);
-   if(view==='S'||view==='N'){frontHorse(c,view,phase,bob,harness);return;}
-   const spec=SHAPES[view]||SHAPES.E;
-   tail(c,view,phase,bob);
-   for(const [x,y,hind,far]of spec.hips)leg(c,[x,y],hind,far,phase,bob,view);
-   c.save();c.translate(0,bob);
-   poly(c,spec.outline,C.ink);poly(c,spec.base,C.coat);
-   for(const [p,col]of spec.planes)poly(c,p,col);
-   horseCoat(c,view);
-   poly(c,spec.mane,C.mane);
-   for(const [x,y,X,Y]of spec.hairs){band(c,[x,y],[X,Y],.9,C.maneMid);band(c,[x-.2,y],[X-.2,Y+.3],.5,C.maneHi);}
-   for(const [i,[x,y,w,h]]of spec.details.entries()){
-     if(y<-17.5)rect(c,x,y,w,h,i%3===0?C.light:i%3===1?C.mid:C.shade);
+ // Separate profiles for the cart body, plus the wheel with its open spokes.
+ // Source SHA-256 be549527b385cbc650a515f3d695ced476cb33fda09b845104058327b6806ff7
+ const wagonArt = {
+   palette:"AAAAHhMbKBUZMhwgQSAbSSceWiwgYzkgdDgjeUckkVApqFsqu2YsxnY414hC56JV/9iB//C3STMpVkk2ZVM7hWc8roJG2aJPJSgbNDogRUwhVlstcHQ3JiMpRTdAZ1BKkHBdtZFyXUU1",
+   E:[50,23,"AAAACCAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQICwUAAAAABAoNDgsIAgAAAAAAAgICAgQAAAAAAAAAAAAABAQEBAQAAAACAgICAgIECw0OCgcAAAAECQsLCgcGCwsKCw0ODw8PDgwLDAwNDQ0MDA0PDw8PDg0LDQ8ODg4ODggJFQsJBgIAAAIECQoEAgYJCQgICAkKCgoKCQkKCgsKCgkJCAkJCQoKCAkJCQkICAgIBAQECQgCAAAAAAcODAQEAgICAgICBAQDBAQEBAQCAgQDAgICAgICAgICBAICAgQEAgIBBQQODQYAAAADCAsGAgICBAUEBAYGBgQGBgYGBAYGBgYGAgYGBgUEBgYGBQQGBgUFBAIEAgkLBgAAAAgODwgIAgQEBAQFBgYGBQcGBgYFCAYGBgYEBgYGBQYGBgYFBgYGBAQEAgMIDA8KCAMIDw8PDw0EAgICBAQEBAUDBQQEBAIFBAQEBAIEBAQEBAQEBAQEBAQEBAQCBQ4PDw4MBQUKCwsKBwYMDA0MCQkKCQwMDQ0NDQ4ODg4NDQ0NDAwNDQ0NDAsJCQoLDAsHCgoKCQcEAgQEBAQCCgwNDQ0NDQ0NDQ0NDg4XDg4ODg4ODg4ODg4ODg4NCw4NDQ0MDAoEBAQEAwIAByIJIgMHCAoKCgsLCwsKCgoKCwwMDAwMDAsLCwsLCwsMCwoJCwsKCgkICAUJCgcEAAAHCQoJAgQGBgQFBgQFBQYGBgcHBwYHBwcHBwcIBwcGBgYGBQQGBQUFBgUEBBUKBwQAAAUHEgcCBAYECgsNDgcKCAcHCAgHBwgICAgJCAgHBwcJCAgLCA8MCggEBgQCBxIGAwAAAgQEBgIGCAQKBgQLCgsEGRkZGhoaGRkZFAsJDQkJGRoZBQ0LDAUECAQIBgIGBAQBAAACCgoJAgkLBwQIDAsLChgaGxsbGxoaDwkXDg8PDwcaGxoZCQsLCggECAoKBAoIBgEAAAILCwoECQoGCA4MBgIYGhoaGhoJDwkODw8PDg4NBxoaGhoYGAQKDAgHCwgECwoIAQAAAwsLCgIGCAYLCwIZGRobGxsbGxIPDw8KDQ4LBgUZHBsbGhoZGRgKCQUJCQQLCggBAAACCwkJAggKBggKGAUODBkaGhoPDwoHCwsEBwkFGhoaGhoZDQ4HGAoIBgoIBAoIBgAAAAQIBwgCBwgEBQoIBgoKBBgZGQQCGBgCAhgYGRkZGRkZGBgKCgYKCwYGCAYECAYFAgAAEhUVFQQFCAYGBQgKCAQKCgsMDAwLDAwMDAwMDAwMDAwLCgUGCQgGBQYGBgcVFQkDAAAGCQsiAwgKCwsKCgoKCgoKCgoKCggICgsKCgsLCgoKCgkKCgoJCQoLCwoIBwkKBwIAABIiBgcDBQYHCAgICAgICQkJCAgICAgICAkJCAgJCggICAgICAgGBwgGBgUFBwYGAgAAAgQEBQIBAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQIEBAMBAA=="],
+   SE:[48,32,"AAAAAAAAAAAAAAAAAAAAAAACBQoLBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIHCw8PDAkCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQGCAgIBQcGBQQCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGCQQAAAAEBggKDA4ODg0LBAYECwsIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAYLDwoHCAsNDg8OCwoIBgYGBAYDBgoNDgsGAAAAAAAAAAAAAAAAAAAAAAAAAAAABAoPEA4MCAwLCAcGBgYGBgUEAgUCBAYGCQwODAkFAAAAAAAAAAAAAAAAAAAAAAAAAgUJBwYFBAUGBgYHBgUEAgQEAgUCAgQFBgYHCw4OCwkCAAAAAAAAAAAAAAAAAAAAAQMEBQsMCQQFBAICBAQEBQYFAgQCBAQEAgQGBgcKDQ8NCQQAAAAAAAAAAAAAAAAAAQgHBAgNDg4MBwQEBgYGBgQEAgQCBAUFBQICBAYGBwgMDg0KBgAAAAAAAAAAAAAAAQUiBAgICQsXDw4KBQQEBAQDAgICBAQFBgQFBAQCBQYGBwoNDw0IBAAAAAAAAAAAAAIDAQQGCAgJCw4PDwwGAgICAQIBAgQEBQQGBgUFBAIEBgYGCQ0PDQkEBAgVBAAAAAIFAgYIBQUICQoKDg8PDgoDAgICAgIDBAIEBAYGBgQEAgQFBgYICwsICAsPCggAAAMGBAYFDQYHBQgICAoNDw8PCwYEBAICAgIDBAQFBQQGBQQCAgUGBQQKDA4QDw4GAAIHBAQGCwoECAkGBwgJCgsPDw8OCAQEAwECAwMDBAQEBQUFBAICBAQFBgsOCgkEAAMHBAgLCAsYGBgGCggFCAoKCg0PDw8LBQQDBQwgAgIEBAQEBwoMDg8PCgUIBAICAAIGBAgEAhgZGRkZGAUICQYGCAoKDA8PDgcICA0PDAoFCw0ODxAPDw4MCgQJCgUAAAIFAggCGBkaGgkNDAkYBAgKBwYICgoKCQoMDQ8QEA8KDw8PDw4NDAwLCQcJCgUAAAMSBAgGCgoZGgYNDg4JGxkYBgkGBQgIBgUICg8ODAsGCw0MDAwMDAsIBBIUIgQAAAMJBQYKCQoZGhgJDA0MDhkaGQIJCAoEBgQDAwkIBQQHCwwMDAkGBAQGAgIFBQIAAAIGBAYGBgYHGRkFDAwMDQ0HGhgLDAgKBQIHCRQJFgkICQYFBggJCggHBAYKCAAAAAACBAQGCAYICgkFGBgJDAwYGhkHCgYFBgMSBhUJCRQEBggKCgoKCgsLBggLCgAAAAAAAQECBAYHBggLCgYEBAkJGhoYBAsKBAQCBAkJEgIGCAoLDA0NDAsKBQgLCQAAAAAAAAAAAAECBQcGBgkLBxgGBRkZGAUMBAQEBQUICgYKDA0NDQwMCwoIBQgKCAAAAAAAAAAAAAAAAQIFBgcGCAsKBAQNCgEKCAQFBgsMDAYLDAwMDAwLCgkIBAYIBwUAAAAAAAAAAAAAAAAAAgUGCAYICggKBgQJBQQFBwsNDQYJCwwLCwoKCQgGBBMVIAUAAAAAAAAAAAAAAAAAAAACBAYICAYGCgoGAgQFBgsMDQYICgoKCAcICgwMCBoKFQQAAAAAAAAAAAAAAAAAAAAAAAIEBgYIBwYEBAMDBgsKCwUIBwcKDQ0MCggIBhIHBwMAAAAAAAAAAAAAAAAAAAAAAAAAAgIFBgcKCgMTBwkJFRUJDAwLCwoKCggFAgUFAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgQGBgMSIhUgFRQGCQoKCAYEAwIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgIGCBQJCxQGBwYEAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDEgkHEhICAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQQCAQAAAAAAAAAAAAAAAAAAAAAA"],
+   NE:[50,32,"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAgWCAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUMDg8OCgcCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgQGCQYEBAUEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQgLCwUHBAoNDgwKCAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAECAwODAkGAgYEBggIDQ4PDQoGAgQMDQUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQJCw4NCwcFBQQCBgQFBggICAkLDQoLCw4MCAgEAAAAAAAAAAAAAAAAAAAAAAAAAAcKDg4NCAYGBgQCAgIGBAIEBggHCAYGBQkMFw8LBwIAAAAAAAAAAAAAAAAAAAAABQkMDg0KBwYGBgQCBAQEAgUEBAUEAgQFBgYEAgQGCQQCAgAAAAAAAAAAAAAAAAACBgoODgwIBwYGBAQDBAMGBAQCBAIEBQYEBQQCBgoNDQkEBQUAAAAABggAAAAAAAAGCQ0ODAgGBgYEBAIEBgYFBAUEBAIEAgIEBAMGCg0ODQoIBgcHBAAABggPDQgGBAcKDA0MCgYGBgQCAgQFBgUFBQQCBAICAQICAggMDg8OCwoICAcEBAQCAAQODw8ODAoGDQ0LCAYGBgQCBAQGBgYFBAQEBAIEAgIBBQoODw8OCggICAYEBgQCBAIAAwkKIQsGBAIFBQYGBAIEBAYFBAUEBQQEBAICAQIECg4PDw0LCQkIBgYHBgwIBgUGAgAAAwUHBAsNDQsIBAICBAUEBQQEBAQEAgICAgQJDQ8PDgsKCQgGBggIBggKCQQEBgYDAAAFDCIECg0PDw8PDQkEBAQEBAQgCAICAgcNDw8PDAoJCggGBwoIBBgYBgwLCwYFBgMAAAUHFAQKCgsLDg8QDw8NCgYLDBALCAgKDw8NCwoKCAYICgkEBBgJGRoZAwIGCAUGAgAAAgQHAgQICwsLCwsNDw8LDg8PEA4MCwYJCgoIBgcJCQYYBwcPDQwZGhoZGAQIBAUCAAACCAgCBgUCBAcLCwsLCwYHCgwXCgYFBAgHBQkKBhgYGhkPDRcODBkaGQwKBwYFIgUAAAIKCwIKCgIEBAQFCAoLCgQGBgcEAwIEBgYHBxgaGhoVBQ4NDAsFGRkECwgKBRIIBAAAAgkLAgsMAwkKCgYGAgQHBBULFQcJBAgJDQoJGRobCQ8MDQwNCRkZBAkGBQYGBAYCAAACCQsECgsCCgsLDAoIBgYDFQkVBRIECAUKCgUaGhoEDQwLBBgYBwsKCAgIBgQEAwIAAAIICgIKCwQICgsMCwoHCgUFByIDAgIEDAoDGBobGgsJBAUFCgsJBwcIBgQCAQEAAAAABxUKAwgKBAoLCgoKCAkLBwoKCAQFBAsKGBgZGhkHBAUJCwoIBwgGBQMBAAAAAAAAAAASCRUECAcCBgkKCwsJCAsHCwwLBgUECwQZDQoYGQkLCggHCAgGBAIAAAAAAAAAAAAAAAULCQQKCgsJBwgKCQgHCgYMDAwGBQQKBQMKCggLCggIBwYFAwEAAAAAAAAAAAAAAAAABAcJAwgICgsNDQkGBAYIBgsLCwYEBAYKCgoECAgICAYEAgAAAAAAAAAAAAAAAAAAAAAAAgQBBAcJCgkJCgwLCQYFCQoKBQUCBAYGBggIBgUCAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIECAkKCgkKCwcWFRUiIgQKCQYGBgQCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgUICAkHEhUVFQkHAgYGBAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBQYSCgcUBgUCAwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQQiCQkFBAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDBAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="],
+   S:[36,25,"AAAAAAAGIAoEAAAAAAAAAAAAAAAAAAAAAAAABAkgBgMAAAAAAAAABAsODw4MCQcKCgoKCgsLCwsLCwoKCgkGDQ4PDQsEAAAAAAAAAgcICQkHAggLDAoLDAwNDQ4NDAsNCwoFBwgJCQcCAAAAAAAAAgQLDQwCAgUGBgcICAgJCAgICAYIBgYCBAkNDAQCAAAAAAAAAAQODgoCAgICAgICBAQCAgQCAgICAgICBAYPDgoAAAAAAAAAAAkODgYCAgQEBQYEBgYHBAYGBgIGBQQCAgUNDgwEAAAAAAAABA4PDQUCAgQFBQYFBgYHBAcGBgMGBQUCBAULDw4HAAAAAAAACg4PCQQDAgIEBAUEBQUGBAUEBAIFBAQCBAQIDw4LAAAAAAACCgsKBQICAgIDAwQCBAQEAgQEBAIEBAMCAgIGCgsKAgAAAAYKDw8ICAQCAQICAgICAgICAgICAgECAgIBAgMJCxANCAYABQ4PEA8ODQoBAgIEBAQFBQUFBQUFBAQEBAQDAgoPDw8ODQsFBAkLCwoKCQUJDQ0NDg4ODw8PDw8ODg4NDg0NCwULCwsKCgcDAgUGBgUFBAQLDQ0LCw0NDg4ODg4NDA0MDQ0NCwYFBQUFBAQCAAIUCRUbEgUICgsLCwsLCwsLCwsLCgoKCgoKCgYEFBUJIgMAAAQLCggJBgQGBwgICAgIBwgICQgICAgJCAkIBgQSCgkHCQMAAAIiBwcSBAIEBQUGBgYGBgYGBgYGBgYGBgQEBAIEBwUFBQIAAAAFBgYIBAQGBwgICQoKCgoKCgkICAgICAgIBgQECAYGBAEAAAAICgoKBAQGCAgJCAkJCQoKCgoKCQkICAgICAUFCwkKBgEAAAAICwoLBAUICQoLCwsLDAwMCwsLCwoKCgoKCAYFDAoKBgEAAAAICgoKBAQHCAgICAoLCwsMDAsLCwsLCwoICAYFDAkKBgEAAAIHCQgIBAQGBgYICAgKCgoKCAgICAgICAgIBgQECggIBgIAAAMWFQkVFAIGCAgICAkKCgoKCgoJCAkJCAgICAQVFRQJFQQAAAIVCQsTEgMICQkKCgoKCwsLCgoKCgoKCgkICAQUCQsJIgIAAAIJCQcHEgIGBggICAkICAgICAgICAkJCAgGBgIHCQcHBwIAAAADBAQEAwECAgICAgICAgICAgICAgICAgICAgEDAwMDAgIA"],
+   N:[36,25,"AAAAAAAGCwoFAAAAAAAAAAAAAAAAAAAAAAAABgkWBgQAAAAAAAAAAwoNDw4MCQYKCgoKCgsLCwsLCwsKCgkGDQ4PDQsFAAAAAAAAAgYHCQkHBAgLDAoLCw0NDQ0NDAoMDAsFBwgJCQcEAAAAAAAAAAILDQ0CAgUGBgYICAgICAgICAcHBgYCBAgODAYCAAAAAAAAAAYODgsCAgICAgICAgICAgQCAgICAgICBAUODgsAAAAAAAAAAAoODwgCAgIEBAYEBQYGBAUGBgQEBQQCAgQNDg0EAAAAAAAABA4PDQYCAgMEBQYFBgYGBgYGBgQFBQUCBAQJDw4IAAAAAAAACg8PCQQCAgIEBAQEBQUFBAQEBAQEBAQCBAIIDg4LAgAAAAAECgsKBgQCAgICAwQCBAQEBAQEBAIDAwICAgIGCRYKBAAAAAgLDw4KCAUCAQECAgICAgICAgICAgICAgIBAgQLDA8LCAgABQ4PEA8ODgoCAgMEBAUGBgYGBgYGBQUEBQQEAgsPEA8ODQsEAwkKCwsKBwULDw8PDw8PEBAQEBAPDw8PDw8PDAYKCgoKCQcCAgUGBQUFBAUKCwsLCwsLCwwMDAwMCwsMDAwLCgYFBAUGBQMCAAQVFRUiBwUICQsLCwsLCwoLCwsKCgoKCgoICAUiCRUJBwMAAAQVCQkVIgIFBgUFBgUFBAQGBgUEBQUFBgYFBAIHCgkHCQUAAAISBQUFBw4XDAQGBwgICAgJCAkJCAgHBgQVFw4HBAUFBQIAAAAFCAgHBwsKCQIICAgICQkICAgICAgIBgQKCgkIBggIBQEAAAAHCgoJCQ0LCwIICQoKCgsLCwsKCgoICAYLDAwJCAkKBgEAAAAICwsKCQ0LCwQICgoLCwsLCwsLCwsKCQYLDAwJCAoKCAEAAAAHCgoKBwoLCgQHCAoKCgsLCwoKCgoICAYKCwoHCAoKBgEAAAQJCAgGBQoJCQIFBgYICAgICAgIBggIBgQHCQkHBwYIBwMAAAMWFRUVFAIFBwoKCwsLDA0NDQwLCwoKCgoIBQIiCxUVFQMAAAMVCQsJBwIICAgJCQkKCQgKCgoKCAgICAgIBgQiCQoIIgIAAAMKCQcHEgIGCAgICAgICAgGCAgICAgICAcGBQIHFAcaBwIAAAADAwMDAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAEDAwMDAgAA"],
+   rim:[40,40,"AAAAAAAAAAAAAAAAAAADAgQGBgYGBiISAwMCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIECSAgDxcXISEhISAVCAQCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgUKIRcWFgsVIAwiFBUVFiEWIgMAAAAAAAAAAAAAAAAAAAAAAAAABBQhIQsKChUKCQoMBwoKCgoKFRYVEgMAAAAAAAAAAAAAAAAAAAACBSAhFgoKCgoKCgoHEgoKCgoJFRQUFRUiAwAAAAAAAAAAAAAAAAADEiEWFAoKCwoHBAICAwICAgMFIhQKCRQUFSIDAAAAAAAAAAAAAAACEhYVCgoKCQUCAgICBgcHBAICAQECBgoVCQcUIgIAAAAAAAAAAAAABCAWDQkJBQICAAAAAgkLCwcCAAAAAAICCAkWDRQiAgAAAAAAAAAAAyAVCQoHBAEAAAAAAAAJDQwIAgAAAAAAAQIHCQgGFQUAAAAAAAAAAhQgFQkHAgQFAgAAAAAACQ4MCAAAAAAAAwgIBBISCQkUAgAAAAAAAAUWCgkVAwQGCQgEAAAAAAkODQcAAAAABAoMCQYCIhQJFRICAAAAAAIVFQoKBQIFCAsNCQQAAAAIDgwHAgAABAoODAoHAgMUCQoVAwAAAAAEFgsKBwECAgYLDA4JBAAACAwLBwIAAAgPDQsIBAQCEhUUChIBAAACFRULCgMAAAAECAwMDAkEAAYLCgYCBAgODQsIBAAAAAIJCQkUAgAAAxYVCgkBAAAAAAQIDAwMCAIEBgYEAgcNDAsIBAAAAAACBgoJCgQAACIWCgoEAgAAAAAABAkLCggJFw8PDgkHCQoIBAAAAAAAAAQVCQoSAQAVCgkJAgAAAAAAAAAECAgLDw4WCwsMCgQGBAAAAAAAAAACFAkJIgECFQkJCQIAAAAAAAAAAAQHDgwVCwoJCQoJAgAAAAAAAAAAAgkJCRQCAiAKCiIEBggIBgYEBAQECwwKDhAPDAcJCgQEBAQFBQcKCQUHCRQUAgIVFQkHBAoNDg4ODg0LBQsKCw8RDw0KBgkFCAwODg4ODgwIBgkVFAIDFQ4KBgQJCwsMDAwLCAQLCQkMDw0KCAQJBQYKCwwMDAsKBwcLDQcCAhUGBgcECAoLCgoKCAgECgkFCAoJBgYFBwQEBwgICgoKCQYHCQYHAgIVIgkiAgQEBAICAgICAgcJBQcGBgYEBQcCAgICAgIEBAQCCQkiCQICCQoJCQICAAAAAAAAAAQDBwcEBAQEBQcDAgAAAAAAAAAAAgkUFCIBASIKChUDAAAAAAAAAAUKBgQJCQYFBgcEAgYFAAAAAAAAAAQVFAkSAQAEChQKBwIAAAAAAAYNCwgEAgMFBgQCAgYICwYEAAAAAAIiFQkUAwEAAgkJChUCAAAAAAgODAsHBAICBAQCAQIGCgsMBwIAAAACFRQJIgIAAAISCQkKEgIAAggODQsIBAAABgoIBAAABAcLDAwIBAADByAUCRIBAAAAAhUJCRUDAggNDQwKBAAAAAYLCgYAAAAECAwMDAgCBCAUCQkDAAAAAAESFAkUFAQLCwsJBAAAAAAHDAsGAAAAAAQJCwsKBRUVCRQSAgAAAAAAAhQUFBUHBgoJBgQAAAAACA0MBgAAAAAABAkKCAkVCQkiAgAAAAAAAAEDFBQiFQcFBAIAAAAAAAkMDAgAAAAAAAQEBQkWCQkJAwEAAAAAAAAAAQUiDQ0JIgICAAAAAAILDAsIAwAAAAADAwkVDQwHBQEAAAAAAAAAAAACEgcGBwoVIgMDAAACCwsKCAIAAAMDBxYVIgYGBQIAAAAAAAAAAAAAAAIEIgkiFAsWCQYDAggICAcCAwUJFhYUCSIiBQIAAAAAAAAAAAAAAAAAAgQJCRQUFBULFhUKByIJFRYWIBQJFBQiBAIAAAAAAAAAAAAAAAAAAAACAgcJFAkJCQkJChULCQkJCQkiCQkSAwIAAAAAAAAAAAAAAAAAAAAAAAABAxIJCQkUCQkLCwcJCQkJIhIDAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAgMSBwgJBgUiCSISBAICAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQICAgICAgICAQEAAAAAAAAAAAAAAAAAAA=="]
+ };
+ const woodParts=new Map(),rollingRims=new Map();
+ function body(view){
+   const ready=woodParts.get(view);
+   if(ready)return ready;
+   const [w,h,src]=wagonArt[view],pal=atob(wagonArt.palette),idx=atob(src);
+   const cv=mkCanvas(w,h),c=cv.getContext('2d'),im=c.createImageData(w,h);
+   for(let p=0;p<w*h;p++){
+     const n=idx.charCodeAt(p)*3;if(!n)continue;
+     const j=p*4;
+     im.data[j]=pal.charCodeAt(n);im.data[j+1]=pal.charCodeAt(n+1);im.data[j+2]=pal.charCodeAt(n+2);im.data[j+3]=255;
    }
-   if(view!=='NE'){
-     const x=view==='E'?12:8.4,y=view==='E'?-20.2:-20.3;
-     band(c,[x-.8,y-.7],[x+.4,y-.7],.6,C.deep);rect(c,x,y,.8,.65,C.ink);dot(c,x,y,'#e0ce9b');
-     if(view==='SE')dot(c,6.6,-20.8,C.ink);
-     const nx=view==='E'?15.3:10.4,ny=view==='E'?-16.6:-16.5;
-     band(c,[nx-.2,ny],[nx+.5,ny-.2],.6,C.deep);
-     if(view==='E')poly(c,[[11.5,-21],[12.1,-20.7],[13.4,-19.2],[13,-18.5],[12.2,-19.1]],C.cream);
-     else poly(c,[[7.5,-21.3],[8.1,-21.1],[9.3,-18.5],[8.7,-17.7],[8.1,-19]],C.cream);
-   }
-   if(harness){
-     const neck=view==='E'?[9.4,-15.7]:view==='SE'?[6.1,-15.6]:[6.3,-17];
-     band(c,[-8,-13.3],[5,-12.7],1,C.woodDark);band(c,[-7.7,-13.7],[4.7,-13.1],.5,C.brass);
-     band(c,[3.3,-16.1],[3.8,-9.2],1.1,C.woodDark);band(c,[3.1,-15.8],[3.6,-9.5],.5,C.brass);
-     band(c,neck,[6.3,-10.1],1.8,C.woodDark);band(c,[neck[0]-.3,neck[1]],[5.9,-10.4],.5,C.light);
-     bolt(c,3.4,-12.2);bolt(c,neck[0]-.3,neck[1]+1);
-     const bit=view==='E'?[14.9,-17.4]:view==='SE'?[10,-17.1]:[9.7,-19.3];
-     const brow=view==='E'?[11.1,-21.8]:view==='SE'?[7.3,-22]:[7.5,-21.2];
-     band(c,brow,[bit[0]-1,bit[1]],.8,C.woodDark);band(c,[bit[0]-1.2,bit[1]+.2],[bit[0]+.5,bit[1]-.1],.7,C.brass);
-     dot(c,bit[0],bit[1],C.metalHi);
-   }
-   withers(c,view,harness);
-   c.restore();
+   c.putImageData(im,0,0);
+   woodParts.set(view,cv);return cv;
  }
-
- function wheel(c,x,y,r,rotation=0,aspect=1,dark=false){
-   for(let yy=-r-.5;yy<r+.5;yy+=.5)for(let xx=-r*aspect-.5;xx<r*aspect+.5;xx+=.5){
-     const d=Math.hypot((xx+.25)/aspect,yy+.25);
-     if(d>r||d<r-1.35)continue;
-     const col=d>r-.5?C.iron:d>r-.85?(xx+yy<0?C.metalHi:C.steel):dark?C.wood:C.woodMid;
-     rect(c,x+xx,y+yy,.5,.5,col);
+ // Rotate the internal spokes about the axle. Keep the outside contact,
+ // iron rim lighting and highlights stationary as the wheel turns.
+ function rim(f,aspect,far){
+   const key=(f??0)+'|'+aspect+'|'+far;
+   const cached=rollingRims.get(key);
+   if(cached)return cached;
+   const [w,h,src]=wagonArt.rim,palette=atob(wagonArt.palette),idx=atob(src);
+   const angle=(f??0)/crFrames('cart')*Math.PI,sc=Math.sin(angle),cc=Math.cos(angle);
+   const H=far?19:22,W=Math.round(H*aspect);
+   const cv=mkCanvas(W,H),q=cv.getContext('2d'),im=q.createImageData(W,H);
+   for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+     let u=(i+.5)*2/W-1,v=(j+.5)*2/H-1;
+     const r=Math.hypot(u,v);
+     if(r>1)continue;
+     const top=u*.6+v<0,outer=r>.69;
+     let mul=far ? .59:1;
+     if(!outer&&r>.245){
+       const x=cc*u+sc*v;
+       v=cc*v-sc*u;u=x;
+     }
+     const x=Math.floor((u+1)*w/2),y=Math.floor((v+1)*h/2);
+     let id=idx.charCodeAt(y*w+x);
+     if(outer){
+       if(r>.92)id=1;
+       else if(r>.845)id=top?32:30;
+       else if(!id)id=6;
+     }
+     if(!id)continue;
+     const p=(j*W+i)*4;
+     im.data[p]=palette.charCodeAt(id*3)*mul;im.data[p+1]=palette.charCodeAt(id*3+1)*mul;
+     im.data[p+2]=palette.charCodeAt(id*3+2)*mul;im.data[p+3]=255;
    }
-   for(let i=0;i<8;i++){
-     const a=rotation+i*Math.PI/4,end=[x+Math.cos(a)*(r-1)*aspect,y+Math.sin(a)*(r-1)];
-     band(c,[x,y],end,.95,C.woodDark);
-     band(c,[x-.15,y-.15],[end[0]-.15,end[1]-.15],.45,dark?C.woodMid:C.woodHi);
+   q.putImageData(im,0,0);
+   rollingRims.set(key,cv);
+   return cv;
+ }
+ function wheel(c,x,y,f,aspect=1,far=false){
+   const cv=rim(f,aspect,far),w=cv.width/2,h=cv.height/2;
+   const xx=half(x-w/2),yy=half(y-h/2);
+   if(aspect<1){
+     const dir=aspect<.5&&x<0?1:-1;
+     c.drawImage(cv,xx+dir,yy,w,h);
+     rect(c,x-1,y-.5,2,1.5,'#342128');
    }
-   // The iron tyre has two opposite brass staples. After one gait cycle
-   // the wheel has rolled half a turn. Eight identical spokes alone alias.
-   for(const a of [rotation+.32,rotation+Math.PI+.32]){
-     const px=x+Math.cos(a)*(r-.66)*aspect,py=y+Math.sin(a)*(r-.66);
-     rect(c,px-.45,py-.4,1,1,C.woodDark);dot(c,px-.4,py-.4,'#ffe29a');
+   c.drawImage(cv,xx,yy,w,h);
+   // Copper pins are a half-turn apart and follow the spokes.
+   const t=(f??0)*Math.PI/crFrames('cart');
+   if(!far&&aspect>.45)for(let s of [-1,1]){
+     const a=x+s*Math.cos(t)*w*.39,b=y+s*Math.sin(t)*h*.39;
+     dot(c,a,b,'#b57634');dot(c,a,b-.5,'#f1bd72');
    }
-   poly(c,[[x-1.2,y-.7],[x-.5,y-1.2],[x+.7,y-1],[x+1.1,y],[x+.5,y+1],[x-.8,y+.8]],C.iron);
-   rect(c,x-.6,y-.7,1.1,1.2,C.brass);dot(c,x-.4,y-.5,C.metalHi);
+   if(!far){dot(c,x-.5,y-.5,'#ffde8e');dot(c,x,y,'#b8773b')}
  }
  function cargo(c,load,n,view){
    if(!load)return;
@@ -689,107 +536,166 @@ const HorseCartArt = (() => {
      c.save();c.translate(x,y);c.scale(.62,.62);drawLoad(c,load);c.restore();
    }
  }
- function profileWagon(c,f,load,n){
-   const turn=f===null?0:f/crFrames('cart')*Math.PI;
-   wheel(c,-16,-7,4.7,turn,.85,true);
-   band(c,[-23,-6.3],[-5,-6.3],2,C.iron);
-   band(c,[-2,-12],[8,-10.8],1.5,C.woodDark);band(c,[-2,-12.5],[8,-11.3],.55,C.woodHi);
-   poly(c,[[-26,-17],[-4,-17],[-2,-14],[-2,-7],[-24.5,-6.5],[-27,-9]],C.ink);
-   poly(c,[[-25.8,-16.5],[-4.4,-16.5],[-3,-14],[-24,-13.3]],C.woodHi);
-   poly(c,[[-25.7,-13.3],[-3,-14],[-3,-7.7],[-24,-7.3],[-26,-9.4]],C.wood);
-   poly(c,[[-25,-12.7],[-3.5,-13.4],[-3.5,-11.4],[-25,-10.8]],C.woodMid);
-   poly(c,[[-24.5,-10.1],[-3.5,-10.7],[-3.5,-8],[-24,-7.9]],'#9c713f');
-   band(c,[-25.5,-16.7],[-4.5,-16.7],.6,C.woodEdge);
-   band(c,[-24.8,-13],[-3.3,-13.7],.65,C.woodEdge);
-   band(c,[-24.5,-10.5],[-3.5,-11.1],.5,C.woodDark);
-   for(const x of [-25,-15,-4]){
-     band(c,[x,-14],[x,-7.5],1.3,C.woodDark);band(c,[x-.3,-13.7],[x-.3,-8],.5,C.woodHi);
-     rect(c,x-.8,-13,1.5,1.3,C.iron);bolt(c,x-.2,-12.4);dot(c,x-.3,-8.4,C.metalHi);
+ // Each view keeps its own rim line and deck height. The separate load
+ // still uses the trading-post handoff positions in cargo().
+ function box(c,view,x,y,load,n){
+   const cv=body(view);
+   c.drawImage(cv,x,y,cv.width/2,cv.height/2);
+   cargo(c,load,n,view);
+   if(!load||!n)return;
+   // Show the near board in front of the bottom of the goods.
+   if(view==='E'||view==='S'||view==='N'){
+     const row=view==='E'?8:12;
+     c.drawImage(cv,0,row,cv.width,cv.height-row,x,y+row/2,cv.width/2,(cv.height-row)/2);
    }
-   grain(c,-22.8,-12.1,4.5);grain(c,-11.9,-12.3,4.2);grain(c,-21,-9.3,4);grain(c,-10.5,-9,3.3);
-   leafCarving(c,-19,-10.3);leafCarving(c,-9,-10.5,-1);
-   band(c,[-25.3,-7.1],[-3,-7.5],1,C.iron);band(c,[-25,-7.5],[-3.2,-7.9],.5,C.steel);
-   cargo(c,load,n,'E');
-   // The same native seat supports the approved dwarf driver.
-   band(c,[-6,-15.5],[-2.5,-15.5],2,C.woodDark);band(c,[-5.8,-16],[-2.7,-16],.5,C.woodHi);
+ }
+ function profileWagon(c,f,load,n){
+   wheel(c,-16,-7,f,.84,true);
+   rect(c,-24,-8,20,2.5,'#21161b');rect(c,-24,-7,19,.5,'#60351f');
+   rect(c,-17,-7,6,2,'#43241d');
+   box(c,'E',-27,-19,load,n);
+   band(c,[-6.5,-15.5],[-2.5,-15.5],2,'#372022');
+   band(c,[-6.5,-16.5],[-2.5,-16.5],.5,'#c88044');
    if(typeof fpaDrawCartDriver==='function')fpaDrawCartDriver(c,-4,-16,'E',true);
-   wheel(c,-14,-5.2,5.3,turn,1,false);
+   wheel(c,-14,-5.5,f);
  }
  function frontWagon(c,f,load,n,view){
-   const back=view==='N',turn=f===null?0:f/crFrames('cart')*Math.PI,top=back?-11:-21,bottom=top+10;
-   for(const x of [-10,10])wheel(c,x,-5.3,5.3,turn,.31,true);
-   band(c,[-10,-5.3],[10,-5.3],1.5,C.iron);
-   poly(c,[[-9.5,top-1],[8.5,top-1],[10,top+1],[9,bottom],[-9,bottom],[-10,top+1]],C.ink);
-   poly(c,[[-8.7,top],[8,top],[8.9,top+1.3],[8.1,bottom-.7],[-8.3,bottom-.7],[-9.1,top+1]],C.wood);
-   for(let i=0;i<3;i++){
-     const y=top+.7+i*2.8;rect(c,-8.5,y,17,2.2,i%2?C.wood:C.woodMid);
-     band(c,[-8.5,y],[8.2,y],.5,C.woodHi);grain(c,-6,y+1.2,4);grain(c,1,y+1.1,4.5);
+   const back=view==='N';
+   band(c,[-10,-5.5],[10,-5.5],2,C.ink);
+   band(c,[-10,-6],[10,-6],.55,C.steel);
+   if(!back)for(const sign of [-1,1]){
+     const x=sign*7;
+     band(c,[x,-13],[x,-5.5],2.55,C.ink);
+     band(c,[x,-12],[x,-6],1.45,'#6d391e');
+     band(c,[x-.5,-12],[x-.5,-6],.5,'#c27838');
+     band(c,[x,-10],[sign*4,-6],1.25,'#4e231b');
+     bolt(c,x,-6);
    }
-   for(const x of [-8.5,8]){rect(c,x-.6,top,1.3,9,C.woodDark);for(const y of [top+1.5,bottom-1.5])bolt(c,x,y);}
-   band(c,[-9,top-.5],[8.6,top-.5],1.1,C.woodEdge);band(c,[-8.5,bottom-.5],[8.4,bottom-.5],1.1,C.iron);
-   leafCarving(c,-3,top+5);leafCarving(c,3,top+5,-1);cargo(c,load,n,view);
-   if(typeof fpaDrawCartDriver==='function')fpaDrawCartDriver(c,back?-3.5:0,back?-10:-21,view,true);
+   for(const x of [-10,10])wheel(c,x,-5.5,f,.32);
+   if(back&&typeof fpaDrawCartDriver==='function')fpaDrawCartDriver(c,-3.5,-10,'N',true);
+   box(c,view,-9,back?-14:-23.5,load,n);
+   if(!back&&typeof fpaDrawCartDriver==='function')fpaDrawCartDriver(c,0,-21,'S',true);
  }
  function quarterWagon(c,f,load,n,view){
-   const back=view==='NE',turn=f===null?0:f/crFrames('cart')*Math.PI;
-   const a=back?[[-25,-15],[-10,-19],[0,-13],[-15,-7]]:[[-25,-20],[-10,-23],[-3,-17],[-18,-13]];
-   const drop=back?7:7.5;
-   wheel(c,-22,back?-8:-10,4.3,turn,.55,true);
-   band(c,[-24,-6],[-4,-8],1.4,C.iron);
-   poly(c,[a[0],a[1],a[2],a[3],[a[3][0],a[3][1]+drop],[a[0][0],a[0][1]+drop]],C.ink);
-   poly(c,[[a[0][0]+.7,a[0][1]+.5],[a[1][0],a[1][1]+.7],[a[2][0]-.7,a[2][1]+.6],
-     [a[3][0],a[3][1]-.1]],C.woodHi);
-   const p=a[3],q=a[2];
-   poly(c,[[p[0],p[1]],[q[0],q[1]],[q[0],q[1]+drop],[p[0],p[1]+drop]],C.wood);
-   poly(c,[[a[0][0]+.5,a[0][1]+1],[p[0]-.5,p[1]+.5],[p[0]-.5,p[1]+drop-.4],[a[0][0]+.5,a[0][1]+drop-.4]],C.woodDark);
-   for(const f of [0,.33,.66]){
-     band(c,[p[0]+.3,p[1]+1+drop*f],[q[0]-.4,q[1]+1+drop*f],1.5,f===.33?C.wood:C.woodMid);
-     band(c,[p[0]+.3,p[1]+.4+drop*f],[q[0]-.4,q[1]+.4+drop*f],.5,C.woodEdge);
-   }
-   for(const u of [.04,.5,.95]){
-     const x=p[0]+(q[0]-p[0])*u,y=p[1]+(q[1]-p[1])*u;
-     band(c,[x,y],[x,y+drop],1.1,C.woodDark);bolt(c,x,y+1.5);dot(c,x,y+drop-1,C.steel);
-   }
-   leafCarving(c,(p[0]+q[0])/2,(p[1]+q[1])/2+4.4);
-   cargo(c,load,n,view);
+   const back=view==='NE';
+   wheel(c,-22,back?-8:-10,f,.62,true);
+   band(c,[-24,-6],[-4,-8],1.6,C.ink);
+   band(c,[-24,-7],[-4,-9],.6,C.steel);
+   box(c,view,-26,back?-19:-21.5,load,n);
    if(typeof fpaDrawCartDriver==='function')fpaDrawCartDriver(c,back?-2:-5,back?-13.5:-16,back?'N':'E',true);
-   wheel(c,back?-12:-13.5,-5.2,5.2,turn,.8,false);
+   wheel(c,back?-14:-15,-5.5,f,.82);
+ }
+ // Fittings in horse-local half pixels. The pad follows the withers, the
+ // bridle follows the head, and the shaft runs from the wagon to its tug.
+ const tack={
+   E: {origin:[11.5,0,.9],pad:[-1,-16.5],collar:[[4,-17],[7,-12],[8.5,-11]],
+     brow:[11,-21],bit:[14.5,-17],shaft:[-3,-9.5],wrist:[-2.908,-17.036]},
+   SE:{origin:[10,0,.9],pad:[-3,-16.5],collar:[[-.5,-17],[2,-12],[5,-11]],
+     brow:[4,-21],bit:[8,-16.5],shaft:[-4,-11.5],wrist:[-3.908,-17.036]},
+   NE:{origin:[10,-3,.9],pad:[1,-17],collar:[[3.5,-17],[5,-12],[6.5,-11]],
+     brow:[7,-21],bit:[9.5,-17],shaft:[-4,-10.5],wrist:[-3.68,-14.41]},
+   S: {origin:[0,1,.86],bit:[2.5,-16.5],ring:[5,-12],wrist:[1.68,-21.91]},
+   N: {origin:[1.5,-10.5,.82],bit:[4,-16.5],ring:[5,-12],wrist:[1.68,-10.91]}
+ };
+ function clasp(c,x,y){
+   rect(c,x-1,y-.5,2,1.5,'#2a171c');rect(c,x-.5,y-1,1,2.5,'#321c23');
+   rect(c,x-.5,y-.5,1.5,1.5,'#985227');rect(c,x-.5,y-.5,1,1,'#dda24c');
+   dot(c,x-.5,y-.5,'#ffe39e');dot(c,x,y,'#754024');
+ }
+ function leather(c,a,b,width=1.5){
+   band(c,a,b,width,'#271520');
+   band(c,[a[0]-.15,a[1]-.25],[b[0]-.15,b[1]-.25],width*.45,'#965738');
+ }
+ function shaft(c,a,b){
+   band(c,a,b,1.8,'#25161d');
+   band(c,[a[0],a[1]-.15],[b[0],b[1]-.15],.95,'#844725');
+   band(c,[a[0],a[1]-.5],[b[0],b[1]-.5],.5,'#dca25f');
+   for(const t of [.18,.27,.68,.78]){
+     const x=a[0]+(b[0]-a[0])*t,y=a[1]+(b[1]-a[1])*t;
+     band(c,[x-.35,y-.77],[x+.25,y+.75],.75,'#40251d');
+     dot(c,x-.5,y-.5,'#c2864a');
+   }
+   clasp(c,...a);clasp(c,...b);
+ }
+ function saddle(c,x,y){
+   c.save();c.translate(x,y);
+   // Padded green cloth, raised leather cantle and a brass-bound belly strap.
+   poly(c,[[-4,-.5],[-3,-1.5],[1,-.5],[3,-1],[3,4],[1.5,6],[-2.5,5.5],[-4,4]],'#27121c');
+   poly(c,[[-3.5,.5],[2.5,.5],[2.5,4],[1,5.5],[-2,5],[-3.5,4]],'#b17131');
+   poly(c,[[-3,1],[2,1],[2,3.5],[.5,5],[-2,4.5],[-3,3.5]],'#164543');
+   band(c,[-2.5,2.5],[-1.5,4],.5,'#70a46e');
+   band(c,[-3,1.5],[-3,3.25],.55,'#39725c');
+   dot(c,-2,4,'#d79841');dot(c,1,3.5,'#d1a153');
+   dot(c,-1.5,2.5,'#f4cb69');dot(c,-2,3,'#d08431');
+   poly(c,[[-3.5,-1],[-2.5,-1],[0,0],[2.5,-1],[2,1.5],[-2,1.5],[-3.5,.5]],'#74311f');
+   band(c,[-3,-.5],[-1,.5],.6,'#ef9847');band(c,[-1,.5],[2,0],.5,'#bf6128');
+   leather(c,[.5,1],[.5,7.5]);clasp(c,.5,2);
+   c.restore();
+ }
+ function reins(c,a,b){
+   // A narrow strip of oxhide, with just enough sag to clear the neck.
+   const middle=[(a[0]+b[0])/2,(a[1]+b[1])/2+Math.min(1.05,Math.abs(a[0]-b[0])*.055)];
+   band(c,a,middle,.92,'#321c1b');
+   band(c,middle,b,.92,'#321c1b');
+   band(c,a,middle,.5,C.rope);band(c,middle,b,.5,C.rope);
  }
  function cart(c,view,f,load,n){
-   const bob=gaitBob(f===null?null:(f%crFrames('horse'))/crFrames('horse')*Math.PI*2);
-   if(view==='N'){
-     hitch(c,'N',f,1.5,-10.5,.82);
-     frontWagon(c,f,load,n,'N');
-     band(c,[-5.18,-10.91],[-1.5,-21.5+bob*.82],.5,C.rope);
-     band(c,[-1.82,-10.91],[4.5,-21.5+bob*.82],.5,C.rope);return;
-   }
-   if(view==='S'){
-     frontWagon(c,f,load,n,'S');
-     for(const x of [-5.5,5.5])band(c,[x,-18],[x*.75,-10],1.2,C.woodDark);
-     hitch(c,'S',f,0,1,.86);
-     band(c,[-1.68,-21.91],[-2.15,-15.1+bob*.86],.5,C.rope);
-     band(c,[1.68,-21.91],[2.15,-15.1+bob*.86],.5,C.rope);return;
-   }
-   if(view==='E'){
-     profileWagon(c,f,load,n);
-     band(c,[-2.5,-11],[7,-9.8],1.6,C.woodDark);band(c,[-2.5,-11.5],[7,-10.3],.5,C.woodHi);
-     hitch(c,'E',f,11.5,0,.9);
-     band(c,[-3.4,-9.3],[16.8,-11.3+bob],1.75,'#342328');
-     band(c,[-3.4,-9.7],[16.8,-11.7+bob],.8,'#c88245');
-     band(c,[-2,-12.8],[16.6,-12.1+bob],.9,'#442e25');
-     bolt(c,16.7,-11.7+bob);bolt(c,-2.5,-9.6);
-     band(c,[-2.908,-17.036],[24.91,-15.66+bob*.9],.5,C.rope);
+   const spec=tack[view],{origin:[ox,oy,scale],wrist}=spec;
+   const {bob,nod}=gait(f);
+   // Use exactly the same snapped bounds to project the fittings and the coat.
+   const x0=half(ox-18*scale),y0=half(oy-25*scale),w=half(36*scale),h=half(30*scale);
+   const fit=([x,y],head=false)=>[half(x0+(18+x)*w/36),half(y0+(25+y+(bob+(head?nod:0))/2)*h/30)];
+   const drawHorse=()=>c.drawImage(horse(view,f),x0,y0,w,h);
+   if(view==='S'||view==='N'){
+     const back=view==='N';
+     if(!back)frontWagon(c,f,load,n,view);
+     drawHorse();
+     for(const sign of [-1,1]){
+       const fitSide=([x,y],head)=>fit([sign*x,y],head);
+       const ring=fitSide(spec.ring),bit=fitSide(spec.bit,true);
+       shaft(c,[sign*(back?6.5:6),back?-9:-17],ring);
+       leather(c,fitSide([5.5,-15]),ring,1.5);
+       if(back){
+         leather(c,fitSide([5,-15]),fitSide([2,-16]));
+       }else{
+         leather(c,ring,fitSide([0,-10]));
+         leather(c,fitSide([3.5,-21],true),bit,1);
+       }
+       clasp(c,...ring);clasp(c,...bit);
+     }
+     if(back)frontWagon(c,f,load,n,view);
+     else{
+       leather(c,fit([-2.5,-16.5],true),fit([2.5,-16.5],true),1);
+       clasp(c,...fit([0,-10]));
+     }
+     for(const sign of [-1,1]){
+       const bit=fit([spec.bit[0]*sign,spec.bit[1]],true);
+       const hand=[(back?-3.5:0)+wrist[0]*sign,wrist[1]];
+       reins(c,hand,bit);
+     }
      return;
    }
-   quarterWagon(c,f,load,n,view);
-   const back=view==='NE';
-   band(c,[-1,-11],[8,-10],1.4,C.woodDark);band(c,[-1,-11.5],[8,-10.5],.5,C.woodHi);
-   hitch(c,view,f,10,back?-3:0,.9);
-   const collar=[back?13:14,back?-13.6+bob:-10.5+bob];
-   band(c,[-4,-11.5],collar,1.7,'#302126');
-   band(c,[-4,-12],[collar[0],collar[1]-.5],.75,'#dca456');
-   bolt(c,...collar);
-   band(c,back?[-3.68,-14.41]:[-3.908,-17.036],back?[18.73,-20.37+bob*.9]:[19,-15.39+bob*.9],.5,C.rope);
+   const side=view==='E';
+   if(side)profileWagon(c,f,load,n);
+   else quarterWagon(c,f,load,n,view);
+   const [top,ring,breast]=spec.collar.map(a=>fit(a)),bit=fit(spec.bit,true),brow=fit(spec.brow,true);
+   const pad=fit(spec.pad),tug=fit([spec.pad[0]+.5,-12]);
+   band(c,[-3,-12],[ring[0],ring[1]-1.5],1.3,'#392127');
+   drawHorse();
+   saddle(c,...pad);
+   leather(c,top,ring,2.5);leather(c,ring,breast,2.1);
+   const inner=[top[0]-.75,top[1]+.5];
+   band(c,inner,[ring[0]-.65,ring[1]],.65,'#d39450');
+   dot(c,top[0],top[1],'#efd38a');
+   const cheek=[brow[0]+.5,bit[1]-1];
+   leather(c,brow,cheek,1.15);leather(c,cheek,bit,1);
+   leather(c,bit,[bit[0]+1.5,bit[1]-1.5],1);
+   clasp(c,...bit);
+   // Both the tug and its collar trace meet the same end of the wooden shaft.
+   shaft(c,spec.shaft,tug);
+   leather(c,tug,ring,1.25);
+   clasp(c,...tug);clasp(c,...ring);
+   reins(c,wrist,bit);
  }
  const mirrored={SW:'SE',W:'E',NW:'NE'};
  const headings=new WeakMap(),octants=['E','SE','S','SW','W','NW','N','NE'];
@@ -812,7 +718,7 @@ const HorseCartArt = (() => {
    const cv=mkCanvas(w*K,h*K),c=cv.getContext('2d');
    c.imageSmoothingEnabled=false;c.setTransform(K,0,0,K,ax*K,ay*K);
    if(mirrored[view])c.scale(-1,1);
-   if(kind==='horse')horse(c,v,f);else cart(c,v,f,load,n);
+   if(kind==='horse')c.drawImage(horse(v,f),-18,-25,36,30);else cart(c,v,f,load,n);
    cv.fine=K;
    return cv;
  }
@@ -823,6 +729,7 @@ function creatureKey(kind, f, load, n = 1, view = 'E') {
   return kind + '|' + f + '|' + (load || '') + '|' + n + '|' + view;
 }
 function creatureSprite(kind, f, load, n = 1, view = 'E') {
+  if (typeof WoodlandArt !== 'undefined' && WoodlandArt.has(kind)) return WoodlandArt.sprite(kind, view, f == null ? 'idle' : 'walk', f ?? 0, load, n);
   const key = creatureKey(kind, f, load, n, view);
   let cv = CR_CACHE.get(key);
   if (cv) return cv;
@@ -839,11 +746,13 @@ function creatureSprite(kind, f, load, n = 1, view = 'E') {
 }
 
 // Нарисовать зверя/упряжку ступнями в точке (px, py)
-function drawCreatureAt(c, kind, px, py, face, moving, phase, load, n, view = 'E') {
+function drawCreatureAt(c, kind, px, py, face, moving, phase, load, n, view = 'E', actor = null) {
+  if (typeof WoodlandArt !== 'undefined' && WoodlandArt.has(kind)) return WoodlandArt.draw(c, kind, px, py, face, moving, phase, load, n, view, actor);
   if (kind === 'chicken' && load && load[0] === 'B') { kind = 'henbuff'; load = load.slice(1); moving = false; }   // месть кур: на накачанных ногах
   const f = moving ? Math.floor(phase * crFrames(kind) / 4) % crFrames(kind) : null;   // период шага прежний (4), кадров больше
-  const key = creatureKey(kind, f, load, n, view);
-  let spr = CR_CACHE.get(key);
+  // Волк выбирает кадр и очередь в creatureSprite. В CR_CACHE лежит и старая поза для замера силуэта.
+  const key = kind === 'wolf' ? null : creatureKey(kind, f, load, n, view);
+  let spr = key && CR_CACHE.get(key);
   const rig = kind === 'horse' || kind === 'cart';
   if (!rig && kind !== 'wolf' && !spr && R.inFrame && R.cam.z <= 1 && spriteDefer('creature:' + key, () => creatureSprite(kind, f, load, n, view))) {
     for (let phase = 0; phase < crFrames(kind) && !spr && f !== null; phase++) {

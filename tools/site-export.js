@@ -1,7 +1,9 @@
 'use strict';
 // Рисует существ игры её собственными функциями и сохраняет PNG для сайта (site/img/mon/*.png) + site/data/sprites.json.
 // Запуск: node tools/site-export-server.js, открыть http://localhost:8791/tools/site-export.html?save (без ?save — только просмотр).
-const SAVE = location.search.includes('save');
+// ?only=ghost показывает A и B. С &save обновляет только общую карточку призрака (A).
+const exportParams = new URLSearchParams(location.search);
+const SAVE = exportParams.has('save');
 const LOG = m => { document.getElementById('log').textContent += m + '\n'; };
 
 // рисовалка «в точку земли»: холст W×H, ноги в (W/2, H-14)
@@ -29,7 +31,7 @@ const LIST = [
   ['fir', 'Ходячая ель', 'night', tree('fir')],
   ['water', 'Водяной', 'night', () => onGround((c, x, y) => { drawEnt(c, { i: 5, water: true, rock: false, state: 'idle', t: 0, k: 1, alpha: 1, x: x / TILE, y: y / TILE, face: 1, phase: 0, moving: false, hitT: 0, atk: 0, wx: x / TILE, wy: y / TILE }); }, 200, 200)],
   ['skeleton', 'Скелет', 'night', () => onGround((c, x, y) => { drawSkeleton(c, { x: x / TILE, y: y / TILE, face: 1, k: 1, state: 'roam', t: 0, phase: 0, moving: false, scared: 0, atk: -9 }); })],
-  ['ghost', 'Призрак', 'night', () => ghostSprite('idle', 2)],
+  ['ghost', 'Призрак', 'night', () => ghostCard('A')],
   ['reaper', 'Жнец', 'night', () => reaperSprite('idle', 2, 0)],
   // тёмный маг
   ['raven', 'Ворон-разведчик', 'foe', () => foe(foeDrawRaven, { st: 'chase', ph: 1 })],
@@ -67,8 +69,34 @@ function crop(src, maxSide) {
   return o;
 }
 
-async function put(path, o) { if (SAVE) await fetch('/save/' + path, { method: 'POST', body: await new Promise(r => o.toBlob(r, 'image/png')) }); }
+// Рамку из site/data/sprites.json сохраняем и при точечном экспорте. Пиксели кадра переносим 1:1.
+function ghostCard(look) {
+  const body = crop(FantasyGhostRig.frame(look, 'idle', 2, '', 'SE'), Infinity);
+  const card = document.createElement('canvas');
+  card.width = 115; card.height = 180;
+  if (!body || body.width > card.width || body.height > card.height) throw Error('Призрак ' + look + ' не помещается в карточку');
+  card.getContext('2d').drawImage(body, Math.floor((card.width - body.width) / 2), Math.floor((card.height - body.height) / 2));
+  return card;
+}
+
+async function put(path, o) {
+  if (!SAVE) return;
+  const body = await new Promise(r => o.toBlob(r, 'image/png'));
+  if (!body) throw Error('Не удалось создать PNG для ' + path);
+  const res = await fetch('/save/' + path, { method: 'POST', body });
+  if (!res.ok) throw Error('Не удалось сохранить ' + path + ' (HTTP ' + res.status + ')');
+}
 (async () => {
+  if (exportParams.has('only')) {
+    if (exportParams.get('only') !== 'ghost') return LOG('Для отдельного экспорта укажите ?only=ghost');
+    try {
+      const a = ghostCard('A'), b = ghostCard('B');
+      document.getElementById('g').append(a, b);
+      await put('img/mon/ghost.png', a);
+      LOG(SAVE ? 'Сохранён img/mon/ghost.png' : 'Призраки A и B');
+    } catch (e) { LOG(e.message); }
+    return;
+  }
   const meta = {};
   // здания (как в sheet.html) и иконки товаров
   const bl = [], gl = [];
@@ -100,7 +128,7 @@ async function put(path, o) { if (SAVE) await fetch('/save/' + path, { method: '
   for (const [id, name, group, fn] of LIST) {
     try {
       let src = fn(); if (src && src.cv) src = src.cv;
-      const o = crop(src, 180);
+      const o = id === 'ghost' ? src : crop(src, 180);
       if (!o) { LOG('пусто: ' + id); continue; }
       meta[id] = { name, group, w: o.width, h: o.height };
       const d = document.createElement('div'); d.className = 'c'; d.appendChild(o); d.append(id + ' ' + o.width + '×' + o.height); document.getElementById('g').appendChild(d);
