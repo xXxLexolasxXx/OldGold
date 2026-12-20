@@ -232,18 +232,32 @@ function snowFall(c) {
   }
   c.globalAlpha = 1;
 }
+// Поворот маленького листа на той же сетке, что и у кроны.
+const autumnLeaves = [];
+function leafFrame(tone, turn) {
+  const key = tone * 2 + turn;
+  if (autumnLeaves[key]) return autumnLeaves[key];
+  const leaf = mkCanvas(6, 6), g = leaf.getContext('2d');
+  const rows = ['...11.', '..2321', '.23321', '.2221.', '.11...', '1.....'];
+  const ink = ['', '#7a401c', ['#d6a02a', '#d8661c', '#b8321c', '#e0c040'][tone], '#ffcc61'];
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) {
+    const color = ink[rows[y][x]];
+    if (!color) continue;
+    g.fillStyle = color;
+    g.fillRect(turn ? 5 - y : x, turn ? x : y, 1, 1);
+  }
+  return autumnLeaves[key] = leaf;
+}
 function leafFall(c) {
-  const S = SEA();
   if (seaIdx() !== 1) return;
   const p = Math.min(1, seaProgress() * 3), z = devScale(), vw = R.canvas.width / z, vh = R.canvas.height / z, cam = R.cam, t = Game.time;
-  const n = Math.round(26 * p), cols = ['#d6a02a', '#d8661c', '#b8321c', '#e0c040'];
+  const n = Math.round(26 * p);
   for (let i = 0; i < n; i++) {
     const a = snowH(i, 5), b = snowH(i, 6), sp = 10 + b * 12;
     const fx = ((a * (vw + 60) + t * (8 + b * 10) + Math.sin(t * 1.3 + i * 2) * 14) % (vw + 60)) - 30;
     const fy = ((snowH(i, 7) * vh + t * sp) % (vh + 20)) - 10;
-    c.fillStyle = cols[i & 3];
     const rot = Math.floor(t * 2 + i) & 1;
-    c.fillRect(Math.round(cam.x + fx), Math.round(cam.y + fy), rot ? 3 : 2, rot ? 2 : 3);
+    c.drawImage(leafFrame(i & 3, rot), Math.round(cam.x + fx), Math.round(cam.y + fy), 3, 3);
   }
 }
 function seaTint(c) {

@@ -1326,16 +1326,18 @@ function rowcPaint(e, y, cx0, cx1, k, ahead = false) {
   const smooth = ahead ? k < 1 : R.smooth;
   g.imageSmoothingEnabled = smooth; g.imageSmoothingQuality = 'low';
   // порядок как в общем списке: пни и брёвна (y+0.7), камни (y+0.8), деревья (y+0.9), внутри — слева направо
-  let ready = true;
+  e.waiting = null;
   for (let pass = 1; pass <= 3; pass++) for (let x = cx0; x <= cx1; x++) {
     const i = idx(x, y), o = World.obj[i];
     if (rowcKind(o) !== pass) continue;
     if (pass === 1) { if (o.t === 'log') drawLog(g, x, y); else drawStump(g, x, y); }
-    else if (pass === 2) { if (drawRock(g, x, y, o, i, smooth) === false) ready = false; }
+    else if (pass === 2) {
+      if (drawRock(g, x, y, o, i, smooth) === false) (e.waiting ||= []).push(rockArtKey(o, i));
+    }
     else drawTree(g, x, y, o, i, smooth);
   }
   e.X0 = X0; e.Y0 = Y0; e.w = w / k; e.h = h / k;
-  return ready;
+  return !e.waiting;
 }
 // Подпись куска: что и как нарисовано в его клетках
 function rowcSig(y, cx0, cx1) {
@@ -1350,6 +1352,21 @@ function rowcSig(y, cx0, cx1) {
   }
   return s;
 }
+// The main surface snaps its translation to device pixels. Leave one device
+// pixel for filtering and extra room below the row for uncached pick cracks.
+function rowcView(x, y, scale, canvas, cw, a, b, first, last) {
+  const left = (Math.round(x * scale) - 1) / scale;
+  const top = (Math.round(y * scale) - 1) / scale;
+  const right = left + (canvas.width + 2) / scale;
+  const bottom = top + (canvas.height + 2) / scale;
+  return {
+    a: Math.max(a, Math.floor((left - ROWC_PAD) / (cw * TILE))),
+    b: Math.min(b, Math.ceil((right + ROWC_PAD) / (cw * TILE)) - 1),
+    first: Math.max(first, Math.floor((top - ROWC_DN - 8) / TILE) + 1),
+    last: Math.min(last, Math.ceil((bottom + ROWC_UP) / TILE) - 1),
+    left, top, right, bottom
+  };
+}
 // Кладёт в список отрисовки куски рядов y0..y1, перекрывающие x0..x1. Возвращает false — кэш не используется
 // (камера близко или кадр слишком большой для памяти): тогда объекты кладутся по одному, как раньше.
 function rowcPush(list, c, x0, y0, x1, y1) {
@@ -1362,20 +1379,20 @@ function rowcPush(list, c, x0, y0, x1, y1) {
   const chunkPx = Math.round((CW * TILE + 2 * ROWC_PAD) * k) * Math.round((ROWC_UP + ROWC_DN) * k);
   if ((cB - cA + 1) * chunkPx * (y1 - y0 + 1) > maxPx) { if (ROWC.map.size) rowcFree(); return false; }
   rowcSyncWorld();
-  // The main canvas transform snaps camera translation to device pixels.
-  // Keep a one-device-pixel margin for filtered edges of cached rows.
+  // Clip before hashing, building or falling back to individual objects.
   const clip = c === R.ctx && R.inFrame && c.globalCompositeOperation === 'source-over' &&
     c.filter === 'none' && !c.shadowBlur && !c.shadowOffsetX && !c.shadowOffsetY;
-  const left = (Math.round(R.cam.x * scale) - 1) / scale;
-  const top = (Math.round(R.cam.y * scale) - 1) / scale;
-  const right = clip ? left + (c.canvas.width + 2) / scale : Infinity;
-  const bottom = clip ? top + (c.canvas.height + 2) / scale : Infinity;
+  const {a,b,first,last,left,top,right,bottom} = clip
+    ? rowcView(R.cam.x, R.cam.y, scale, c.canvas, CW, cA, cB, y0, y1)
+    : {a:cA, b:cB, first:y0, last:y1};
   const fr = ++ROWC.frame, t0 = performance.now();
-  for (let y = y0; y <= y1; y++) for (let cx = cA; cx <= cB; cx++) {
+  for (let y = first; y <= last; y++) for (let cx = a; cx <= b; cx++) {
     const ax = cx * CW, bx = Math.min(MAP_W - 1, ax + CW - 1), key = rowcKey(y, cx, k);
     const sig = rowcSig(y, ax, bx);
     let e = ROWC.map.get(key);
-    if (!e || e.sig !== sig) {
+    // Keep an incomplete row only while every missing stone is still queued.
+    // Repainting identical trees each frame used up the entire zoom budget.
+    if (!e || e.sig !== sig || (e.waiting && (!R.inFrame || R.cam.z > 1 || !e.waiting.every(rockArtQueued)))) {
       if (sig === 0x811c9dc5) { if (e) { ROWC.px -= e.cv.width * e.cv.height; e.cv.width = e.cv.height = 0; ROWC.map.delete(key); } continue; }   // пустой кусок
       if (performance.now() - t0 > ROWC_BUDGET_MS && (e || ROWC.map.size)) {
         // бюджет кадра исчерпан — в этот раз клетки куска по одному, кусок дорисуется в следующих кадрах
@@ -1388,7 +1405,8 @@ function rowcPush(list, c, x0, y0, x1, y1) {
         continue;
       }
       if (!e) { e = { cv: null, sig: 0 }; ROWC.map.set(key, e); }
-      e.sig = rowcPaint(e, y, ax, bx, k) ? sig : 0;
+      rowcPaint(e, y, ax, bx, k);
+      e.sig = sig;
     }
     e.fr = fr;
     if (clip && (e.X0 + e.w <= left || e.X0 >= right || e.Y0 + e.h <= top || e.Y0 >= bottom)) continue;
@@ -1415,10 +1433,11 @@ function requestOverviewRows(frameStart) {
     R.cam.x + R.canvas.width / (2 * scale) - width / 2));
   const y = Math.max(-3 * TILE, Math.min(MAP_H * TILE - height + 2 * TILE,
     R.cam.y + R.canvas.height / (2 * scale) - height / 2));
-  const a = Math.floor(Math.max(0, Math.floor(x / TILE) - 2) / cw);
-  const b = Math.floor(Math.min(MAP_W - 1, Math.ceil((x + width) / TILE) + 2) / cw);
-  const first = Math.max(0, Math.floor(y / TILE) - 1);
-  const last = Math.min(MAP_H - 1, Math.ceil((y + height) / TILE) + 4);
+  const {a,b,first,last} = rowcView(x, y, k, R.canvas, cw,
+    Math.floor(Math.max(0, Math.floor(x / TILE) - 2) / cw),
+    Math.floor(Math.min(MAP_W - 1, Math.ceil((x + width) / TILE) + 2) / cw),
+    Math.max(0, Math.floor(y / TILE) - 1),
+    Math.min(MAP_H - 1, Math.ceil((y + height) / TILE) + 4));
   const chunkPixels = ((cw * TILE + 2 * ROWC_PAD) * k) * ((ROWC_UP + ROWC_DN) * k);
   const maxPixels = ROWC_MAX_PX * .375;
   if (chunkPixels * (b - a + 1) * (last - first + 1) > maxPixels || ROWC.px + chunkPixels > maxPixels) return;

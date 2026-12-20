@@ -1702,7 +1702,7 @@ function spriteQueueBuild(key, build) {
     return true;
   }
 }
-let spriteIdleDue = 0;
+let spriteIdleDue = 0, lastIdleRock = false;
 function spriteQueueIdle(deadline) {
   spriteIdleScheduled = false;
   if (!SPR_QUEUE.size || spriteAsyncKey !== null || R.cam.z > 1) { spriteIdleDue = 0; return; }
@@ -1717,8 +1717,17 @@ function spriteQueueIdle(deadline) {
     return;
   }
   spriteIdleDue = 0;
-  const [key, build] = SPR_QUEUE.entries().next().value;
-  if (spriteQueueBuild(key, build) && SPR_QUEUE.size) scheduleSpriteQueueIdle();
+  // One stone sprite restores many cells at once. Do not leave those cells
+  // empty behind a long animation backlog. Give alternating idle slots to
+  // queued variants, preserving actor order and the one-job idle budget.
+  let key = SPR_QUEUE.keys().next().value;
+  if (!lastIdleRock) {
+    for (const candidate of SPR_QUEUE.keys()) {
+      if (candidate.startsWith('rock:')) { key = candidate; break; }
+    }
+  }
+  lastIdleRock = key.startsWith('rock:');
+  if (spriteQueueBuild(key, SPR_QUEUE.get(key)) && SPR_QUEUE.size) scheduleSpriteQueueIdle();
 }
 function scheduleSpriteQueueIdle() {
   if (spriteIdleScheduled || spriteAsyncKey !== null) return;

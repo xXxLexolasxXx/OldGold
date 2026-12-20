@@ -1,7 +1,7 @@
 'use strict';
 // Офлайн-кэш OldGold. Сеть в приоритете (чтобы не залипали старые js после обновления), при обрыве — кэш.
 // Предзагрузка: index.html + все его скрипты/стили + шрифты + иконки. Кооп (/coop, /e, ws) и чужие домены не кэшируются.
-const CACHE = 'oldgold-0.12.40';
+const CACHE = 'oldgold-0.12.41';
 const EXTRA = ['assets/ui/parchment-toast.png', 'assets/fantasy/spore-native-frames-v1.png', 'assets/fantasy/serf-duck-ink-v1.bin.gz', 'assets/fantasy-waterlife/jelly-beach.png', 'assets/fantasy-smallfauna/rain-frog.png', 'favicon.svg', 'manifest.webmanifest', 'privacy.html', 'fonts/Kurale-Regular.ttf', 'fonts/RuslanDisplay-Regular.ttf',
   'fonts/PTSerif-Regular.ttf', 'fonts/PTSerif-Bold.ttf', 'assets/fantasy/ui-rough-wood-v3.png',
   'assets/fantasy/dragon-20-adult.png', 'assets/fantasy/dragon-20-young.png',
@@ -42,6 +42,7 @@ const EXTRA = ['assets/ui/parchment-toast.png', 'assets/fantasy/spore-native-fra
   'assets/fantasy/bog-troll-combat/idle.webp',
   'assets/fantasy/bog-troll-combat/atlas.png', 'assets/fantasy/bog-troll-combat/frames.json',
   'js/elemental-land-art/land-parts.json', 'js/elemental-land-art/land-parts.png',
+  'js/elemental-land-art/arm-parts.png',
   'js/elemental-rock-art/rock-parts.json', 'js/elemental-rock-art/rock-parts.png',
   'assets/fantasy/forest-neutrals-v4/brownie-peek-v1.png', 'assets/fantasy/forest-neutrals-v4/fairy-motion-v1.webp',
   'assets/fantasy/forest-neutrals-v4/pixie-idle-v1.bin.gz',

@@ -389,6 +389,13 @@ function entFell(e, u) {
 
 // Захват: тянется рукой, хватает, поднимает в кулаке, разворачивается и уносит в туман
 const GRAB_REACH = 0.9, GRAB_LIFT = 1.7, GRAB_TURN = 2.1, GRAB_FADE = 4.8, GRAB_END = 6.8;
+// Отступ от внешнего края захвата. Рука при подъёме выносит гнома
+// дальше, чем при первом касании. Оставляем ему место до конца реплики.
+function entLabelShift(e, x) {
+  if (e.water || e.rock) return 0;
+  const f = e.face < 0 ? -1 : 1;
+  return f * Math.max(16, 48 - (x - e.x * TILE) * f);
+}
 function entTakes(e, u) {
   nightTook();
   e.state = 'drag'; e.t = 0; e.foe = null; e.scream = 0; e.sayV = false; e.sayK = false; e.turned = false;
@@ -399,7 +406,9 @@ function entTakes(e, u) {
   const d = Math.hypot(dx, dy) || 1;
   e.dragDir = [dx / d, dy / d];
   if (Math.abs(e.dragDir[0]) < 0.4) e.dragDir = [-e.face * 0.7, Math.sign(dy || 1) * 0.7];   // уходит вбок, чтобы было видно
-  floater(u.x, u.y - 1.2, '!', '#ff6040');
+  // У дерева до смыкания пальцев уже есть знак над жертвой (drawVictim).
+  if (e.water || e.rock) floater(u.x, u.y - 1.2, '!', '#ff6040');
+  else sfxFloater('!', u.x, u.y - 1.2);
   sfxAt('roar', e.x * TILE, e.y * TILE);
   toast(`${entName(e)} утащил${e.rock || e.water ? '' : 'о'} в туман: ${UNIT_TYPES[u.type].name}`);
   logEvent('tree', `${entName(e)} утащил${e.rock || e.water ? '' : 'о'} в туман: ${UNIT_TYPES[u.type].name}`, e.x, e.y);
@@ -525,10 +534,14 @@ function updateEnts(dt) {
         if (e.t > GRAB_REACH && e.t < GRAB_FADE - 1.1 && (e.scream -= dt) <= 0) {
           e.scream = 0.9 + Math.random() * 0.5;
           const h = entHandWorld(e);
-          floater(h.x / TILE, h.y / TILE - 0.6, ['А-а-а!', 'Помогите!', 'Пусти!', 'Мама!'][Math.floor(Math.random() * 4)], '#ffc0c0');
+          floater(h.x / TILE, h.y / TILE - 0.6, ['А-а-а!', 'Помогите!', 'Пусти!', 'Мама!'][Math.floor(Math.random() * 4)], '#ffc0c0', null, entLabelShift(e, h.x));
         }
         // перед уходом в тень: последние слова жертвы и короткая реплика нечисти
-        if (!e.sayV && e.t >= GRAB_FADE - 0.9) { e.sayV = true; const hh = entHandWorld(e); floater(hh.x / TILE, hh.y / TILE - 0.9, 'А надо было раньше…', '#ffc0c0'); }
+        if (!e.sayV && e.t >= GRAB_FADE - 0.9) {
+          e.sayV = true;
+          const hh = entHandWorld(e);
+          floater(hh.x / TILE, hh.y / TILE - 0.9, 'А надо было раньше…', '#ffc0c0', null, entLabelShift(e, hh.x));
+        }
         if (!e.sayK && e.t >= GRAB_FADE - 0.1) { e.sayK = true; floater(e.x, e.y - 2.8, 'А всё.', '#e8e8f4'); sfxAt('roar', e.x * TILE, e.y * TILE, 0.7); }
         e.alpha = e.t < GRAB_FADE ? 1 : Math.max(0, 1 - (e.t - GRAB_FADE) / (GRAB_END - GRAB_FADE));   // растворяется в тумане
         if (e.t >= GRAB_END) {
@@ -841,7 +854,8 @@ function drawNight(c, x0, y0, x1, y1) {
     if (e.state === 'gone' || e.state === 'done' || e.alpha <= 0.05 || (e.state === 'dying' && e.t > 0.5)) continue;
     const asleep = e.state === 'sleep';
     if (!asleep && e.k < 0.4 && !e.rock && !e.water) continue;
-    const p = asleep || e.rock || e.water ? entFacePos(e) : entFacePos(e);
+    const p = entFacePos(e);
+    if (!p) continue;  // со спины глаза полностью скрыты
     if (typeof onScreen === 'function' && !onScreen(p.x, p.y, 24)) continue;   // за краем экрана
     c.save();
     c.globalCompositeOperation = 'lighter';
@@ -1139,13 +1153,15 @@ function entHandWorld(e) {
   if (e.water) return waterEntHand(e);
   if (e.rock) return rockEntHand(e);
   const { kind, bx, by } = entBase(e);
-  const f = entSprite(kind, entFrameName(e));
-  return { x: bx + (f.hand[0] - ENT_CX) * (e.face < 0 ? -1 : 1), y: by + Math.round((1 - e.k) * 40) + f.hand[1] - ENT_BASE };
+  const hand = globalThis.LandElementalArt?.gripAt?.(e, bx, by) || entSprite(kind, entFrameName(e)).hand;
+  return { x: bx + (hand[0] - ENT_CX) * (e.face < 0 ? -1 : 1), y: by + Math.round((1 - e.k) * 40) + hand[1] - ENT_BASE };
 }
 
 // глаза на стволе ещё спящего дерева: у лиственных ствол виден выше, у хвойных — у самой земли
 function treeEyePos(e) {
   const { bx, by, kind } = entBase(e);
+  const eyes = globalThis.FantasyTreesPolish?.eyes?.(e.i);
+  if (eyes) return { x: bx + eyes[0], y: by - eyes[1] };
   return { x: bx, y: by - (kind === 'oak' || kind === 'birch' ? 26 : 11) };
 }
 
@@ -1165,11 +1181,14 @@ function drawTreeEyes(c, e, a) {
   nightSprites();
   c.drawImage(NIGHT.eerie, p.x - 7, p.y - 4, 14, 8);
   c.globalCompositeOperation = 'source-over';
+  const width = globalThis.FantasyTreesPolish?.eyes?.(e.i)?.[2] || 1;
+  c.translate(p.x, p.y);
+  c.scale(width, 1);
   c.fillStyle = '#140a05';
-  c.fillRect(p.x - 4, p.y - 1, 3, 2); c.fillRect(p.x + 1, p.y - 1, 3, 2);
+  c.fillRect(-4, -1, 3, 2); c.fillRect(1, -1, 3, 2);
   if (!blink) {
     c.fillStyle = eyeFlick(fl, 'tree');
-    c.fillRect(p.x - 3.5, p.y - 0.5, 2, 1); c.fillRect(p.x + 1.5, p.y - 0.5, 2, 1);
+    c.fillRect(-3.5, -0.5, 2, 1); c.fillRect(1.5, -0.5, 2, 1);
   }
   c.restore();
 }
@@ -1179,6 +1198,9 @@ function entFacePos(e) {
   if (e.water) return waterEyeCenter(e);
   if (e.rock) return rockEyeCenter(e);
   if (e.k < 0.3) return treeEyePos(e);
+  // undefined — кадр штатной модели, null — у нарисованной позы глаза скрыты.
+  const light = globalThis.LandElementalArt?.lightPos?.(e);
+  if (light !== undefined) return light;
   const { bx, by, kind } = entBase(e);
   const f = entSprite(kind, entFrameName(e));
   const rise = Math.round((1 - e.k) * 40);
@@ -1193,8 +1215,9 @@ function drawEnt(c, e) {
   c.save();
   c.globalAlpha = e.alpha;
   c.imageSmoothingEnabled = R.smooth;
-  c.fillStyle = 'rgba(12,18,6,0.4)';
-  c.beginPath(); c.ellipse(bx + 4, by - 1, 22, 7, 0, 0, 7); c.fill();
+  // Пока дерево спит, тень и крона совпадают с деревом ресурса.
+  c.fillStyle = k ? 'rgba(12,18,6,0.4)' : 'rgba(12,18,6,0.35)';
+  c.beginPath(); c.ellipse(bx + 6 - 2 * k, by - 1, 16 + 6 * k, 6 + k, 0, 0, 7); c.fill();
   if (e.state === 'dying') {
     // шатается, потом медленно и всё быстрее заваливается
     const ang = e.t < 1 ? Math.sin(e.t * 18) * 0.05 * (1 - e.t * 0.5) : Math.pow(Math.min(1, (e.t - 1) / 1.2), 2.2) * Math.PI / 2 * 0.95;
@@ -1205,7 +1228,9 @@ function drawEnt(c, e) {
   // ещё спит или только просыпается — обычное дерево растворяется
   if (k < 1) {
     c.globalAlpha = e.alpha * (1 - k);
-    c.drawImage(spr, Math.round(bx - spr.width / 2), Math.round(by - spr.height * (88 / 92)));
+    const tree = globalThis.FantasyTreesPolish?.sprite?.(hash(e.i) % ENT_KIND.length);
+    if (tree) c.drawImage(tree, bx - 32, by - 88, 64, 92);
+    else c.drawImage(spr, Math.round(bx - spr.width / 2), Math.round(by - spr.height * (88 / 92)));
     if (k < 0.3) drawTreeEyes(c, e, e.alpha * (1 - k / 0.3) * Math.min(1, nightAmt() * 4));
   }
   if (k > 0) {
@@ -1291,7 +1316,13 @@ function drawVictim(c, e) {
   const pal = e.water ? { out: '#0a2744', fill: '#4aa6dc', hi: '#e8fbff' } : (() => { const L = ENT_LOOK[entBase(e).kind], LL = L.limb || L; return { out: '#140a05', fill: LL.bark, hi: LL.light }; })();
   if (e.water) pal.water = true;
   if (gi >= 2) drawGrip(c, Math.round(h.x), Math.round(h.y), f, k, pal, 1.35);
-  if (!held) { c.fillStyle = '#ff6040'; c.font = 'bold 9px serif'; c.fillText('!', Math.round(gx) - 1, Math.round(gy) - 32); }
+  if (!held) {
+    // Keep the warning outside both the reaching fingers and the trunk
+    // when the tree first steps out from directly behind its victim.
+    const side = entLabelShift(e, gx);
+    c.fillStyle = '#ff6040'; c.font = 'bold 9px serif';
+    c.fillText('!', Math.round(gx + side) - 1, Math.round(gy) - 32);
+  }
 }
 
 // Бревно от срубленного ходячего дерева

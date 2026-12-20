@@ -14,7 +14,7 @@ for (const name of [
   'ghost-bank', 'ghost-rig', 'wolf-bank', 'wolf-rig', 'grove-bank', 'grove-rig',
   'element-bank', 'water-rig', 'frost-rig', 'frost-guard', 'school-bank',
   'spire-bank', 'spire', 'mountains', 'deer-bank', 'deer', 'wildlife-bank', 'wildlife',
-  'copse-bank', 'copse', 'grove-shore', 'grove-birds', 'trail',
+  'copse-bank', 'copse', 'grove-shore', 'grove-birds', 'trail', 'tree-bank',
 ]) SKIP.add('fantasy-' + name);
 function gameFiles() {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

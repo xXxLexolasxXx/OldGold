@@ -167,9 +167,17 @@ function rockCellSize(n, h) {
   const size = rockSizeOf(n);
   return ((h >>> 17) % 3) === 0 ? (size === 'L' ? 'M' : 'S') : size;
 }
-function rockArtReady(o, i) {
+function rockArtKey(o, i) {
   const h = hash(i);
-  return !!ROCK_SPR[rockCellSize(o.n, h) + (h % ROCK_VARIANTS)];
+  return rockCellSize(o.n, h) + (h % ROCK_VARIANTS);
+}
+function rockArtReady(o, i) {
+  return !!ROCK_SPR[rockArtKey(o, i)];
+}
+// A deferred stone may have been built in the close view or evicted from
+// the bounded queue. Either change means the row needs another pass.
+function rockArtQueued(key) {
+  return !ROCK_SPR[key] && SPR_QUEUE.has('rock:' + key);
 }
 function drawRock(c, x, y, o, i, smooth = R.smooth) {
   const h = hash(i), size = rockCellSize(o.n, h);

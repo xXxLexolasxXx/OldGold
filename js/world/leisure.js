@@ -14,9 +14,11 @@ let lastGooseToast = -99, lastGoldToast = -99;
 
 // ---------- Всплывающие значки и надписи ----------
 
-function floater(x, y, text, col = '#fff6d0', icon = null) {
+function floater(x, y, text, col = '#fff6d0', icon = null, textDx = 0) {
   const fl = Game.floaters || (Game.floaters = []);
-  fl.push({ x, y, text, col, icon, t0: Game.time });
+  const item = { x, y, text, col, icon, t0: Game.time };
+  if (textDx) item.textDx = textDx;
+  fl.push(item);
   if (fl.length > 120) fl.splice(0, fl.length - 120);   // убираются при отрисовке; без неё (вкладка в фоне) копились бы бесконечно
   if (text) sfxFloater(text, x, y);
 }
@@ -30,9 +32,11 @@ function drawFloaters(c) {
     c.globalAlpha = a;
     if (f.icon) { c.save(); c.translate(px, py); c.scale(0.55, 0.55); drawLoad(c, f.icon); c.restore(); }
     if (f.text) {
-      c.font = 'bold 7px serif'; c.textAlign = 'center';
-      c.fillStyle = '#1a1210'; c.fillText(f.text, px + 0.6, py + 0.6);
-      c.fillStyle = f.col; c.fillText(f.text, px, py);
+      // Grow a captive's speech away from the fist. Keep its audio anchor.
+      const tx = px + (f.textDx || 0);
+      c.font = 'bold 7px serif'; c.textAlign = !f.textDx ? 'center' : f.textDx < 0 ? 'right' : 'left';
+      c.fillStyle = '#1a1210'; c.fillText(f.text, tx + 0.6, py + 0.6);
+      c.fillStyle = f.col; c.fillText(f.text, tx, py);
       c.textAlign = 'start';
     }
     c.globalAlpha = 1;

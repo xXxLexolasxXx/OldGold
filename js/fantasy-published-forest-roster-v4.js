@@ -190,7 +190,17 @@
   if(M.hat){const pivot=q.headY+(q.hatCut-q.face)*q.headScale;c.save();c.translate(0,pivot);c.rotate((P.hat||0)+(P.tip?-.22:0));c.drawImage(M.hat,-M.foot*q.headScaleX,(M.p.y-q.hatCut)*q.hatScale,M.hat.width*q.headScaleX,M.hat.height*q.hatScale);c.restore();}c.restore();}
  function mouth(c,M,P,view){if(view==='N'||view==='NE'||Math.abs(P.mouth||0)<.3)return;const positions={fairy:{S:[192,158],SE:[540,158],E:[831,159]},leshy:{S:[164,202],SE:[536,202],E:[838,204]},leprechaun:{S:[160,216],SE:[523,217],E:[849,210]}},p=positions[M.kind]?.[view];if(!p)return;const q=M.Q,s=q.headScale||q.scale,sx=q.headScaleX||s,x=(p[0]-M.p.x-M.foot)*sx,y=q.headScale?q.headY+(p[1]-q.face)*s:q.sole+(p[1]-M.footY)*s;c.save();if(q.headScale){c.translate(0,q.headY);c.rotate(P.head||0);c.translate(0,-q.headY);}c.fillStyle='#583028';c.fillRect(x-7*sx,y-2*s,14*sx,(P.mouth>0?5+P.mouth*7:3)*s);if(P.mouth>.7){c.fillStyle='#e8c8a0';c.fillRect(x-5*sx,y-2*s,10*sx,2*s);}c.restore();}
  const treeBoxes=new WeakMap();function treeBox(tree){let b=treeBoxes.get(tree);if(b)return b;const source=cv(tree.width,tree.height),c=source.getContext('2d');c.drawImage(tree,0,0);const d=c.getImageData(0,0,source.width,source.height).data;let l=source.width,t=source.height,r=0,bottom=0;for(let y=0;y<source.height;y++)for(let x=0;x<source.width;x++)if(d[(y*source.width+x)*4+3]>=128){l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);bottom=Math.max(bottom,y+1);}b={x:l,y:t,w:r-l,h:bottom-t};treeBoxes.set(tree,b);return b;}
- function cargo(c,M){const tree=typeof SPR!=='undefined'?SPR.trees?.[0]:null;if(!tree)return;const b=treeBox(tree);c.save();c.translate(15.5,-20);c.imageSmoothingEnabled=false;c.drawImage(tree,b.x,b.y,b.w,b.h,-25,-75,50,75);c.fillStyle='#59442e';c.fillRect(-7,-2.5,14,5);c.strokeStyle='#9c7d50';c.lineWidth=1.5;for(const x of [-4,0,4]){c.beginPath();c.moveTo(x,0);c.lineTo(x*1.8,8);c.stroke();}c.restore();}
+ function cargo(c){
+  const tree=globalThis.FantasyTreesPolish?.sprite?.(0)||(typeof SPR!=='undefined'?SPR.trees?.[0]:null);
+  if(!tree)return;
+  const b=treeBox(tree);
+  c.save();
+  c.translate(15.5,-20);
+  c.imageSmoothingEnabled=false;
+  // The atlas includes the exposed roots. Keep the trunk between the hands.
+  c.drawImage(tree,b.x,b.y,b.w,b.h,-25,-75,50,75);
+  c.restore();
+ }
  const transientCrop=new WeakMap();function cutTransient(src,x,y,w,h){let p=transientCrop.get(src);if(!p){p=cut(src,x,y,w,h);transientCrop.set(src,p);}return p;}
  function paint(c,kind,P,view,carry){const M=models[kind][view],rear=view==='N'||view==='NE';
   if(kind==='brownie'){c.save();leg(c,M,P,false,view);leg(c,M,P,true,view);if(Number.isFinite(P.browniePeek)){const y=M.legs[0].hip[1];c.save();c.beginPath();c.rect(-24,y,48,16);c.clip();blit(c,M.body,M);c.restore();c.beginPath();c.rect(-24,-56,48,56+y+.5);c.clip();c.translate(0,y);c.rotate((1-P.browniePeek)*-.055);c.translate(0,-y);}brownieArm(c,M,false,view);blit(c,M.body,M);brownieArm(c,M,true,view);head(c,M,P,view);c.restore();return;}
@@ -209,7 +219,8 @@
   const baked=kind==='brownie'&&!!brownieAtlas&&!brownieSourceMode&&(!validNa.has(fr)||fr==='i0');
   if(kind==='brownie'&&!baked&&!brownieSourceReady){if(brownieAtlas){loadBrownieSource();return frame(kind,'i0',dir,carry,nativeFlip);}return null;}
   if((!baked&&!models[kind])||!A.ready)return null;const mirror=['SW','W','NW'].includes(dir),view=({SW:'SE',W:'E',NW:'NE'})[dir]||dir;if(baked&&!dirs.includes(dir)||!baked&&!models[kind][view])return frame(kind,fr,'E',carry,nativeFlip);const peek=kind==='brownie'&&/^peek[0-8]$/.test(fr)?+fr.slice(4):null;fr=peek!==null?fr:kind==='leprechaun'?canonicalLep(fr):validNa.has(fr)?fr:'i0';const P=peek!==null?{...naPose('i0'),browniePeek:peek/8}:kind==='leprechaun'?lepPose(fr):naPose(fr),S=kind==='leprechaun'?LEP_SPEC:kind==='enderman'?{w:carry?84:40,h:carry?100:62,ax:carry?42:20,ay:carry?100:62}:kind==='brownie'?{w:40,h:48,ax:20,ay:48}:NA_SPEC[kind],pad=kind==='fairy'||kind==='leshy'?48:kind==='brownie'?4:0,spec={w:S.w+pad*2,h:S.h+pad*2,ax:S.ax+pad,ay:S.ay+pad};
-  const key=(kind==='brownie'&&!baked?'source|':'')+[kind,fr,dir,carry,+nativeFlip].join('|');if(nativeFlip)return put(key,()=>{const original=frame(kind,fr,dir,carry,false),out=cv(original.cv.width,original.cv.height),c=out.getContext('2d');c.imageSmoothingEnabled=false;c.translate(out.width,0);c.scale(-1,1);c.drawImage(original.cv,0,0);out.fine=2;return {...original,ax:original.w-original.ax,cv:out};});
+  const grove=kind==='enderman'&&carry&&globalThis.FantasyTreesPolish?.variant?'|'+FantasyTreesPolish.variant:'';
+  const key=(kind==='brownie'&&!baked?'source|':'')+[kind,fr,dir,carry,+nativeFlip].join('|')+grove;if(nativeFlip)return put(key,()=>{const original=frame(kind,fr,dir,carry,false),out=cv(original.cv.width,original.cv.height),c=out.getContext('2d');c.imageSmoothingEnabled=false;c.translate(out.width,0);c.scale(-1,1);c.drawImage(original.cv,0,0);out.fine=2;return {...original,ax:original.w-original.ax,cv:out};});
   if(baked)return put(key,()=>brownieBakedFrame(spec,dir,fr));
   if(kind==='fairy'&&!carry&&fairyMotionAtlas&&/^[iw](?:[0-9]|1[01])$/.test(fr))return put(key,()=>fairyMotionFrame(spec,dir,fr));
   return put(key,()=>raster(spec,c=>{if(mirror)c.scale(-1,1);paint(c,kind,P,view,carry);},P.fade,P.hurt,kind==='brownie'));}

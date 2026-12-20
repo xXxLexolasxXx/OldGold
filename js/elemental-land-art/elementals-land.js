@@ -5,6 +5,7 @@
       !document.currentScript?.src || typeof URL !== 'function' || typeof Image !== 'function') return;
   const previous = entSprite;
   const nativeDraw = drawEnt;
+  const eyeLights = new WeakMap();
   const treeKinds=['oak','birch','pine','fir'];
   const headings = new WeakMap();
   const cache = new Map();
@@ -17,37 +18,57 @@
     pine: {S:[[37,29],[45.5,29.5]], SE:[[43,30],[50,30]], E:[[45,31.5]]},
     fir: {S:[[37,35.5],[46,35.5]], SE:[[49,36],[55,36]], E:[[59,36]]},
   };
+  // Centers of the two shoulder sockets in the assembled atlas views.
+  // Each triple is [left X, right X, Y] before mirroring.
   const shoulders = {
-    S:[[-18,55],[18,55]], SE:[[-17,54],[13,55]], E:[[-6,54],[9,55]],
-    NE:[[-13,54],[17,55]], N:[[-18,55],[18,55]],
+    oak:   [[12,68,53], [20,67,53], [35,59,53], [16,61.5,53], [12,68,53]],
+    birch: [[10,70,49], [19,66,50], [37,58,50], [12,58.5,50], [10,70,49]],
+    pine:  [[10,70,52], [14,65,52], [28,54,53], [12,58,52], [10,70,52]],
+    fir:   [[10,70,61], [15,67,62], [32,56,63], [14,65,62], [10,70,61]],
   };
   const snap = x => Math.round(x * 2) / 2;
   const errors=[];
   const artURL=new URL('.',document.currentScript.src);
-  const bodies={};
-  const limbsByKind={};
+  const bodies={},oakPlates={};
+  const limbsByKind={}, shadeByKind={};
   let eyeShade,loading,loaded=false;
   function prepare(){
     if(loading)return loading;
-    const atlas=new Image();
+    const atlas=new Image(),arms=new Image();
+    arms.src=new URL('arm-parts.png',artURL).href;
     atlas.src=new URL('land-parts.png',artURL).href;
     const layout=fetch(new URL('land-parts.json',artURL)).then(response=>{
       if(!response.ok)throw Error('Missing elemental asset map');
       return response.json();
     });
-    loading=Promise.all([layout,atlas.decode()]).then(([map])=>{
+    loading=Promise.all([layout,atlas.decode(),arms.decode()]).then(([map])=>{
       const valid=part=>part.x>=0&&part.y>=0&&part.w>0&&part.h>0&&
         part.x+part.w<=atlas.width&&part.y+part.h<=atlas.height&&part.baseW>0&&part.baseH>0;
       for(const row of Object.values(map)){
         if(!Array.isArray(row)||row.length!==5||!row.every(valid))throw Error('Malformed elemental atlas');
       }
       if([...treeKinds,'limbs'].some(key=>!map[key]))throw Error('Incomplete elemental atlas');
+      cutArms(arms);
       const cells=key=>(map[key]||[]).map(part=>({...part,image:atlas}));
-      const limbCells=cells('limbs');
+      const limbCells=cells('limbs').slice(3);
       for(const kind of treeKinds){
         bodies[kind]=cells(kind);
         limbsByKind[kind]=limbCells.map(part=>tintPart(part,treeFilters[kind]));
+        shadeByKind[kind]=limbCells.map(part=>tintPart(part,treeFilters[kind]+' brightness(.76)'));
       }
+      // Disconnected slivers from the neighboring sprite in the right
+      // margin of these atlas cells. Keep the original bounds and pivot.
+      for(const [kind,view,w,h,top,cols,rows] of [
+        ['birch','NE',114,179,32,2,12],
+        ['pine','NE',108,177,93,2,14], ['pine','E',108,176,52,1,1], ['oak','NE',123,170,61,1,2]
+      ]) {
+        const i=views.indexOf(view),cell=bodies[kind][i];
+        if(cell.w!==w||cell.h!==h)continue;
+        const cleaned=tintPart(cell,'none');
+        cleaned.image.getContext('2d').clearRect(w-cols,top,cols,rows);
+        bodies[kind][i]=cleaned;
+      }
+      for(const view of ['S','N'])oakPlates[view]=rootPlates(bodies.oak[views.indexOf(view)]);
       eyeShade=makeEyeShade();
       loaded=true;
       return true;
@@ -59,10 +80,10 @@
     c.drawImage(p.image,p.x,p.y,p.w,p.h,snap(x),snap(y),snap(w),snap(h));
   }
   const treeFilters={
-    oak:'saturate(.78) brightness(.87)',
-    birch:'grayscale(.94) contrast(.72) brightness(1.52)',
-    pine:'saturate(.97) brightness(.96)',
-    fir:'grayscale(.76) sepia(.18) hue-rotate(17deg) brightness(.77)',
+    oak:'saturate(.84) brightness(.96)',
+    birch:'grayscale(.86) sepia(.24) contrast(.86) brightness(1.68)',
+    pine:'saturate(1.1) hue-rotate(-9deg) brightness(1.08)',
+    fir:'grayscale(.73) sepia(.22) hue-rotate(9deg) brightness(.94)',
   };
   function tintPart(p,filter){
     const image=document.createElement('canvas');
@@ -84,150 +105,260 @@
     ctx.putImageData(pixels,0,0);
     return mask;
   }
-  const gripBark={
-    oak:['#614028','#a78051','#c8a572'], birch:['#827e70','#c8c2ad','#e5deca'],
-    pine:['#794328','#af7548','#d29a64'], fir:['#545342','#878570','#a6a289'],
-  };
-  function polygon(c,points,color){
-    c.beginPath();c.moveTo(...points[0]);
-    for(const point of points.slice(1))c.lineTo(...point);
-    c.closePath();c.fillStyle=color;c.fill();
+  // Arm sheet rows follow treeKinds. The first two cells pivot at the
+  // shoulder and elbow. The other cells are open and enclosing hands.
+  const armParts = {};
+  function cutArms(sheet) {
+    if (sheet.width !== 128 || sheet.height !== 208) throw Error('Wrong tree arm sheet');
+    const slots = [[0,36,49],[38,24,49],[64,28,32],[94,26,34]];
+    treeKinds.forEach((kind,row) => {
+      const strip = value => slots.map(([x,w,h]) =>
+        tintPart({image:sheet,x,y:52*row,w,h}, 'brightness(' + value + ')'));
+      armParts[kind] = [strip([.85,.94,.88,.84][row]), strip([.65,.72,.69,.66][row])];
+    });
   }
-  function treePalm(c,x,y,face,kind) {
-    const [shade,bark,edge]=gripBark[kind];
-    c.save();c.translate(x,y);c.scale(face,1);
-    polygon(c,[[-7,-4],[-3,-6],[2,-5],[6,-2],[6,3],[2,5],[-4,4],[-8,1]],shade);
-    polygon(c,[[-7,-3],[-3,-4.5],[1,-3.5],[3,-.5],[-.5,2],[-5,1.5]],bark);
-    polygon(c,[[-6,-3],[-3,-4],[.5,-3],[-1,-1.5],[-4,-2]],edge);
-    c.restore();
-  }
-  function treeGrip(c,x,y,face,closed,kind) {
-    const [shade,bark,edge]=gripBark[kind];
-    c.save();c.translate(x,y);c.scale(face,1);
-    for(let digit=0;digit<3;digit++){
-      const position=-4+digit*3.1, joint=(digit===1?10:9)-closed;
-      const tip=position+.5+closed*.9;
-      polygon(c,[[-3,position-.5],[2,position-1],[joint-1,position-.5],
-        [joint+1,tip],[joint,tip+2.6],[joint-2,tip+3],[joint-3,position+1.6],[0,position+2.2],[-3,position+1.6]],shade);
-      polygon(c,[[-2,position],[2,position-.5],[joint-1.5,position],
-        [joint-.5,tip+1],[joint-2,tip+1.7],[joint-4,position+1],[0,position+1.4]],bark);
-      c.fillStyle=edge;c.fillRect(1,position-.25,Math.max(1,joint-4.5),.75);
-      c.fillRect(joint-1.5,tip+.35,.75,1.15);
+  // The thumb and palm sit behind the dwarf. Only the curling fingers
+  // cross the waist in the second pass, using the same joint as drawVictim.
+  function treeGrip(c,x,y,face,closed,kind,foreground) {
+    const hand = armParts[kind][0][closed ? 3 : 2];
+    c.save();
+    c.translate(x,y);
+    c.scale(face,1);
+    c.imageSmoothingEnabled=false;
+    if (!closed) {
+      c.rotate(-1.10);
+      part(c,hand,-5.5,-4,14,17);
+    } else {
+      const span=closed<1 ? 17 : 15;
+      if(foreground){
+        c.beginPath();c.rect(-6,-1.5,span,8);c.clip();
+      }
+      part(c,hand,-6,-8,span,14.5);
     }
-    polygon(c,[[-3,3],[-1,1],[2,1.5],[5,4],[4,6],[1,6],[-2,5]],shade);
-    polygon(c,[[-2,3],[-.5,2],[2,3],[3,4.5],[.5,4.5]],bark);
     c.restore();
   }
 
-  const rootBark={
-    oak:['#4b3020','#795237','#ab8456'], birch:['#575043','#a49a85','#d6c9aa'],
-    pine:['#4e3023','#865a3d','#ab7850'], fir:['#38362d','#645d48','#9b8c68'],
-  };
-  function woodShape(c,a,b,width,tipWidth,far,kind,texture){
-    const dx=b[0]-a[0],dy=b[1]-a[1], length=snap(Math.hypot(dx,dy)+5);
-    const start=width/2,end=tipWidth/2;
-    const color=rootBark[kind];
-    const outside=[[-start*.4,-3],[-start,-.5],[-start*.92,length*.23],
-      [-end*.8,length*.68],[-end,length-3],[-end*.3,length],[end*.62,length],
-      [end,length-3],[end*.83,length*.63],[start*.88,length*.23],[start,-.5],[start*.46,-3]];
-    c.save();c.translate(snap(a[0]),snap(a[1]));c.rotate(Math.atan2(dy,dx)-Math.PI/2);
-    c.globalAlpha*=far?.78:1;
-    polygon(c,outside,color[0]);
-    polygon(c,[[-start*.67,-1],[-start*.69,length*.24],[-end*.52,length*.7],
-      [-end*.39,length-2],[end*.46,length-2],[end*.5,length*.7],[start*.43,length*.25],[start*.59,0]],color[1]);
-    c.save();c.globalAlpha*=.31;
-    part(c,texture,-start,-1,width,length-1);
-    c.restore();
-    c.globalAlpha*=.8;
-    polygon(c,[[-start*.55,length*.095],[-start*.28,length*.08],[-end*.23,length*.37],
-      [-end*.43,length*.60],[-end*.37,length*.34]],color[2]);
-    polygon(c,[[start*.31,length*.3],[start*.46,length*.35],[end*.48,length*.65],
-      [end*.28,length*.87],[end*.21,length*.72],[start*.18,length*.48]],color[0]);
-    polygon(c,[[-start*.25,length*.13],[start*.13,length*.22],[start*.02,length*.35],
-      [-end*.08,length*.5],[-end*.01,length*.72],[end*.19,length*.89],
-      [-end*.1,length*.88],[-end*.19,length*.73],[-end*.29,length*.49],
-      [-start*.12,length*.32],[-start*.18,length*.24],[-start*.39,length*.16]],color[0]);
+  // Two short, uneven plates continue the grain across the flat center
+  // of the oak's trunk. They never reach the knees or change the ground line.
+  function rootPlates(p) {
+    const sizes=[4,5,6,6,7,8,9,9,8,6,5,5,6,7,9,10,11,10,9,8,6,5,5,4];
+    const cv=document.createElement('canvas');
+    cv.width=sizes.length;cv.height=11;
+    const c=cv.getContext('2d');
+    c.imageSmoothingEnabled=false;c.fillStyle='#27180f';
+    sizes.forEach((h,x)=>{
+      const sx=p.x+50+Math.floor(x*.75);
+      c.drawImage(p.image,sx,p.y+157,1,10,x,0,1,h-1);
+      c.fillRect(x,h-1,1,1);
+    });
+    return cv;
+  }
+  // The atlas has a continuous root from thigh to ankle. Split on the knee
+  // row and shear each half to the joint, leaving no extra cap at the join.
+  function rootStrip(c,p,from,until,width,a,b,sign) {
+    const height=b[1]-a[1];
+    c.save();
+    c.transform(sign,0,(b[0]-a[0])/height,1,a[0],a[1]);
+    c.drawImage(p.image,0,from,p.w,until-from,-width/2,0,width,height);
     c.restore();
   }
-
-  function rootFoot(c,far,kind){
-    const [shade,bark,edge]=rootBark[kind];
-    c.save();c.globalAlpha*=far?.72:1;
-    polygon(c,[[-7,1],[-5,-2],[-3,-3],[-3,-7],[2,-8],[5,-5],[5,-2],[9,0],
-      [11,3],[6,3],[3,2],[.5,4],[-3,3],[-6,4],[-8,3]],shade);
-    polygon(c,[[-6,1],[-4,-1],[-2,-2],[-2,-6],[1,-7],[4,-4],[3,-1],
-      [7,0],[9,2],[6,2],[3,1],[.5,3],[-2,2],[-5,3]],bark);
-    polygon(c,[[-4,0],[-2,-2],[-2,-5],[.5,-6],[1,-3],[-.5,-1],[-1,1],[-4,2]],edge);
+  // Articulated pieces. Locate both joints in the wood, not the corners
+  // of the rectangle. The thicker part at the elbow covers the joint.
+  function bone(c,p,a,b,sign,upper) {
+    const dx=b[0]-a[0],dy=b[1]-a[1];
+    const len=Math.hypot(dx,dy), width=upper?17:11.5;
+    const inset=upper?7:4.5;
+    const offset=upper?1.5:.5;
+    const height=len+inset+(upper?3.5:2.5);
+    c.save();
+    c.translate(snap(a[0]),snap(a[1]));
+    c.rotate(Math.atan2(-dx,dy)+Math.atan2(sign*offset,len));
+    c.scale(-sign,1);
+    part(c,p,-width/2,-inset,width,height);
     c.restore();
   }
-  function frame(view,name,mirror=false,yaw=0,kind='oak') {
-    const key = [kind,view,name,mirror,yaw].join('|');
+  const between=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  // The last step towards a captive can end short on a diagonal. Fit the
+  // closing palm to the stationary belt, then ease back into the lift.
+  // Both the sprite and the foreground fingers use this same local point.
+  function gripAt(e,bx,by) {
+    if(!loaded||e.state!=='drag'||e.rock||e.water||!Number.isFinite(e.vx0)||!Number.isFinite(e.vy0))return;
+    const i=grabIdx(e.t);
+    if(i<3||i>5)return;
+    const face=e.face<0?-1:1;
+    const [closedX,closedY]=ENT_GRAB_HAND[4];
+    const dx=between((e.vx0*TILE-bx)*face-2-closedX,-12,1);
+    const dy=between(e.vy0*TILE-8-by-1+ENT_BASE-closedY,-11,7);
+    const reaching=e.t<GRAB_REACH;
+    const blend=reaching
+      ? smooth01((e.t-GRAB_T[2])/(GRAB_REACH-GRAB_T[2]))
+      : 1-smooth01((e.t-GRAB_REACH)/(GRAB_T[5]-GRAB_REACH));
+    // Interpolate the actual palm, not just its correction. Otherwise
+    // reaching up to a higher belt can make the captive dip on the lift.
+    const [x,y]=ENT_GRAB_HAND[reaching ? 3 : 6];
+    return [ENT_CX+Math.round(x+(closedX+dx-x)*blend),
+      Math.round(y+(closedY+dy-y)*blend)];
+  }
+  function frame(view,name,mirror=false,yaw=0,kind='oak',grip) {
+    const key = [kind,view,name,mirror,yaw,grip].join('|');
     const found=cache.get(key);
     if(found){cache.delete(key);cache.set(key,found);return found;}
     const pose=entPose(name,ENT_LOOK[kind]), limbs=limbsByKind[kind],cv=document.createElement('canvas');
+    // Let the knees take the downward reach. Keep the feet planted and
+    // the same shoulder-to-wrist distance as the unadjusted pose.
+    const dip=grip ? Math.max(0,grip[1]-ENT_GRAB_HAND[4][1]) : 0;
+    if(grip)pose.arms[1][2]=[grip[0],grip[1]-dip];
     cv.width=ENT_SW*2;cv.height=ENT_SH*2;cv.fine=2;
     const c=cv.getContext('2d');
     c.scale(2,2);c.imageSmoothingEnabled=false;
     const holdingPose=/^g[2-8]$/.test(name)||name.startsWith('cw');
     const order = view==='E'||view==='SE' ? (mirror?[0,1]:[1,0]) : (mirror?[1,0]:[0,1]);
-    function rootJoint(side) {
-      const [[x,y],knee]=pose.legs[side];
-      const upper=[x+(ENT_CX-x)*.35,y-9];
-      const lower=[x+(knee[0]-x)*.32,y+(knee[1]-y)*.32];
-      woodShape(c,upper,lower,14,17,false,kind,limbs[3]);
-    }
-    function leg(side,far) {
-      const [a,b,f]=pose.legs[side], [x,y]=f;
-      const root=[a[0]+(ENT_CX-a[0])*.25,a[1]-5];
-      woodShape(c,root,b,18,14,far,kind,limbs[3]);
-      woodShape(c,b,f,15,10,far,kind,limbs[3]);
-      c.save();c.translate(snap(x),snap(y));
-      if(side===0)c.scale(-1,1);
-      rootFoot(c,far,kind);
+
+    const front=view==='S',back=view==='N',sideView=view==='E';
+    const heading=front||back ? 0 : (mirror?-1:1)*(sideView?1:.7);
+    const walking=name[0]==='w'||name.startsWith('cw');
+    const sockets=shoulders[kind][views.indexOf(view)];
+    // The winding arm passes behind the head. After reaching out, the
+    // grasping forearm returns to the front to meet the native victim.
+    const behind=side=>!back&&!front&&side===order[0];
+    function leg(side){
+      const sign=side?1:-1,far=heading!==0&&side===order[0];
+      const [root,foot]=far?shadeByKind[kind]:limbs;
+      const [,,step]=pose.legs[side];
+      const stride=step[0]-ENT_CX-sign*13,lift=ENT_BASE-2-step[1];
+      const ground=ENT_BASE-lift-(far?1.5:0);
+      // In profile the roots pass under the same hip on their lifted phase.
+      // Keeping the front-facing spread there makes planted feet coincide.
+      const hx=ENT_CX+sign*(sideView ? 3 : heading ? 8.5 : 10.5);
+      const spread=sideView ? (walking?0:7.5) : heading ? 11.5 : 13;
+      const x=snap(ENT_CX+sign*spread+stride*(sideView ? 1.5 : heading ? .7 : .09));
+      const hip=[hx,80+dip],ankle=[x,snap(ground-4)];
+      const knee=[snap((hx+x)/2+sign*.5+heading*(1.25+lift*.28)+dip*heading*.48),snap(95-lift*.58-(far ? .75 : 0)+dip*.4)];
+      const dir=Math.sign(heading)||sign;
+      c.save();c.translate(x,snap(ground));c.scale(dir,1);
+      part(c,foot,heading&&dir!==sign?-7:-6,-12.5,18.5,12.5);
       c.restore();
+      rootStrip(c,root,0,30,21,hip,knee,sign);
+      rootStrip(c,root,30,root.h,22,knee,ankle,sign);
     }
     function arm(side,far,stage) {
-      const holding=side===1 && (/^g\d$/.test(name)||name.startsWith('cw'));
-      const [,joint,hand]=pose.arms[side];
-      const attack=name==='f0'||name==='f1';
-      const outward=side===0?-1:1;
-      const b=[joint[0]+outward*(far?0:attack?4:2),joint[1]+(far?4:0)];
-      const anchors=shoulders[view];
-      const raw=anchors[mirror?1-side:side];
-      const a=[ENT_CX+raw[0]*(mirror?-1:1),raw[1]];
-      let h=hand;
-      if(!holding) {
-        const [x,y]=hand;
-        h=[x+outward*(far?-2:attack?5:2),y+(far?(name==='f0'?12:6):0)];
-      }
-      if(side===1&&yaw){
+      const sign=side?1:-1, hand=pose.arms[side][2];
+      const [upper,lower,open,curl]=armParts[kind][far ? 1 : 0];
+      const sx=between(mirror ? 2*ENT_CX-sockets[1-side] : sockets[side],11,69), sy=sockets[2];
+      const socket=[sx,sy];
+      const carry=name.startsWith('cw');
+      const swing=carry ? sign*4.9*Math.sin(+name.slice(2)*Math.PI/4) :
+        walking ? hand[0]-ENT_CX-sign*17 : 0;
+      const brace=side===0 && (name[0]==='g'||carry);
+      const pull=brace ? (carry ? .5 : [.7,.85,1,.95,.8,.64,.5,.38,.5][+name[1]]) : 0;
+      const leading=side===order[1], profile=sideView&&leading;
+      const grasp=side===1 && holdingPose;
+      const wind=side===1 && (name==='g0'||name==='g1');
+      const up=name==='f0', hit=name==='f1';
+      let elbow,wrist,angle=0;
+      if(grasp){
+        // Keep the game contact in world space even during the carrying sway.
         const x=hand[0]-ENT_CX,y=hand[1]-ENT_BASE;
         const cos=Math.cos(yaw),sin=Math.sin(yaw);
-        h=[ENT_CX+x*cos+y*sin,ENT_BASE+y*cos-x*sin];
+        const hx=ENT_CX+x*cos+y*sin,hy=ENT_BASE+y*cos-x*sin;
+        wrist=[hx-4,hy+.5];
+        const dy=wrist[1]-sy, down=between((dy-10)/26,0,1);
+        // Reach from the outer edge of the chest. Let the elbow tuck
+        // in when the forearm rises, and open out on the downward reach.
+        const reach=name==='g2';
+        const aim=behind(side) ? (reach ? 53 : 55) : Math.min(sx+5,53);
+        const ex=aim+((sx+wrist[0])*.5-aim)*down;
+        const ey=reach ? Math.min(sy+10,hy+2) :
+          sy+Math.max(11+down*5,dy*.5);
+        elbow=[snap(ex),snap(ey)];
+      } else if (up || wind) {
+        if (wind) {
+          const raised=name==='g0';
+          const ex=far ? between(sx+9,30,68) : sx>55 ? sx-10 : sx+12;
+          elbow=[ex,sy+(raised ? 3 : 9)];
+          wrist=[sideView && far ? 70 : between(sx+15,40,68),sy-(raised ? 10 : 1)];
+          angle=raised ? 3.27 : 3.69;
+        } else {
+          const ex=between(sx+sign*5,10,70);
+          elbow=[ex,sy-12];
+          wrist=[between(ex-sign*2,12,68),sy-25];
+          angle=Math.PI+sign*.15;
+        }
+      } else if(hit) {
+        if (profile) {
+          elbow=[sx+heading*16,sy+8];
+          wrist=[between(elbow[0]+Math.sign(heading)*15,17,63),sy+10];
+          angle=-Math.sign(heading)*1.22;
+        } else if (view==='SE' && leading) {
+          elbow=[ENT_CX+sign*24,sy+10];
+          wrist=[ENT_CX+sign*30,sy+15];
+          angle=-sign*.05;
+        } else if (view==='NE' && leading) {
+          elbow=[sx-sign*6,sy+12];
+          wrist=[ENT_CX+sign*28,sy+17];
+          angle=-sign*.46;
+        } else if (!heading) {
+          elbow=[ENT_CX+sign*(back ? 29 : 23),sy+10];
+          wrist=[ENT_CX+sign*(back ? 21 : 29),sy+(back ? 16 : 12)];
+          angle=sign*(back ? .95 : .12);
+        } else {
+          elbow=[between(sx+sign*5,10,70),sy+13];
+          wrist=[elbow[0]-sign*2,sy+25];
+          angle=sign*.22;
+        }
+      } else {
+        if(profile){
+          // The near arm hangs aft of the hip, counterbalancing the reach.
+          const stride=swing*heading;
+          const local=heading*(sx-ENT_CX)+ENT_CX;
+          const spread=(local-28)/9;
+          const wx=between(14+spread*2.5+stride*.52-pull*3,11.5,19);
+          const ex=(local+wx)*.5-2+stride*.56-pull*1.6;
+          const lift=Math.max(-stride,0)*1.25+3*pull;
+          const ey=sy+13.5-spread*2-lift;
+          elbow=[ENT_CX+heading*(ex-ENT_CX),ey];
+          wrist=[ENT_CX+heading*(wx-ENT_CX),ey+14.5-lift*.28];
+          angle=heading*between((ex-wx)*.04+lift*.016,.01,.24);
+        } else {
+          const out=sign*(sx-ENT_CX), lateral=heading ? .41 : .3;
+          const ex=ENT_CX+sign*Math.min(29.5,out+(heading ? 8:2));
+          elbow=[between(ex+swing*.24+sign*2*pull,10.5,69.5),sy+15-2*pull];
+          const wx=ENT_CX+sign*30.25;
+          wrist=[between(wx+swing*lateral+sign*pull,9.5,70.5),
+            sy+29-Math.abs(swing)*.3-swing*.53-(far?2:0)-5*pull];
+          angle=between((elbow[0]-wrist[0])*.045,-.18,.18);
+        }
       }
-      const branch=side===0?-1:1;
-      const blend=view==='N'?.31:far?.2:.15;
-      const shoulder=[a[0]+(ENT_CX-a[0])*blend+branch*(far?0:.75),a[1]-(view==='N'?3:1)];
-      if(!far&&stage==='all') {
-        const siding=[shoulder[0]+(ENT_CX-shoulder[0])*.42,shoulder[1]-3];
-        const entry=[shoulder[0]*.78+b[0]*.22,shoulder[1]*.78+b[1]*.22];
-        woodShape(c,siding,entry,13,16,false,kind,limbs[0]);
+      if(stage!=='fore')bone(c,upper,socket,elbow,sign,true);
+      if(stage==='upper')return;
+      c.save();
+      if((profile || grasp || hit || wind || up) && !far){
+        c.shadowColor='rgba(16,7,3,.84)';
+        c.shadowOffsetY=2;
       }
-      if(stage!=='fore') woodShape(c,shoulder,b,18,14,far,kind,limbs[0]);
-      if(stage==='upper') return;
-      // Overlap the elbow with a single strip of bark instead of a second cap.
-      const elbow=[b[0]+(shoulder[0]-b[0])*.15,b[1]+(shoulder[1]-b[1])*.15];
-      woodShape(c,elbow,h,15,12,far,kind,limbs[1]);
-      if(side===1&&pose.noClaw){
-        woodShape(c,[h[0],h[1]-2],h,8,7,far,kind,limbs[2]);
-      }else{
-        const dx=h[0]-b[0],dy=h[1]-b[1],len=Math.hypot(dx,dy)||1;
-        const wrist=[h[0]-dx/len*2,h[1]-dy/len*2];
-        woodShape(c,wrist,[h[0]+dx/len*4,h[1]+dy/len*4],12,14,far,kind,limbs[2]);
+      bone(c,lower,elbow,wrist,sign,false);
+      if(grasp){
+        treeGrip(c,snap(wrist[0]+4),snap(wrist[1]-.5),1,name==='g2' ? 0 : name==='g3' ? .5 : 1,kind,false);
+        c.restore();
+        return;
       }
+      c.translate(snap(wrist[0]),snap(wrist[1]));
+      c.rotate(angle);
+      c.scale(-sign,1);
+      const fist=up||wind||name==='drag'||name==='hold';
+      if(fist)part(c,curl,-5.5,-2.5,13,15);
+      else if(hit && (front || view==='SE') && !far)part(c,open,-8,-3.5,17.5,19);
+      else part(c,open,-6,-2.5,13.5,15);
+      c.restore();
     }
-    const farHold=holdingPose&&order[0]===1;
-    leg(order[0],true);arm(order[0],true,farHold?'upper':'all');
+    const farHold=holdingPose&&behind(1);
+    // When striking away from the viewer, only the upper arms pass
+    // over the back. The lower arms swing forward, beyond the trunk.
+    const forwardStrike=back&&name==='f1';
+    for(const side of order)leg(side);
+    if(dip)c.translate(0,dip);
+    if(forwardStrike)for(const side of order)arm(side,true,'fore');
+    for(const side of order)if(behind(side))arm(side,true,farHold&&side===1?'upper':'all');
     const art=bodies[kind],body=art[views.indexOf(view)];
     const ceiling={oak:85,birch:90,pine:90,fir:90}[kind];
     const h=ceiling*body.baseH/Math.max(...art.map(p=>p.baseH));
@@ -237,6 +368,7 @@
     c.save();
     if(mirror){c.translate(ENT_CX*2,0);c.scale(-1,1);}
     part(c,body,ENT_CX-w/2,90-h,w,h);
+    if(kind==='oak'&&oakPlates[view])c.drawImage(oakPlates[view],ENT_CX-6,88,12,5.5);
     c.restore();
     const pupils = (treePupils[kind][view] || []).map(([x,y]) => [mirror ? ENT_CX*2-x : x,y]);
     // Apply the original pupil shade as a tiny prebuilt mask. No synchronous
@@ -244,11 +376,10 @@
     c.save();c.globalCompositeOperation='source-atop';
     for(const [x,y] of pupils)c.drawImage(eyeShade,x-2.5,y-1.5,5.5,3.5);
     c.restore();
-    leg(order[1],false);rootJoint(order[1]);
-    arm(order[1],false,'all');
+    for(const side of order)if(!behind(side))arm(side,false,forwardStrike?'upper':'all');
     if(farHold)arm(1,false,'fore');
-    const eyes = pupils.map(([x,y]) => [x-1,y-1]);
-    const value={cv,eyes,hand:pose.arms[1][2]};
+    const eyes = pupils.map(([x,y]) => [x-1,y-1+dip]);
+    const value={cv,eyes,hand:grip||pose.arms[1][2]};
     cache.set(key,value);
     while(cache.size>64)cache.delete(cache.keys().next().value);
     return value;
@@ -273,40 +404,59 @@
     headings.set(e,{x:e.x,y:e.y,dir});
     return dir;
   }
+  // The fog pass follows drawEnt, after the temporary sprite binding has
+  // been restored. Reuse the pupils of the frame that reached the world.
+  // undefined keeps the native light. null hides unseen and rear-facing eyes.
+  function lightPos(e) {
+    if(e.rock||e.water||!loaded||e.k<.3||e.state==='sleep')return undefined;
+    const light=eyeLights.get(e);
+    return light?.time===Game.time ? light.point : null;
+  }
+  function rememberLight(c,e,eyes,fromScreen) {
+    let point=null;
+    if(eyes.length) {
+      // Include the native sway, emergence, facing and recoil in one transform.
+      const m=fromScreen.multiply(c.getTransform());
+      const look=Math.sin(Game.time*.7+e.i)>.3 ? 1 : 0;
+      const first=eyes[0],last=eyes[eyes.length-1];
+      const x=(first[0]+last[0])/2+1+look-ENT_CX;
+      const y=(first[1]+last[1])/2+1-ENT_BASE;
+      point={x:m.a*x+m.c*y+m.e,y:m.b*x+m.d*y+m.f};
+    }
+    eyeLights.set(e,{time:Game.time,point});
+  }
   function draw(c,e,forced) {
     if(e.rock||e.water)return nativeDraw(c,e);
     if(e.k>.02&&!loading)prepare();
     if(!loaded)return nativeDraw(c,e);
-    const species=entBase(e).kind;
+    const {kind:species,bx,by}=entBase(e);
     if(!bodies[species]?.length)return nativeDraw(c,e);
+    const grip=gripAt(e,bx,by);
     const dir = forced || direction(e);
     const view = ({W:'E',NW:'NE',SW:'SE'})[dir] || dir;
     const mirror = ['W','NW','SW'].includes(dir) !== (e.face < 0) && dir !== 'N' && dir !== 'S';
     const yaw=e.state==='drag'&&e.moving?Math.round(Math.sin(e.phase*.85)*.03*(e.face<0?-1:1)*512)/512:0;
     const old = entSprite,originalImage=c.drawImage,hadOwnImage=Object.hasOwn(c,'drawImage');
-    let ownSprite;
+    const fromScreen=c===R.ctx&&e.k>=.4&&nightAmt()>.001 ? c.getTransform().inverse() : null;
+    let ownFrame;
     entSprite = (kind,name) => {
       if(kind!==species)return previous(kind,name);
-      const data=frame(view,name,mirror,yaw,species);
-      ownSprite=data.cv;
+      const data=frame(view,name,mirror,yaw,species,grip);
+      ownFrame=data;
       return data;
     };
     c.drawImage=function(image,...args){
-      if(image!==ownSprite)return originalImage.call(this,image,...args);
+      if(image!==ownFrame?.cv)return originalImage.call(this,image,...args);
+      if(fromScreen)rememberLight(this,e,ownFrame.eyes,fromScreen);
       const smooth=this.imageSmoothingEnabled;
       this.imageSmoothingEnabled=false;
       try{return originalImage.call(this,image,...args);}
       finally{this.imageSmoothingEnabled=smooth;}
     };
-    const previousGrip=drawGrip,previousGrabbed=drawGrabbed;
+    const previousGrip=drawGrip;
     if(e.state==='drag') {
-      drawGrip=(ctx,x,y,face,closed)=>treeGrip(ctx,x,y,face,closed,species);
-      drawGrabbed=(ctx,unit,x,y,rot,held,...rest)=>{
-        if(ctx===c&&held){
-          const hand=entHandWorld(e);
-          treePalm(ctx,hand.x,hand.y,e.face<0?-1:1,species);
-        }
-        return previousGrabbed(ctx,unit,x,y,rot,held,...rest);
+      drawGrip=(ctx,x,y,face,closed)=>{
+        if(closed===1)treeGrip(ctx,x,y,face,closed,species,true);
       };
     }
     try {
@@ -316,10 +466,9 @@
     } finally {
       entSprite = old;
       drawGrip = previousGrip;
-      drawGrabbed = previousGrabbed;
       if(hadOwnImage)c.drawImage=originalImage;else delete c.drawImage;
     }
   }
   drawEnt = draw;
-  globalThis.LandElementalArt = {cache,views,draw,frame,direction,prepare,errors};
+  globalThis.LandElementalArt = {cache,views,draw,frame,direction,prepare,errors,lightPos,gripAt};
 })();
