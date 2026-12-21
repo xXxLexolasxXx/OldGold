@@ -21,7 +21,7 @@
  function viewOf(e){
   const first=motion.get(e);
   let dx=first?e.x-first.x:0,dy=first?e.y-first.y:0;
-  if(e.state==='drag')return 'SE';
+  if(e.state==='drag')return e.t>=GRAB_T[6]&&e.t<GRAB_TURN&&waterGrabHand(e)[0]<15?'S':'SE';
   const goal=e.foe||e.goal;
   if(Math.hypot(dx,dy)<.001&&Number.isFinite(goal?.x)&&Number.isFinite(goal.y)){
    dx=goal.x-e.x;dy=goal.y-e.y;
@@ -135,10 +135,17 @@
    elbow[0]=Math.max(a[0]+1,a[0]+dx*.5-dy*arc/length);
    elbow[1]=a[1]+dy*.5+dx*arc/length;
   }
+  // Keep the loaded elbow below the palm. The lifted forearm curls in
+  // from the chest side of the dwarf, clear of the legs and beard.
+  if(gripping){
+   const raised=clamp((-y-19)/19),cross=clamp((20-x)/22);
+   elbow[0]=18-6*raised-4*cross;
+   elbow[1]=-14-7*raised+1.5*cross;
+  }
   // Leave room between the elbow and cuff in strongly foreshortened poses.
   const vertical=y-elbow[1],reach=8.6;
   if(Math.abs(vertical)<reach){
-   const along=Math.sqrt(reach*reach-vertical*vertical),dir=strike?-1:spread;
+   const along=Math.sqrt(reach*reach-vertical*vertical),dir=strike||gripping&&x>elbow[0]?-1:spread;
    elbow[0]=x+dir*Math.max(along,dir*(elbow[0]-x));
   }
   swell(c,a,h,elbow,t,side<0);
@@ -161,17 +168,18 @@
   const age=hit&&e.atk!=null?now-e.atk:9;
   const n=Math.floor(((now*(e.moving?1.15:.76)+(e.i||0)*.24)%1+1)%1*20),t=n/20*TAU;
   const a=age>=0&&age<.8?Math.floor(age/.8*20):-1;
-  const h=held?waterGrabHand(e):null,gripping=held&&grabIdx(e.t)>=2;
-  const key=[view,n,!!e.moving,hit,a,gripping,h?.map(round)].join(':');
+  const h=held?waterGrabHand(e):null,gi=held?grabIdx(e.t):-1,gripping=gi>=2;
+  const reach=gi===1?Math.round(4*clamp((e.t-GRAB_T[0])/(GRAB_T[1]-GRAB_T[0])))/4:0;
+  const key=[view,n,!!e.moving,hit,a,gi,reach,h?.map(round)].join(':');
   if(poses.has(key))return poses.get(key);
   const cv=surface(220,164),c=cv.getContext('2d',{willReadFrequently:true});
   c.imageSmoothingEnabled=false;c.setTransform(2,0,0,2,110,134);c.lineCap=c.lineJoin='round';
   cv.waterPose={view,phase:n,attack:a};
-  const b=body(view),rise=round(Math.sin(t)*1.3);
+  const b=body(view),rise=held&&view==='S'?-1.5:round(Math.sin(t)*1.3);
   const swing=Math.sin(t)*(e.moving?3.5:2.1);
-  let lead=held&&!gripping?[grabIdx(e.t)?23:19,grabIdx(e.t)?-43:-49]:h||[22+swing,-13+swing],far=[-21-swing*.7,-15-swing];
+  let lead=gi===0?[19,-49]:gi===1?[23-2*reach,round(-43+19*reach)]:h||[22+swing,-13+swing],far=[-21-swing*.7,-15-swing];
   const rear=view==='N'||view==='NE',profile=view==='E',se=view==='SE';
-  const shoulder=profile?[-10,-29]:se?[-12,-28]:[15,-29];
+  const shoulder=profile?[-10,-29]:se?[-12,-28]:held?[-14,-29]:[15,-29];
   if(profile||se){
    // In side views the arm on the far shoulder winds up OUTSIDE the face.
    // The near hand braces below the beard. It never has to reach over the eyes.
@@ -184,16 +192,20 @@
    const brace=[round(-17+up-3*down),round(-14-swing*.5-2*up+4*down)];
    if(se||profile){far=thrust;lead=brace;}else{lead=thrust;far=brace;}
   }
-  if(held)far=[-13,-15-swing];
+  if(held){
+   const support=gripping?clamp((16-h[0])/18):0;
+   far=[-13+support*10,-15-swing*(1-support)+support*2];
+  }
   // In profile the near arm hangs down beside the wave. In the three-quarter
   // view its wrist turns towards the belly. Keep the gripping arm independent.
   if(profile&&!held)lead=[lead[0]-(hit?1.5:3),lead[1]+1];
-  const highGrip=held;
-  // The actual holding hand is always driven by waterGrabHand, including the throw.
-  const raisedFar=(profile||se)&&(hit||highGrip);
-  const other=()=>arm(c,profile||se?[13,-30]:[-14,-29],highGrip?lead:far,raisedFar?1:-1,t,highGrip&&gripping,hit&&(profile||se));
-  if(view!=='S')other();
-  const front=()=>arm(c,shoulder,highGrip?far:lead,1,t+.8,!highGrip&&gripping,hit&&!profile&&!se);
+  // The far arm reaches behind the dwarf. Once the fingers close, the elbow
+  // comes around the body. The dwarf stays between the palm and the curls.
+  const lateral=profile||se,folded=view==='S'||gi>=3;
+  const other=()=>arm(c,lateral?[13,-30]:held?[15,-29]:[-14,-29],held?lead:far,held||lateral&&hit?1:-1,t,gripping,hit&&lateral);
+  if(!folded)other();
+  if(gi===2)grip(c,lead[0],lead[1],1,0,true);
+  const front=()=>arm(c,shoulder,held?far:lead,1,t+.8,false,hit&&!lateral);
   if(rear)front();
   // Foam stays at the ground while the wave rises above it.
   c.drawImage(b.cv,0,0,b.cv.width,b.cv.height-11,b.x,b.y+rise,b.w,b.h-5.5);
@@ -203,7 +215,7 @@
    c.beginPath();c.ellipse(0,-2.4-j*.85,14.4-j*.78,2.6,.02,angle,angle+1.85);
    c.strokeStyle=j%2?'#9ae6ea':'#e9ffff';c.lineWidth=.72;c.stroke();
   }
-  if(view==='S')other();
+  if(folded)other();
   if(!rear)front();
   for(let j=0;j<8;j++){
    const u=(n/20+j*.21)%1,x=(j%2?1:-1)*(9+u*6+Math.sin(j)*3);
@@ -241,8 +253,12 @@
  }
  drawWaterEnt=function(c,e){
   const {bx,by,H}=waterGeom(e),k=e.k;
+  const captive=e.state==='drag'&&(e.victim||e.vsnap);
+  const behind=captive&&e.vy0<e.y&&grabIdx(e.t)<4;
   if(k<.3)drawWaterEyes(c,e,e.alpha*(1-k/.3)*Math.min(1,nightAmt()*4));
   c.save();c.globalAlpha=e.alpha;
+  // A dwarf approached from below still stands on the far side of the wave.
+  if(behind)drawVictim(c,e);
   c.fillStyle='rgba(36,104,119,.35)';c.beginPath();c.ellipse(bx,by,19*k+3,5.8,0,0,TAU);c.fill();
   vortex(c,e,bx,by);
   if(k>.02&&H>1){
@@ -250,17 +266,25 @@
    c.drawImage(pose(e,viewOf(e)),-55,-67,110,82);
   }
   c.restore();
-  if(e.state==='drag'&&(e.victim||e.vsnap))drawVictim(c,e);
+  if(captive&&!behind){
+   c.save();c.globalAlpha*=e.alpha;drawVictim(c,e);c.restore();
+  }
  };
  // Three fine curls go in front of the carried dwarf, leaving the face exposed.
- function grip(c,x,y,face,k){
+ function grip(c,x,y,face,k,behind=false){
   c.save();c.translate(x,y);c.scale(face,1);c.lineJoin=c.lineCap='round';
+  // On approach the fingers still pass behind the cap. Only the outside
+  // of the wrist is in front until the hand reaches the dwarf's belt.
+  if(!k&&!behind){
+   ribbon(c,[[-4,-3.4],[-3.4,-1.7],[-2.8,.5],[-3,3.8]],3.1,light);
+   c.restore();return;
+  }
   // The heel of the palm bridges the forearm behind the victim to the knuckles.
   ribbon(c,[[-4,-.7],[-2,-3.3],[.4,-3.5],[-.4,-.4],[-1.5,2.7],[.5,3.8]],3.5,light);
-  ribbon(c,[[-3,-.6],[-4.5,-4.7],[-2.2,-6.5],[.4,-6+k]],2.25,light);
+  ribbon(c,[[-3,-.6],[-4.5,-4.1],[-2.2,-5.3],[.4,-5+k]],2.25,light);
   for(let j=1;j>=-1;j--){
-   const y0=j*3.1,y1=j*(5.1-1.4*k)-.7;
-   ribbon(c,[[-1,y0],[4,y1],[8.2-1.4*Math.abs(j),y1+1.3],[10-5*k,y1+1.1+k*1.3]],2.7,light);
+   const y0=j*2.7,y1=j*(4.7-1.6*k);
+   ribbon(c,[[-1,y0],[4,y1],[8.2-1.4*Math.abs(j),y1+1.3],[10-5*k,y1+1.1+k*1.3]],2.4,light);
   }
   c.restore();
  }

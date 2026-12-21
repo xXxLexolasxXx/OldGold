@@ -123,6 +123,19 @@ function waterGeom(e) {
 const WATER_ARM = [[3, -53], [15, -46], [23, -33], [27, -22], [27, -19], [26, -25], [25, -32], [22, -38], [20, -36]];
 function waterGrabHand(e) {
   const gi = grabIdx(e.t);
+  if (gi === 2) return [21, -24];   // открытая ладонь за спиной, ниже колпака
+  // When the carrier turns, guide the dwarf across the chest below the eyes.
+  // drawVictim places its centre two pixels in front of this wrist. Bring
+  // that centre to the midline exactly on the existing change of e.face.
+  if ((gi === 7 || gi === 8) && e.dragDir && Number.isFinite(e.vx0) &&
+      (e.vx0 > e.x) !== (e.dragDir[0] >= 0)) {
+    const [x, y] = WATER_ARM[gi];
+    const u = gi === 7 ? (GRAB_LIFT - e.t) / (GRAB_LIFT - GRAB_T[6])
+                       : (e.t - GRAB_LIFT) / (GRAB_TURN - GRAB_LIFT);
+    const a = u * Math.PI / 2;
+    return [Math.round((x + 2) * Math.sin(a) * 2) / 2 - 2,
+            Math.round((-19 + (y + 19) * Math.pow(1 - Math.cos(a), 1.5)) * 2) / 2];
+  }
   if (gi < 9) return WATER_ARM[gi];
   return [20, -36 + Math.sin(e.phase * 0.9) * 1.2];
 }
