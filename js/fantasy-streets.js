@@ -244,12 +244,64 @@
   const chisel=(grit%7)-3+((grit>>>8)%11===0&&dy<0?8:0);
   return stoneFace(warm?[151,132,94]:[137,130,101],delta+face+chisel,v,h,dx,dy,cut);
  }
+ // A walker cuts across the inside of a turn. Add worn soil underneath
+ // the transparent verge, leaving the stone path and its width untouched.
+ function trailShoulder(pair,x,y){
+  const turns=roadChamfers(x,y);
+  if(!turns.length)return;
+  const tile=mkCanvas(2*TILE,2*TILE),g=tile.getContext('2d');
+  const img=g.createImageData(tile.width,tile.height),data=img.data;
+  for(const [cx,cy,sx,sy] of turns){
+   const vx=(cx+(sx>0?1:0))*TILE,vy=(cy+(sy>0?1:0))*TILE;
+   const left=x*TILE===vx?0:TILE,top=y*TILE===vy?0:TILE;
+   const seed=hash2(vx,vy,275),offset=(seed%13)-6;
+   for(let j=top;j<top+TILE;j++)for(let i=left;i<left+TILE;i++){
+    const wx=x*TILE+(i+.5)/2,wy=y*TILE+(j+.5)/2;
+    const u=(wx-vx)*sx,v=(wy-vy)*sy;
+    const chip=hash2(Math.floor(wx/2.5),Math.floor(wy/1.35),534);
+    const r=Math.hypot(u,v);
+    const edge=hash2(Math.floor(wx/3.5),Math.floor(wy/3),215);
+    const d=Math.max(r-5,(u+v)*.63+Math.min(3,r*.26));
+    // Feet sit up to six pixels below a route point. Leave room for
+    // the final pixel snap, especially when zoomed out to half size.
+    const tread=Math.min(15.5-r,11-u-v)+(chip%7-3)*.15;
+    const fringe=8.8+(chip%7-3)*.39+(edge%5-2)*.49-d;
+    const a=Math.min(.93,Math.max(fringe*.28,tread*.20));
+    if(a<=0)continue;
+    const grain=hash2(Math.floor(wx),Math.floor(wy),214);
+    const t=(grain%5-2)+(chip%7-3)*2-8*(1-a);
+    const p=(j*tile.width+i)*4;
+    data[p]=111+t;data[p+1]=84+t;data[p+2]=48+t;data[p+3]=255*a;
+    if(seed%4){
+     const px=u-offset,py=(v+offset-1)*sy;
+     const cut=Math.abs(px)+Math.abs(py)*1.3+(grain%3)*.19;
+     if(cut<2.1){
+      const tone=cut>1.65?-27:py<-.15?23:0;
+      data[p]=118+tone;data[p+1]=105+tone;data[p+2]=79+tone;
+     }
+    }
+   }
+  }
+  g.putImageData(img,0,0);
+  for(const target of [pair.detail,pair[0]]){
+   const c=target.getContext('2d');
+   c.save();c.imageSmoothingEnabled=false;c.globalCompositeOperation='destination-over';
+   if(target===pair.detail)c.drawImage(tile,0,0);
+   else{
+    c.drawImage(tile,ROAD_M,ROAD_M,TILE,TILE);
+    c.globalCompositeOperation='destination-out';c.drawImage(pair[1],0,0);
+   }
+   c.restore();
+  }
+ }
  function pair(x,y,forced){
-  const key=[Game.seed,x,y,api.entranceStamp(x,y),forced??'world'].join(':');
+  const blocked=trail&&!isRoadAt(x,y)&&(!inb(x,y)||World.bmap[idx(x,y)]||World.terrain[idx(x,y)]!==T_GRASS);
+  const key=[Game.seed,x,y,api.entranceStamp(x,y),!!blocked,forced??'world'].join(':');
   if(cache.has(key))return cache.get(key);
   const geometry=graph(x,y),ox=x*TILE-ROAD_M,oy=y*TILE-ROAD_M;
   if(trail){
    const output=trail.tile(ox,oy,S,geometry,forced);
+   if(!blocked)trailShoulder(output,x,y);
    cache.set(key,output);
    if(cache.size>384)cache.delete(cache.keys().next().value);
    return output;

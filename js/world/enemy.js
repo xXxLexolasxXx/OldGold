@@ -940,7 +940,9 @@ function foeDrawTower(c, F) {
       c.fillStyle = '#e8ffc8'; c.fillRect(ox + wx - w / 4, oy + wy - h / 2, w / 2, h * 0.35);
     } else { c.fillStyle = '#07050f'; c.fillRect(ox + wx - w / 2, oy + wy - h / 2, w, h); }
   });
-  if (!F.defeated) {
+  if (spr.jewel && !F.defeated) {
+    spr.jewel(c, ox, oy, t, lit && night > .1 ? (.35 + .28 * pulse) * Math.min(1, night * 2) : 0);
+  } else if (!F.defeated) {
     // парящий кристалл у острия и три осколка
     const oyc = oy + spr.tip - 12 + Math.sin(t * 2.2) * 2, ocx = ox + spr.cx + (spr.panes ? 0 : 6);
     if (lit || F.stage === 0) {
@@ -1121,7 +1123,8 @@ function foeDrawList(list, c, x0, y0, x1, y1) {
   const F = Game.foe;
   if (!F) return;
   foeMarkIfNeeded();
-  if (F.tx > x0 - 6 && F.tx < x1 + 6 && F.ty > y0 - 12 && F.ty < y1 + 6) list.push([F.ty + 2.02, () => foeDrawTower(c, F)]);
+  // The beam reaches another 360 px above the floating crystal.
+  if (F.tx > x0 - 6 && F.tx < x1 + 6 && F.ty > y0 - 12 && F.ty < y1 + 21) list.push([F.ty + 2.02, () => foeDrawTower(c, F)]);
   F.fires.forEach((f, i) => { if (f[0] >= x0 - 2 && f[0] <= x1 + 2 && f[1] >= y0 - 2 && f[1] <= y1 + 2) list.push([f[1] + 0.9, () => foeDrawFire(c, f, i)]); });
   for (const N of Game.raiders) {
     if (N.x < x0 - 3 || N.x > x1 + 3 || N.y < y0 - 4 || N.y > y1 + 4) continue;
@@ -1137,9 +1140,20 @@ function foeDrawList(list, c, x0, y0, x1, y1) {
   const _nl = nightLights;
   nightLights = function (x0, y0, x1, y1) {
     const L = _nl(x0, y0, x1, y1), F = Game.foe;
+    // Illuminate the actual facets through the night mask. A second additive
+    // glow over the crystal would bleach the edges and cover foregrounds.
+    if (Game.camp?.act === 4 && typeof CAMP4 !== 'undefined') {
+      const [x,y] = CAMP4.spire;
+      if (x > x0 - 3 && x < x1 + 3 && y > y0 + 6 && y < y1 + 13 && camp4SpireRevealed()) {
+        const spr = foeTowerSprite(false);
+        if (spr.jewel) L.push([x * TILE, y * TILE - spr.base + spr.tip - 16, 54, 1]);
+      }
+    }
     if (!F || F.defeated || F.stage < 1) return L;
-    if (F.tx > x0 - 8 && F.tx < x1 + 8 && F.ty > y0 - 14 && F.ty < y1 + 8) {
+    if (F.tx > x0 - 8 && F.tx < x1 + 8 && F.ty > y0 - 14 && F.ty < y1 + 12) {
       L.push([(F.tx + 1.5) * TILE, (F.ty - 3) * TILE, 150, 0.7], [(F.tx + 1.5) * TILE, (F.ty + 2) * TILE, 90, 0.5]);
+      const spr = foeTowerSprite(false);
+      if (spr.jewel) L.push([(F.tx + 1.5) * TILE, (F.ty + 2) * TILE - spr.base - 3 + spr.tip - 16, 54, 1]);
     }
     F.fires.forEach((f, i) => { if (i < F.stage + 1 && f[0] >= x0 - 4 && f[0] <= x1 + 4 && f[1] >= y0 - 4 && f[1] <= y1 + 4) L.push([f[0] * TILE + 16, f[1] * TILE + 14, 70, 0.55, 'ent']); });
     for (const N of Game.raiders) if (foeLive(N) && N.k !== 'raven' && N.x > x0 - 4 && N.x < x1 + 4 && N.y > y0 - 4 && N.y < y1 + 4) L.push([N.x * TILE, N.y * TILE - 14, N.k === 'malgor' ? 80 : 26, 0.5, 'ent']);
@@ -1152,7 +1166,7 @@ function foeDrawList(list, c, x0, y0, x1, y1) {
     const F = Game.foe, n = nightAmt();
     if (!F || n < 0.05) return;
     c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = Math.min(1, n * 1.2);
-    if (foeLit() && F.tx > x0 - 8 && F.tx < x1 + 8 && F.ty > y0 - 14 && F.ty < y1 + 8) {
+    if (foeLit() && F.tx > x0 - 8 && F.tx < x1 + 8 && F.ty > y0 - 14 && F.ty < y1 + 12) {
       const spr = foeTowerSprite(false), ox = Math.round((F.tx + 1.5) * TILE - spr.cx), oy = Math.round((F.ty + 2) * TILE - spr.base - 3), t = Game.time;
       if (spr.panes) spr.panes(c, ox, oy, .52 + .14 * Math.sin(t * 1.7));
       spr.wins.forEach(([wx, wy, w, h], i) => {
@@ -1162,13 +1176,15 @@ function foeDrawList(list, c, x0, y0, x1, y1) {
         g.addColorStop(0, `rgba(110,255,70,${0.35 * a})`); g.addColorStop(1, 'rgba(110,255,70,0)');
         c.fillStyle = g; c.fillRect(ox + wx - 18, oy + wy - 18, 36, 36);
       });
-      const oyc = oy + spr.tip - 12 + Math.sin(t * 2.2) * 2, ocx = ox + spr.cx + (spr.panes ? 0 : 6);
-      const g = c.createRadialGradient(ocx, oyc, 0, ocx, oyc, 40);
-      g.addColorStop(0, 'rgba(190,120,255,0.75)'); g.addColorStop(1, 'rgba(170,90,255,0)');
-      c.fillStyle = g; c.fillRect(ocx - 40, oyc - 40, 80, 80);
-      const bg = c.createLinearGradient(0, oyc, 0, oyc - 360);
-      bg.addColorStop(0, 'rgba(120,255,80,0.35)'); bg.addColorStop(1, 'rgba(120,255,80,0)');
-      c.fillStyle = bg; c.fillRect(ocx - 2, oyc - 360, 4, 360);
+      if (!spr.jewel) {
+        const oyc = oy + spr.tip - 12 + Math.sin(t * 2.2) * 2, ocx = ox + spr.cx + (spr.panes ? 0 : 6);
+        const g = c.createRadialGradient(ocx, oyc, 0, ocx, oyc, 40);
+        g.addColorStop(0, 'rgba(190,120,255,0.75)'); g.addColorStop(1, 'rgba(170,90,255,0)');
+        c.fillStyle = g; c.fillRect(ocx - 40, oyc - 40, 80, 80);
+        const bg = c.createLinearGradient(0, oyc, 0, oyc - 360);
+        bg.addColorStop(0, 'rgba(120,255,80,0.35)'); bg.addColorStop(1, 'rgba(120,255,80,0)');
+        c.fillStyle = bg; c.fillRect(ocx - 2, oyc - 360, 4, 360);
+      }
     }
     F.fires.forEach((f, i) => {
       if (F.defeated || F.stage < 1 || i >= F.stage + 1 || f[0] < x0 - 2 || f[0] > x1 + 2 || f[1] < y0 - 2 || f[1] > y1 + 2) return;

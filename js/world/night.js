@@ -391,10 +391,14 @@ function entFell(e, u) {
 const GRAB_REACH = 0.9, GRAB_LIFT = 1.7, GRAB_TURN = 2.1, GRAB_FADE = 4.8, GRAB_END = 6.8;
 // Отступ от внешнего края захвата. Рука при подъёме выносит гнома
 // дальше, чем при первом касании. Оставляем ему место до конца реплики.
-function entLabelShift(e, x) {
-  if (e.water || e.rock) return 0;
+function entLabelShift(e, x, speech = false) {
+  if (e.rock) return 0;
   const f = e.face < 0 ? -1 : 1;
-  return f * Math.max(16, 48 - (x - e.x * TILE) * f);
+  // Speech stays at its original world point for 1.6 s. Reserve the
+  // space the hand will travel before those letters fade out.
+  const travel = speech && e.turned && e.dragDir
+    ? Math.min(1.6, Math.max(0, e.t + 1.6 - GRAB_TURN)) * .8 * TILE * Math.abs(e.dragDir[0]) : 0;
+  return f * Math.max(16, (e.water ? 44 : 48) + travel - (x - e.x * TILE) * f);
 }
 function entTakes(e, u) {
   nightTook();
@@ -406,8 +410,8 @@ function entTakes(e, u) {
   const d = Math.hypot(dx, dy) || 1;
   e.dragDir = [dx / d, dy / d];
   if (Math.abs(e.dragDir[0]) < 0.4) e.dragDir = [-e.face * 0.7, Math.sign(dy || 1) * 0.7];   // уходит вбок, чтобы было видно
-  // У дерева до смыкания пальцев уже есть знак над жертвой (drawVictim).
-  if (e.water || e.rock) floater(u.x, u.y - 1.2, '!', '#ff6040');
+  // У дерева и Водяного до смыкания пальцев уже есть знак в drawVictim.
+  if (e.rock) floater(u.x, u.y - 1.2, '!', '#ff6040');
   else sfxFloater('!', u.x, u.y - 1.2);
   sfxAt('roar', e.x * TILE, e.y * TILE);
   toast(`${entName(e)} утащил${e.rock || e.water ? '' : 'о'} в туман: ${UNIT_TYPES[u.type].name}`);
@@ -534,15 +538,20 @@ function updateEnts(dt) {
         if (e.t > GRAB_REACH && e.t < GRAB_FADE - 1.1 && (e.scream -= dt) <= 0) {
           e.scream = 0.9 + Math.random() * 0.5;
           const h = entHandWorld(e);
-          floater(h.x / TILE, h.y / TILE - 0.6, ['А-а-а!', 'Помогите!', 'Пусти!', 'Мама!'][Math.floor(Math.random() * 4)], '#ffc0c0', null, entLabelShift(e, h.x));
+          floater(h.x / TILE, h.y / TILE - 0.6, ['А-а-а!', 'Помогите!', 'Пусти!', 'Мама!'][Math.floor(Math.random() * 4)], '#ffc0c0', null, entLabelShift(e, h.x, true));
         }
         // перед уходом в тень: последние слова жертвы и короткая реплика нечисти
         if (!e.sayV && e.t >= GRAB_FADE - 0.9) {
           e.sayV = true;
           const hh = entHandWorld(e);
-          floater(hh.x / TILE, hh.y / TILE - 0.9, 'А надо было раньше…', '#ffc0c0', null, entLabelShift(e, hh.x));
+          floater(hh.x / TILE, hh.y / TILE - 0.9, 'А надо было раньше…', '#ffc0c0', null, entLabelShift(e, hh.x, true));
         }
-        if (!e.sayK && e.t >= GRAB_FADE - 0.1) { e.sayK = true; floater(e.x, e.y - 2.8, 'А всё.', '#e8e8f4'); sfxAt('roar', e.x * TILE, e.y * TILE, 0.7); }
+        if (!e.sayK && e.t >= GRAB_FADE - 0.1) {
+          e.sayK = true;
+          // Keep the last line to the trailing side, clear of the moving crown.
+          floater(e.x, e.y - 2.8, 'А всё.', '#e8e8f4', null, e.water || e.rock ? 0 : -e.face * 44);
+          sfxAt('roar', e.x * TILE, e.y * TILE, 0.7);
+        }
         e.alpha = e.t < GRAB_FADE ? 1 : Math.max(0, 1 - (e.t - GRAB_FADE) / (GRAB_END - GRAB_FADE));   // растворяется в тумане
         if (e.t >= GRAB_END) {
           // утащил — и тихо вернулся на своё место
@@ -1237,6 +1246,11 @@ function drawEnt(c, e) {
     const f = entSprite(kind, entFrameName(e));
     const rise = Math.round((1 - k) * 40);              // вылезает из-под земли
     c.globalAlpha = e.alpha * Math.min(1, k * 1.6);
+    // A captive north of the trunk still occupies the original tile while
+    // the tree steps around it. Bring them in front as the hand closes.
+    const captive = e.state === 'drag' && (e.victim || e.vsnap);
+    const behind = captive && e.vy0 < e.y && grabIdx(e.t) < 3;
+    if (behind) drawVictim(c, e);
     c.save();
     c.beginPath(); c.rect(bx - ENT_SW, by - ENT_SH - 10, ENT_SW * 2, ENT_SH + 11); c.clip();
     const sway = e.state === 'fight' ? Math.sin(e.t * 9) * 0.05 : e.moving ? Math.sin(e.phase * 0.85) * 0.03 : 0;
@@ -1259,7 +1273,7 @@ function drawEnt(c, e) {
         c.fillRect(Math.round(bx - 16 + j * 4.4), Math.round(by - 2 - Math.sin(p * Math.PI) * 8), 2, 2);
       }
     }
-    if (e.state === 'drag' && (e.victim || e.vsnap)) drawVictim(c, e);
+    if (captive && !behind) drawVictim(c, e);
   }
   c.restore();
 }

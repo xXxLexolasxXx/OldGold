@@ -183,7 +183,9 @@
     swing:[at(lv===3?20:31,lv===3?-15.5:-10),at(36,-15.5)],
     sand:at(-43,8),garden:at(-20,8),
     seesaw:[at(seat,11),at(seat+17,11)].sort((a,b)=>a[0]-b[0]),
-    slide:at(flip?64:side?56:52,-8)
+    // Keep the slide and its rider above the south seesaw, and just below the
+    // feet of a pupil entering from the east. Preserve the horizontal footprint.
+    slide:at(flip?64:side?56:52,d.rot===0?-17:d.rot===1?-6:-8)
    };
    if(lv<3){play.swing=play.swing.slice(0,1);delete play.seesaw;delete play.slide;}
    if(lv<2){delete play.sand;delete play.garden;}

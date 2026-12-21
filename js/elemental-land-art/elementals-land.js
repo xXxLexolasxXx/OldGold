@@ -178,12 +178,34 @@
     c.restore();
   }
   const between=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  // Simulation changes facing at the start of the turn. Project the captive
+  // across the chest until the first walking step, including after a reload.
+  function carryTurn(e) {
+    if(e.state!=='drag'||e.t<GRAB_LIFT||e.t>=GRAB_TURN||!e.dragDir||
+        !Number.isFinite(e.vx0)||!Number.isFinite(e.vy0))return;
+    const [dx,dy]=e.dragDir, fromX=e.vx0-e.x, fromY=e.vy0-e.y;
+    const dest=dx<0?-1:1, start=Math.sign(fromX)||-dest;
+    const u=(e.t-GRAB_LIFT)/(GRAB_TURN-GRAB_LIFT);
+    const p=.68*u+.32*smooth01(u);
+    const from=Math.atan2(fromX,fromY), to=Math.atan2(dx,dy);
+    const heading=from+(to-from)*p;
+    return {p,face:p<.5?start:dest,across:start+(dest-start)*p,heading};
+  }
   // The last step towards a captive can end short on a diagonal. Fit the
   // closing palm to the stationary belt, then ease back into the lift.
   // Both the sprite and the foreground fingers use this same local point.
   function gripAt(e,bx,by) {
     if(!loaded||e.state!=='drag'||e.rock||e.water||!Number.isFinite(e.vx0)||!Number.isFinite(e.vy0))return;
     const i=grabIdx(e.t);
+    const turn=i===8&&carryTurn(e);
+    if(turn){
+      // The native renderer offsets the belt two pixels from the fist.
+      // Feed both the sprite and the public hand query the same belt.
+      const {kind}=entBase(e),from=ENT_GRAB_HAND[7],to=ENT_LOOK[kind].sh-6;
+      const belt=Math.round((from[0]+2)*turn.across);
+      return [ENT_CX+belt*(e.face<0?-1:1)-2,
+        Math.round(from[1]+(to-from[1])*turn.p+5*Math.sin(Math.PI*turn.p))];
+    }
     if(i<3||i>5)return;
     const face=e.face<0?-1:1;
     const [closedX,closedY]=ENT_GRAB_HAND[4];
@@ -254,6 +276,8 @@
       const leading=side===order[1], profile=sideView&&leading;
       const grasp=side===1 && holdingPose;
       const wind=side===1 && (name==='g0'||name==='g1');
+      const support=side===0 && name==='g8' && grip
+        ? between(1-(Math.abs(grip[0]-ENT_CX+2)-3)/26,0,1) : 0;
       const up=name==='f0', hit=name==='f1';
       let elbow,wrist,angle=0;
       if(grasp){
@@ -266,9 +290,10 @@
         // Reach from the outer edge of the chest. Let the elbow tuck
         // in when the forearm rises, and open out on the downward reach.
         const reach=name==='g2';
-        const aim=behind(side) ? (reach ? 53 : 55) : Math.min(sx+5,53);
+        const folded=carry||name==='g8'||name==='g7';
+        const aim=folded ? (sx+wrist[0])*.5+(wrist[0]<sx-8?3:-4) : behind(side) ? (reach ? 53 : 55) : Math.min(sx+5,53);
         const ex=aim+((sx+wrist[0])*.5-aim)*down;
-        const ey=reach ? Math.min(sy+10,hy+2) :
+        const ey=folded ? sy+16+Math.min(4,dy*.36) : reach ? Math.min(sy+10,hy+2) :
           sy+Math.max(11+down*5,dy*.5);
         elbow=[snap(ex),snap(ey)];
       } else if (up || wind) {
@@ -329,6 +354,15 @@
           angle=between((elbow[0]-wrist[0])*.045,-.18,.18);
         }
       }
+      if(support){
+        // Bring the other hand underneath the captive before changing sides.
+        // Both forearms meet at the waist, then the trailing hand drops away.
+        const toward=(a,b)=>a+(b-a)*support;
+        const wx=toward(wrist[0],ENT_CX-1.5);
+        elbow=[snap((sx+wx)*.5-3),snap(toward(elbow[1],sy+17))];
+        wrist=[snap(wx),snap(toward(wrist[1],grip[1]+4))];
+        angle=toward(angle,-1.7);
+      }
       if(stage!=='fore')bone(c,upper,socket,elbow,sign,true);
       if(stage==='upper')return;
       c.save();
@@ -345,7 +379,7 @@
       c.translate(snap(wrist[0]),snap(wrist[1]));
       c.rotate(angle);
       c.scale(-sign,1);
-      const fist=up||wind||name==='drag'||name==='hold';
+      const fist=up||wind||name==='drag'||name==='hold'||support>.5;
       if(fist)part(c,curl,-5.5,-2.5,13,15);
       else if(hit && (front || view==='SE') && !far)part(c,open,-8,-3.5,17.5,19);
       else part(c,open,-6,-2.5,13.5,15);
@@ -390,7 +424,9 @@
     let dy = e.moving && last ? e.y-last.y : 0;
     if (Math.hypot(dx,dy) < .002) {
       if (e.state === 'drag') {
-        if (e.t >= GRAB_LIFT && e.dragDir) [dx,dy] = e.dragDir;
+        const turn=carryTurn(e);
+        if (turn) {dx=Math.sin(turn.heading);dy=Math.cos(turn.heading);}
+        else if (e.t >= GRAB_LIFT && e.dragDir) [dx,dy] = e.dragDir;
         else if (Number.isFinite(e.vx0) && Number.isFinite(e.vy0)) {
           [dx,dy] = [e.vx0-e.x,e.vy0-e.y];
         }
@@ -431,8 +467,10 @@
     if(!loaded)return nativeDraw(c,e);
     const {kind:species,bx,by}=entBase(e);
     if(!bodies[species]?.length)return nativeDraw(c,e);
-    const grip=gripAt(e,bx,by);
     const dir = forced || direction(e);
+    const actor=e, turn=carryTurn(e);
+    if(turn&&turn.face!==e.face)e={...e,face:turn.face};
+    const grip=gripAt(e,bx,by);
     const view = ({W:'E',NW:'NE',SW:'SE'})[dir] || dir;
     const mirror = ['W','NW','SW'].includes(dir) !== (e.face < 0) && dir !== 'N' && dir !== 'S';
     const yaw=e.state==='drag'&&e.moving?Math.round(Math.sin(e.phase*.85)*.03*(e.face<0?-1:1)*512)/512:0;
@@ -447,7 +485,7 @@
     };
     c.drawImage=function(image,...args){
       if(image!==ownFrame?.cv)return originalImage.call(this,image,...args);
-      if(fromScreen)rememberLight(this,e,ownFrame.eyes,fromScreen);
+      if(fromScreen)rememberLight(this,actor,ownFrame.eyes,fromScreen);
       const smooth=this.imageSmoothingEnabled;
       this.imageSmoothingEnabled=false;
       try{return originalImage.call(this,image,...args);}

@@ -218,12 +218,17 @@ function camp4DrawStone(c) {
 }
 
 let camp4LitPanes = null;
+function camp4SpireRevealed() {
+  return !campFogOn() || (CFOG.C === Game.camp && !campFogHid(...CAMP4.spire));
+}
 function camp4DrawSpire(c) {
   if (typeof foeTowerSprite !== 'function') return;
   const spr = foeTowerSprite(false), [sx, sy] = CAMP4.spire, t = Game.time;
   const ox = Math.round(sx * TILE - spr.cx), oy = Math.round(sy * TILE - spr.base);
   c.save(); c.globalAlpha = 0.85; c.imageSmoothingEnabled = false;
   c.drawImage(spr.cv, ox, oy, spr.W, spr.H); c.restore();
+  const revealed = camp4SpireRevealed();
+  if (spr.jewel && revealed) spr.jewel(c, ox, oy, t, 0);
   c.save(); c.globalCompositeOperation = 'lighter';
   if (spr.panes) {
     const pulse = Math.sin(t * 1.7);
@@ -231,7 +236,7 @@ function camp4DrawSpire(c) {
     // Reserve alpha only in the glass. Later actors and trees close the
     // openings with their own coverage, including individual leaf pixels.
     const n = nightAmt();
-    if (n > .05 && c === R.ctx && R.inFrame && (!campFogOn() || (CFOG.C === Game.camp && !campFogHid(sx, sy)))) {
+    if (n > .05 && c === R.ctx && R.inFrame && revealed) {
       c.globalCompositeOperation = 'destination-out';
       spr.panes(c, ox, oy, n * (.65 + .13 * pulse));
       camp4LitPanes = {spr, ox, oy};
@@ -330,7 +335,7 @@ CAMP_ACTS[4] = {
     const [sx, sy] = CAMP4.stone, [px, py] = CAMP4.spire;
     if (sx > x0 - 3 && sx < x1 + 3 && sy > y0 - 3 && sy < y1 + 4) list.push([sy + 0.9, () => camp4DrawStone(c)]);
     // The projected spire extends nine tiles above its door. Cover the full silhouette.
-    if (px > x0 - 6 && px < x1 + 6 && py > y0 - 12 && py < y1 + 10) list.push([py + 0.5, () => camp4DrawSpire(c)]);
+    if (px > x0 - 6 && px < x1 + 6 && py > y0 - 12 && py < y1 + 12) list.push([py + 0.5, () => camp4DrawSpire(c)]);
     for (let i = 0; i < CAMP4_TRAPS.length; i++) {
       const t = camp4Trap(i), st = camp4TrapSt(Game.camp, i);
       if (t.d > (Game.camp.flags.trapDay || 0) || st === 'off' || (st && t.k !== 'pit')) continue;

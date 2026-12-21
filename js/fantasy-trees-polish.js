@@ -85,8 +85,14 @@
   info.eyes = i => eyes[hash(i) % ENT_KIND.length];
   drawTree = function(c, x, y, o, i, smooth = R.smooth) {
     const h = hash(i), spr = sprite(h % ENT_KIND.length);
-    const s = o.g >= 1 ? 1 : .35 + .55 * o.g;
+    let s = o.g >= 1 ? 1 : .35 + .55 * o.g;
     const bx = x * TILE + 16 + ((h >>> 4) % 7) - 3, by = y * TILE + 28 + ((h >>> 12) % 5) - 2;
+    // The distant pass in act IV has a pair of tall trees across the arch.
+    // Keep their roots, hit boxes and growth; frame the steps with saplings.
+    if (Game.camp?.act === 4 && typeof CAMP4 !== 'undefined') {
+      const [gateX,gateY] = CAMP4.spire, dy = by - gateY*TILE;
+      if (dy>0 && dy<92 && Math.abs(bx-gateX*TILE)<45) s=Math.min(s, (dy-3)/88);
+    }
     c.save();
     c.imageSmoothingEnabled = smooth;
     c.fillStyle = 'rgba(12,18,6,0.35)';
